@@ -21,4 +21,15 @@ Answer が書かれたら、エージェントは次のセッション開始時�
 
 ## 未回答
 
+### Q1: instance-origin-decouple の実装方針（upstream PR 化するか）
+- 投下日時: 2026-07-21 14:40
+- 投下者: addf-dev（Plan 0001 実施中）
+- 状況: 検証は Go 判定で完了。完了条件3つ目が human-judgment マーク付きのため、方針提案のみ置いて Plan を完了扱いにした
+- 質問: `ririca/instance-origin-decouple`（config.ts の apiUrl/wsOrigin を address 由来にする2行、コミット `4ed41b6420`）の扱いをどうしますか。
+  (a) **upstream PR を出す**（推奨）: メタ注入が無い環境では挙動が完全に不変（address は `window.location.href` にフォールバック）なので、本家に入る余地は十分ある。入れば fork 側の U1 差分がゼロになり、rebase 負担が恒久的に消える
+  (b) fork の機能ブランチとして保持のみ: PR の往復コストを避け、2行だけを rebase で維持する
+  (c) 当面 (b) で運用し、U2〜U3 が形になった段階で (a) を再判断する（再判断トリガー: U2/U3 ブランチの完成時、または upstream 側で config.ts 周辺に大きな変更が入って rebase コストが顕在化したとき）
+- 仮の判断: ブランチはコミット済みで (b) の状態。PR 提出は外部リポジトリへの働きかけなのでオーナー判断を待つ。なお (a) を選ぶ場合、現コミットのメッセージには内部セッション URL が含まれるため、PR 前に squash してメッセージを整形する
+- Answer: （オーナーがここに書く）
+
 ## 回答済み（アーカイブ）

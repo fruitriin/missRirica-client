@@ -48,6 +48,12 @@ v1.5 での該当差分:
 `frontend-shared/js/config.ts` の apiUrl/wsOrigin の2行と、未ログイン時に stream/api を
 生成しない起動ガード。**upstream PR 候補**（フロントエンド分離配信の自然な延長）。
 
+Phase 0 で**実証済み**（本文書末尾の検証結果参照）: 2行パッチは
+`ririca/instance-origin-decouple` ブランチのコミット `4ed41b6420` として存在する。
+なお「未ログイン時の起動ガード」は develop では不要になっていた（検証手順の STEP1 として
+未ログイン状態で別オリジン配信ページを開き、visitor UI が表示されることをスクリーンショットで
+実地確認。既存コードの `stream.ts` が `$i` の有無で接続オプションを分岐するため）。
+
 ### U2: standalone-frontend（シェルから読める静的ビルド）
 
 v1.5 での該当差分:
@@ -128,10 +134,40 @@ v1.5 での該当差分（各々独立・小規模）:
 - `scripts/upload.ts` の blueimp-load-image 化 — 同上
 - plan.md の複数クライアントバージョン同梱構想 — 2.0 のスコープ外
 
-## 検証事項（Phase 0）
+## 検証事項（Phase 0）— 検証結果: **Go**（2026-07-21 実施）
 
-1. 任意インスタンスへのクロスオリジン API 呼び出し（CORS、認証方式が bearer か body credential か）
-2. WebSocket（ストリーミング）のクロスオリジン接続
-3. `instance_url` メタ注入 + apiUrl/wsOrigin 2行パッチだけで TL 表示まで到達するか
-4. 絵文字・アバター・メディアプロキシ・テーマ・locale など、他に origin 前提が漏れている箇所の洗い出し
-5. Capacitor WebView の origin（`capacitor://localhost`）で Secure Context 前提の API が動くか
+検証環境: misskey/develop（b51d5ba0a0、2026.7.0-beta.1）を worktree
+`ririca/instance-origin-decouple` でビルドし、パッチ済み frontend を `http://localhost:55173` から
+静的配信、インスタンス（同ソースの backend + docker db/redis）は `http://localhost:53000`。
+ポート違い = 別オリジンとして Playwright（Chromium）で実地検証した。
+
+1. **クロスオリジン API — OK**。Misskey backend の API は `access-control-allow-origin: *` を返し、
+   preflight で `authorization,content-type` を許可。認証は body の `i` と `Authorization: Bearer` の
+   **両方が有効**。公開インスタンス（misskey.io / misskey.dev）でも 2026-07-21 時点で `*` を実測確認
+   （`/api/meta` への Origin 付き POST と `/api/notes/timeline` への OPTIONS preflight。
+   `Origin: capacitor://localhost` でも許可される）。CORS `*` は本家 `ApiServerService.ts` の
+   cors 設定由来だが、リバースプロキシ側で絞るインスタンスが存在しうる点は保証外
+2. **WebSocket ストリーミング — OK**。パッチ後の `wsOrigin` により
+   `ws://<instance>/streaming?i=<token>` へ接続し、チャンネルメッセージ受信・
+   ノート投稿のリアルタイム反映（リロードなし）まで動作
+3. **メタ注入 + 2行パッチで TL 表示 — OK**。`instance_url` メタ + config.ts の
+   apiUrl/wsOrigin 2行変更（コミット `4ed41b6420`）のみで、トークンログイン
+   （`localStorage['account']` に `{...me, token}` を注入してリロード = 1.x と同じシェル方式）→
+   ホームタイムライン表示まで到達。API 経由で作成したノートのストリーミング反映と、
+   WS 越しの notification チャンネルメッセージ受信も確認（frontend の投稿フォーム・通知 UI の
+   操作検証は未実施 — Phase 2 以降のスコープ）。`/vite/` アセットパスは配信オリジン相対で、
+   配信サーバーが `built/_frontend_vite_` をマウントすれば足りる
+4. **origin 前提の漏れ — 実質1件のみ**。実地（全ネットワークリクエスト監視）+ 静的 grep の両面で確認:
+   - `utility/initialize-sw.ts` が配信オリジンの `/sw.js` を登録しようとして失敗（console error のみ、
+     動作影響なし）→ U2 の「SW 登録スキップ」で対応（想定どおり）
+   - identicon・アバターはインスタンス側 URL に解決され問題なし。locale は言語別バンドルとして
+     `/vite/` 配下から配信されるため漏れではない
+   - `pages/auth.vue` / `pages/miauth.vue` のコールバック URL 系は location 依存だが、
+     ログイン導線は U3 で置換予定のため Phase 0 では影響なし
+5. **Capacitor WebView（`capacitor://localhost`）の Secure Context — 未検証（残課題）**。
+   確認できたのは CORS 面のみ（公開インスタンスが `Origin: capacitor://localhost` を許可する
+   ことは項目1の実測に含まれる）。Secure Context 起因のブラウザ API 制約
+   （`crypto.subtle`、SW 登録等）が WebView 上でどう出るかは今回の構成では再現できず、
+   実機 WebView での確認を Phase 1（Capacitor シェル整備後）に持ち越し
+
+検証手順の再現物（配信サーバー・Playwright スクリプト）は Plan 0001 の検証記録を参照。
