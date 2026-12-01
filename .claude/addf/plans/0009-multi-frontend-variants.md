@@ -43,7 +43,7 @@
   `fish script/ririca-統合.sh --base upstream/<release-tag> --flavor upstream` など
 - 生成する統合ブランチを `ririca-main-<flavor>` に分ける（従来の `ririca-main` は upstream flavor の別名として残す）
 - misskey submodule にリモートを追加: `io = https://github.com/misskey-io/misskey.git`、
-  `mistems = <MISTEMS のリポジトリ>`（要オーナー確認1）
+  `mistems = https://github.com/mistems/mistems.git`（ブランチ `mistems-main`。オーナー回答済み 2026-12-01）
 - ririca/* 機能ブランチは各 base へ rebase して維持する。**io / MISTEMS で frontend 構造が
   大きく違う場合はコンフリクト増が予想される**ため、最初の統合で差分量を実測し、
   維持コストが高すぎる変更（U2 の index.html 自作まわり等）は flavor 別ブランチ
@@ -68,18 +68,22 @@
 - boot 時のアセットパスは `/vite/<flavor>/…` になる。loader（boot.js）が絶対パス `/vite/` を
   前提にしている場合はパス解決の確認が必要（必要なら U2 でフックする）
 
-### 項目3: 同梱言語の削減（任意の最適化 — 当面やらない）
+### 項目3: 同梱言語の削減（複数版同梱の必須条件）
 
-- 全言語をそのまま同梱する（サイズ方針により必須ではない）
-- 将来ストアの配布上限等で必要になった場合のみ、build-shell のコピー段階で
-  `ja-JP` / `ja-KS` / `en-US` に間引く選択肢を残す（langs と UI フォールバックの確認込み）
+- 当初は任意の最適化としたが、要オーナー確認2 の回答（upstream を月次 latest で複数版同梱）により
+  **必須に格上げ**。build-shell のコピー段階で `ja-JP` / `ja-KS` / `en-US` に間引き、
+  `langs` もそれに合わせる（1 版 200MB → 15〜20MB）
+- UI の言語設定に同梱外言語が出ない・選ばれても安全にフォールバックすることを確認する
 
 ### 項目4: ランチャの variant 選択と自動推奨
 
 - 台帳 entry に `frontendVariant` を持たせる（未設定は `default`）
-- 接続時に `/api/meta` の `version` 文字列から系統を推奨する:
-  `-io` を含む → io、`MISTEMS` を含む → mistems、それ以外 → upstream。
-  接続フォームに手動上書き（折りたたみの「詳細」に select）を置き、台帳からも変更できるようにする
+- 接続時に `/api/meta` の `version` 文字列から系統と版を推奨する:
+  `-io` を含む → io、`MISTEMS` を含む → mistems、それ以外 → upstream の同梱版から
+  **バージョンが一番近いもの**を選ぶ。未知 fork・判定不能は upstream 系へ倒す
+  （フォールバック規則はオーナー回答3 に従う）。推奨が外れた（同版が無い・未知 fork）事象は
+  Plan 0010 の報告収集の対象にする
+- 接続フォームに手動上書き（折りたたみの「詳細」に select）を置き、台帳からも変更できるようにする
 - `bootApp` は選択された variant のエントリ / CSS / LANGS で起動する（既定 upstream）
 
 ### 項目5: サイズ実測と検証マトリクス
@@ -109,14 +113,21 @@
 - `ririca-assets.json` の形式変更（variant マップ化）。ランチャと build-shell を同時に
   更新するため外部影響はない。旧形式の後方互換は持たない
 
-## 要オーナー確認
+## 要オーナー確認 → 回答済み（2026-12-01）
 
-1. **MISTEMS の取得元**: どのリポジトリ・ブランチを「MISTEMS latest」とするか
-   （例: fruitriin/misskey の特定ブランチ、または misskey-worktrees の構成に合わせる）
-2. **「misskey-dev の主要バージョン」の定義**: 最新安定リリースタグで良いか
-   （develop ではなくタグ基準にすると安定版インスタンスとの互換が上がる）。
-   複数の主要版（例: 最新 + 1つ前）を同梱したい意図があるかもここで確定したい
-3. **既定 variant**: 自動推奨が外れたときのフォールバックは upstream で良いか
+1. **MISTEMS の取得元**: https://github.com/mistems/mistems の `mistems-main`
+2. **「misskey-dev の主要バージョン」の定義**: MISTEMS と misskey-io は latest のみで良いが、
+   本家系は多様な版のサーバーがあるため **2026 年の各月 latest（月ごとの最新リリースタグ）あたり**を
+   サポートしたい。→ upstream variant は複数版（最大 12 前後）になる。
+   **サイズへの含意**: 全言語同梱のままだと 1 版 200MB × 十数版で非現実的になるため、
+   **複数版同梱を採る時点で項目3（言語の間引き）は必須に格上げする**
+   （ja-JP / ja-KS / en-US に絞れば 1 版 15〜20MB、14 variant でも 250〜300MB 程度）。
+   それでも大きい場合の削減順はオーナー判断（直近 6 ヶ月に絞る等）
+3. **フォールバック規則**:
+   - バージョン不一致（系統は合うが同梱に同版が無い）→ **同じ variant 系統の一番近い版**へ
+   - fork 不一致（未知の fork・判定不能）→ **misskey-dev（upstream）系**へ
+4. 推奨が外れたケースの**報告が自動で溜まる仕組み**と、それに基づく**同梱バージョンの
+   更新・追加チケットの自動起票**は、[Plan 0010](0010-variant-telemetry-and-update-tickets.md) として別計画化する
 
 ## 完了条件
 
