@@ -3,7 +3,7 @@
 ## 実装状況: 未着手
 
 owner_feedback: 待ち
-feedback_ask: 中継サービスのホスティング先の選定（Cloudflare Workers 推奨 / Supabase / その他）と Firebase・APNs の鍵準備
+feedback_ask: Firebase プロジェクト + service account キーと APNs Auth Key (.p8) の準備、通知種別の初期スコープ（ホスティングは Cloudflare Workers で決定済み）
 feedback_since: 2026-12-01
 
 > 出典: オーナー指示（2026-12-01、「FCM 中心で組む計画で組み直したい」）。
@@ -75,10 +75,9 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
   Misskey の通知 payload（type: notification 等）を FCM HTTP v1 メッセージに変換して送信
 - 購読の無効化処理: FCM が `UNREGISTERED` を返したら購読を削除し、以後の WebPush に 410 を返す
   （Misskey 側が購読を掃除できるように）
-- ホスティング候補: **(a) Cloudflare Workers + KV（推奨）** — 無料枠で足り、WebCrypto が揃い、
-  常時公開 HTTPS が標準。public-site-hosting スキルに選定知見あり
-  (b) Supabase Edge Functions — v2 試作の延長 (c) riin-service をトンネル公開 — 常時性が Mac に
-  依存するため非推奨
+- ホスティング: **Cloudflare Workers + KV（オーナー決定 2026-12-01）**。無料枠で足り、
+  WebCrypto（ECDH P-256 / HKDF / AES-GCM）が揃い、常時公開 HTTPS が標準。
+  セットアップ手順・無料枠の詳細は public-site-hosting スキルを参照する
 
 ### フェーズ2: シェル統合
 
@@ -125,8 +124,8 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
 
 ## 要オーナー確認
 
-1. **中継サービスのホスティング先**: (a) Cloudflare Workers + KV（推奨） (b) Supabase Edge Functions
-   (c) その他。アカウント・課金主体はオーナー
+1. ~~中継サービスのホスティング先~~ → **Cloudflare Workers + KV に決定**（2026-12-01）。
+   デプロイはオーナーの Cloudflare アカウント（wrangler の認証が切れていたら通し直してもらう）
 2. **Firebase プロジェクトの作成**（オーナーの Google アカウント）と service account キーの発行
 3. **APNs Auth Key (.p8) の発行**（Apple Developer。Q2 のアプリ ID 判断と関わる —
    既存アプリ継続なら既存の Key/証明書の確認）
