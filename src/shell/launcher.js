@@ -31,7 +31,7 @@ const tokenInput = document.getElementById('access-token');
 const connectButton = document.getElementById('connect-button');
 const miauthButton = document.getElementById('miauth-button');
 const miauthStatusEl = document.getElementById('miauth-status');
-const visitorButton = document.getElementById('visitor-button');
+const miauthInstanceInput = document.getElementById('instance-url-miauth');
 const errorEl = document.getElementById('launcher-error');
 const signinUsernameInput = document.getElementById('signin-username');
 const signinPasswordInput = document.getElementById('signin-password');
@@ -43,8 +43,9 @@ function showError(message, anchorEl) {
 	errorEl.textContent = message;
 	errorEl.hidden = false;
 	// フォーム末尾に固定だと発火元のボタンから遠く、画面外で気づけないことがある。
-	// 発火元が分かるときはその直後へ移動し、見える位置までスクロールする
-	if (anchorEl != null) anchorEl.insertAdjacentElement('afterend', errorEl);
+	// 発火元が分かるときはその「直前」（ボタンのすぐ上）へ移動し、見える位置まで
+	// スクロールする。直後だとボタンが画面下端にあるときエラーが画面外に出る
+	if (anchorEl != null) anchorEl.insertAdjacentElement('beforebegin', errorEl);
 	errorEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
@@ -964,22 +965,6 @@ async function handleMiauth() {
 	}
 }
 
-// visitor モード: アカウントを使わずに閲覧する。台帳は消さない。
-// 再起動で消える sessionStorage にだけ保存する（リロードは越える）
-function handleVisitor() {
-	errorEl.hidden = true;
-	try {
-		const raw = instanceInput.value.trim();
-		if (raw === '') throw new Error('インスタンス URL を入力してください。');
-		const instanceUrl = normalizeInstanceUrl(raw);
-		localStorage.removeItem(ACTIVE_KEY);
-		sessionStorage.setItem(VISITOR_KEY, instanceUrl);
-		location.reload();
-	} catch (error) {
-		showError(String(error?.message ?? error), visitorButton);
-	}
-}
-
 async function handleSubmit(event) {
 	event.preventDefault();
 	errorEl.hidden = true;
@@ -1015,8 +1000,18 @@ function showLauncher() {
 		formEl.dataset.bound = '1';
 		formEl.addEventListener('submit', handleSubmit);
 		miauthButton.addEventListener('click', handleMiauth);
-		visitorButton.addEventListener('click', handleVisitor);
 		signinButton.addEventListener('click', handlePasswordSignin);
+		// MiAuth 側の URL 欄は ID/PW 側と同じ値を引き回す（読み取りは #instance-url に一本化し、
+		// どちらに入力しても相互に反映する）
+		instanceInput.addEventListener('input', () => {
+			if (miauthInstanceInput.value !== instanceInput.value) miauthInstanceInput.value = instanceInput.value;
+		});
+		miauthInstanceInput.addEventListener('input', () => {
+			if (instanceInput.value !== miauthInstanceInput.value) instanceInput.value = miauthInstanceInput.value;
+			// プログラム的な代入は input イベントを発火しないため、2FA コードの無効化もここで行う
+			signinOtpInput.value = '';
+			signinOtpRow.hidden = true;
+		});
 		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
 		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
 			el.addEventListener('keydown', (event) => {

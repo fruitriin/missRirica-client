@@ -170,19 +170,6 @@
 	margin-top: 10px;
 }
 
-.launcher-link {
-	display: block;
-	width: 100%;
-	margin-top: 16px;
-	padding: 8px;
-	border: none;
-	background: transparent;
-	color: #8fa989;
-	font-size: 13px;
-	text-decoration: underline;
-	cursor: pointer;
-}
-
 #account-list {
 	margin-bottom: 24px;
 }
@@ -275,9 +262,19 @@
 
 .launcher-sep {
 	margin: 14px 0 10px;
-	text-align: center;
+	display: flex;
+	align-items: center;
+	gap: 10px;
 	font-size: 12px;
 	color: #8a9684;
+}
+
+/* 「── または ──」の罫線（テキストの両脇に線を伸ばす） */
+.launcher-sep::before,
+.launcher-sep::after {
+	content: '';
+	flex: 1;
+	border-top: 1px solid #4a5a4e;
 }
 
 #miauth-button {

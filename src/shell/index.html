@@ -43,6 +43,12 @@
 					<input id="signin-otp" type="text" inputmode="numeric" autocomplete="one-time-code">
 				</label>
 				<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
+				<p class="launcher-sep">または</p>
+				<label>
+					インスタンス URL
+					<!-- 値は上の ID/PW 用 URL 欄と常に同期する（launcher.js）。読み取りは #instance-url に一本化 -->
+					<input id="instance-url-miauth" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="misskey.example.com">
+				</label>
 				<button id="miauth-button" type="button" class="launcher-secondary">ブラウザで承認してログイン（MiAuth）</button>
 				<p id="miauth-status" class="launcher-status" hidden></p>
 				<p class="launcher-note">プッシュ通知を受け取れるのはパスワードログインだけです（Misskey の仕様）。パスキー必須のアカウントは MiAuth かアクセストークンでログインしてください（通知は使えません）。</p>
@@ -64,7 +70,6 @@
 					</details>
 					<button id="connect-button" type="submit" class="launcher-secondary">トークンで接続</button>
 				</details>
-				<button id="visitor-button" type="button" class="launcher-link">ログインせずに閲覧する</button>
 			</form>
 			<p id="launcher-error" class="launcher-error" hidden></p>
 		</main>
