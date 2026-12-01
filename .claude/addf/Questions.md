@@ -21,6 +21,20 @@ Answer が書かれたら、エージェントは次のセッション開始時�
 
 ## 未回答
 
+### Q4: App Store Connect API キーの発行（Plan 0007 の初回アップロードに必要）
+- 投下日時: 2026-12-01 18:55
+- 投下者: Claude（Plan 0007 実施中）
+- 状況: fastlane レーンは構築・品質ゲート通過済み。初回アップロードだけがこのキー待ち
+- 質問: 次の2点をお願いします / 確認させてください。
+  1. **ASC API キーの発行**（オーナーのアカウント操作。希望があれば Claude in Chrome で代行します）:
+     App Store Connect → ユーザとアクセス → 統合 → App Store Connect API → キーを生成。
+     ロールは **App Manager**。表示される Key ID と Issuer ID を控え、.p8 を一度だけダウンロードして
+     `~/.appstoreconnect/private_keys/` に保存 → `ios/App/fastlane/.env.example` を `.env` にコピーして3値を記入
+     （キーの値はチャットに貼らないでください）
+  2. **TestFlight の配布対象**: 内部テスターのみ（オーナーの Apple ID だけ）で開始、で良いですか（要オーナー確認3）
+- 仮の判断: キーが来次第 `bundle exec fastlane ios beta` を初回実行する。配布対象は内部テスターのみを想定
+- Answer: （オーナーがここに書く）
+
 ### Q3: デフォルトブランチを 2.0 に切り替えるタイミング
 - 投下日時: 2026-12-01 15:40
 - 投下者: Claude（Plan 0002 実施中）

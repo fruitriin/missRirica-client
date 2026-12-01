@@ -1,0 +1,5 @@
+# bundle id（既存ストアアプリ id1659214999 と一致 — Questions.md Q2 で決着済み）
+app_identifier("space.riinswork.missririca")
+
+# Apple Developer Team ID
+team_id("4Z474DZ677")

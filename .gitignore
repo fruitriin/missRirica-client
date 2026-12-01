@@ -8,6 +8,16 @@ dist/
 # シェルの組み立て成果物（script/build-shell.mjs が www/ を生成する）
 www/
 
+# fastlane（Plan 0007）— 機密と生成物はコミットしない
+ios/App/fastlane/.env*
+!ios/App/fastlane/.env.example
+ios/App/fastlane/report.xml
+ios/App/fastlane/README.md
+ios/App/build/
+ios/App/vendor/
+ios/App/.bundle/
+*.p8
+
 # --- ADDF Framework (do not remove) ---
 .claude/commands/*.exp.md
 .claude/.turn-count

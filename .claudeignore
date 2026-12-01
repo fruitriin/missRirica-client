@@ -1,5 +1,10 @@
 node_modules
 
+# 機密（Claude に見せない — ignore-file-strategy.md）
+ios/App/fastlane/.env*
+!ios/App/fastlane/.env.example
+*.p8
+
 # コンパイル済みバイナリ（Claude の読解対象外）
 .claude/addf/addfTools/window-info
 .claude/addf/addfTools/capture-window

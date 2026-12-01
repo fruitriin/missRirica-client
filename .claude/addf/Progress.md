@@ -87,7 +87,33 @@
 
 ## タスク
 
-（現在タスクなし）
+### 現在のタスク: Plan 0007 fastlane による TestFlight デプロイ
+
+#### サブタスクチェックリスト
+
+- [x] fastlane セットアップ（Gemfile・Appfile・Fastfile・.env.example・共有スキーム）
+- [x] 署名・配布設定（DEVELOPMENT_TEAM・MARKETING_VERSION 2.0.0・ITSAppUsesNonExemptEncryption）
+- [x] bundle install と beta レーンの静的確認（`fastlane lanes` — fastlane 2.242.0 / Ruby 4.0.6）
+- [x] aps-environment の production 切替検証ステップをレーンに組み込む
+- [x] ドキュメント反映（CLAUDE.repo.md・Plan 0007）
+- [x] 品質ゲート（lint・iOS シミュレータビルド成功。コードレビュー High 2件を含む指摘を修正、
+      ドキュメントレビュー Warning 4件を修正、コントリビューション候補なし）
+- [x] 知見の記録（knowhow: fastlane-testflight-ios-distribution.md 新規、INDEX 追記）
+- [ ] ASC API キー発行手順の提示（オーナー作業待ち）→ 実アップロードは API キー到着後
+
+#### 日記
+
+##### 2026-12-01 18:30 — fastlane レーン構築が一巡
+**やったこと**: ios/App に Gemfile + fastlane（Appfile/Fastfile/.env.example）を新設。beta レーンは www チェック → npm run sync → TestFlight 最新ビルド番号+1 → gym（app-store・ASC API キーで自動署名・match 不使用）→ ipa の aps-environment=production 検証 → pilot。pbxproj に DEVELOPMENT_TEAM=4Z474DZ677 と MARKETING_VERSION=2.0.0、Info.plist に ITSAppUsesNonExemptEncryption=NO、共有スキーム App.xcscheme を追加（ディスク上にスキームが無く gym が解決できないため）。機密は .gitignore と .claudeignore の両方に登録。
+**今の見立て**: Ruby 4.0.6（mise）+ bundler path=vendor/bundle で fastlane 2.242.0 が動作。レーン認識まで確認済み。実アップロードはオーナーの ASC API キー発行待ちで、ここから先は資格情報なしでは検証できない。確信度 80%（未検証なのは gym の実行と latest_testflight_build_number が旧 1.x ビルドの番号を返すときの挙動）。
+**次の自分へ**: 品質ゲート（lint・iOS シミュレータビルド・コードレビュー・doc レビュー）→ コミット。オーナーから API キーが来たら .env を作ってもらい `bundle exec fastlane ios beta` を初実行。TestFlight 到達で完了条件1・2を検証し、実機の通知受信が取れたら Plan 0003 の human-judgment 項目も更新する。
+**気になっていること**: 旧 1.x の TestFlight ビルド番号が大きい値（日付形式など）だと採番が跳ぶが実害はない。MARKETING_VERSION 2.0.0 への引き上げは独断（公開済み 1.5.x より小さい版は App Store Connect が受け付けないため必須と判断）。
+
+##### 2026-12-01 18:50 — 品質ゲート完了（レビュー High 2件を修正）
+**やったこと**: lint・iOS シミュレータビルド成功。コードレビューの H1（increment_build_number は VERSIONING_SYSTEM=apple-generic が無いと動かない → xcargs の CURRENT_PROJECT_VERSION 上書きに変更）と H2（export 段階に認証が渡らない → export_xcargs 追加）を修正。M2（sync を認証・採番の後ろに移動）、L1（codesign 書式を実機で裏取りして --xml 採用）、L3（.env* + !.env.example）、L2・L5 も反映。gym 2.242 が新名称 app-store-connect を受け付けないことを同梱ソースで確認し、app-store のまま維持（M1）。doc レビューの W1〜W4・S5〜S8 も反映（未検証の明記・bundle config 手順・暗号化申告の根拠・TODO 更新ほか）。知見は knowhow/fastlane-testflight-ios-distribution.md に記録。
+**今の見立て**: 資格情報なしで検証できる範囲は全て検証済み。残りはオーナーの ASC API キー発行 → .env 記入 → 初回 `bundle exec fastlane ios beta`。
+**次の自分へ**: API キーが来たら初回レーン実行。成功したら (1) Plan 0007 完了条件の1・2を検証して更新 (2) knowhow の「未検証」区分を「検証済み」へ昇格 (3) 実機で通知受信が取れたら Plan 0003 の human-judgment 項目も更新 (4) Progress をアーカイブ。
+**気になっていること**: export_xcargs は「Xcode にアカウントがログイン済みだと無くても通る」ため、初回成功しても API キー単独で通った証明にはならない（knowhow に記載済み）。
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）

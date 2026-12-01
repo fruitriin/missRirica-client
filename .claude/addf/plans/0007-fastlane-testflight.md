@@ -1,6 +1,25 @@
 # Plan 0007: fastlane による TestFlight デプロイ
 
-## 実装状況: 未着手（前提は解消済み — Q2 決着: 既存アプリのアップデートとして配布、bundle id 変更不要。残るオーナー作業は App Store Connect API キーの発行のみ）
+## 実装状況: レーン構築済み・初回アップロードは API キー待ち（2026-12-01）
+
+- fastlane 導入済み: `ios/App/Gemfile`（bundler、gem は `ios/App/vendor/` に閉じる）+
+  `ios/App/fastlane/{Appfile,Fastfile,.env.example}`。fastlane 2.242.0 / Ruby 4.0.6（mise）で
+  `bundle exec fastlane lanes` が beta レーンを認識することを確認済み。
+  gym（Archive）以降は初回の実アップロードまで未検証
+  （注: 実装パスは `ios/App/` 配下。本文「項目2〜3」の `ios/` 直下表記は計画時のもの）
+- 署名・配布設定済み: DEVELOPMENT_TEAM=4Z474DZ677、MARKETING_VERSION=2.0.0
+  （既存アプリのアップデートには公開済み 1.5.x より大きい版が必要なため）、
+  共有スキーム App.xcscheme を作成（ディスク上にスキームが無く gym が解決できないため）、
+  Info.plist に ITSAppUsesNonExemptEncryption=NO（項目4 を前倒しで実施。根拠は
+  「標準の HTTPS/TLS のみで独自暗号なし」— ATS の localhost 平文例外は申告に影響しない）
+- ビルド番号の採番は increment_build_number（agvtool）ではなく xcargs の
+  CURRENT_PROJECT_VERSION 上書きで行う（VERSIONING_SYSTEM=apple-generic が未設定のため
+  agvtool は動かない。コードレビュー H1 の対応）。export 段階にも認証引数を渡す
+  （export_xcargs — 同 H2 の対応）
+- aps-environment: entitlements は development のまま（Xcode の app-store エクスポートが
+  production へ書き換える）。beta レーンに「ipa の実エンタイトルメントが production か」の
+  検証ステップを組み込み、切替失敗はアップロード前に止まる設計（レーン未実行のため未検証）
+- 残り: オーナーの ASC API キー発行（要オーナー確認2）→ `.env` 記入 → 初回 `fastlane ios beta` 実行
 
 > 出典: オーナー指示（2026-12-01、「fastlane で testflight デプロイする計画立てて」）
 
@@ -92,7 +111,7 @@ appId（bundle id）の変更がありうる（Q2 決着に従う）。シミュ
 - [ ] `bundle exec fastlane ios beta` で TestFlight アップロードまで通る
 - [ ] ビルド番号が自動採番される（2回目の実行で衝突しない）
 - [ ] オーナーの実機で TestFlight 版が起動し、ログイン→TL が動く <!-- human-judgment -->
-- [ ] 手順が CLAUDE.repo.md に記載されている
+- [x] 手順が CLAUDE.repo.md に記載されている（2026-12-01。「TestFlight 配布」節）
 - [ ] 機密（.p8・key id）がリポジトリ・チャットに残っていない
 
 ## AI 実装時間見積もり

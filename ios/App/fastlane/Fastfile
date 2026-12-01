@@ -1,0 +1,128 @@
+# Plan 0007: TestFlight アップロードレーン
+#
+# 前提: リポジトリルートで `npm run build` 済み（www/ が組み立て済み）であること。
+# fastlane は frontend のフルビルドを呼ばない（役割分担 — Plan 0007 項目3）。
+# 機密は fastlane/.env に置く（書式は .env.example。fastlane が自動で読み込む）。
+
+require "shellwords"
+require "tmpdir"
+
+default_platform(:ios)
+
+REPO_ROOT = File.expand_path("../../..", __dir__)
+
+platform :ios do
+  desc "TestFlight にアップロードする（ビルド番号自動採番・aps-environment 検証つき）"
+  lane :beta do
+    app_identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
+
+    ensure_www_built
+
+    # 認証と採番を ios/ 配下の書き換え（sync）より先に済ませる。
+    # .env の記入ミスや API 失敗のとき、副作用なしで止められる
+    api_key = asc_api_key
+    build_number = latest_testflight_build_number(
+      api_key: api_key,
+      app_identifier: app_identifier,
+      # version は指定せず、全バージョン横断の最新 +1 で単調増加させる意図。
+      # 旧 1.x 系のビルド番号より必ず大きくなり、train をまたいでも衝突しない。
+      # initial_build_number は TestFlight にビルドが1つもないときの基準値（0 → 1 で開始）
+      initial_build_number: 0,
+    ) + 1
+
+    # cap sync 相当の反映。素の `npx cap sync` は使わない（CLAUDE.repo.md —
+    # CapApp-SPM の tools version 修正が当たらず SPM 解決が壊れる）
+    begin
+      sh("cd #{REPO_ROOT.shellescape} && npm run sync")
+    rescue StandardError => e
+      UI.user_error!(
+        "npm run sync に失敗しました。リポジトリルートで `npm run sync` を単独実行して切り分けてください（mise の PATH 問題の可能性もある）: #{e.message}",
+      )
+    end
+
+    # 自動署名: ASC API キーで配布証明書・プロファイルを xcodebuild に解決させる
+    #（match は使わない — Plan 0007 項目1）。認証は archive と export の両段階に必要
+    auth_args = [
+      "-allowProvisioningUpdates",
+      "-authenticationKeyPath", asc_key_path,
+      "-authenticationKeyID", ENV.fetch("ASC_KEY_ID"),
+      "-authenticationKeyIssuerID", ENV.fetch("ASC_ISSUER_ID"),
+    ].shelljoin
+
+    build_app(
+      project: "App.xcodeproj",
+      scheme: "App",
+      configuration: "Release",
+      # gym 2.242 は新名称（app-store-connect）を受け付けないため旧名称を使う。
+      # Xcode 15.3+ は app-store を新名称に読み替える（非推奨警告は出るが動く）
+      export_method: "app-store",
+      output_directory: "build",
+      # ビルド番号は xcargs の CURRENT_PROJECT_VERSION 上書きで注入する。
+      # increment_build_number（agvtool）は VERSIONING_SYSTEM = apple-generic が
+      # 未設定のこのプロジェクトでは動かず、pbxproj を毎回汚さない利点もある
+      xcargs: "#{auth_args} CURRENT_PROJECT_VERSION=#{build_number}",
+      export_xcargs: auth_args,
+    )
+
+    verify_aps_environment
+
+    upload_to_testflight(
+      api_key: api_key,
+      # 処理完了を待たない（Plan 0007 項目3。完了は App Store Connect で確認する）
+      skip_waiting_for_build_processing: true,
+    )
+    UI.success("TestFlight にアップロードしました（ビルド番号 #{build_number}）")
+  end
+
+  # ---- ヘルパー ----
+
+  def ensure_www_built
+    index = File.join(REPO_ROOT, "www", "index.html")
+    return if File.exist?(index)
+
+    UI.user_error!(
+      "www/ が組み立てられていません。リポジトリルートで `npm run build` を実行してから再実行してください",
+    )
+  end
+
+  def asc_key_path
+    raw = ENV["ASC_KEY_PATH"].to_s
+    UI.user_error!("ASC_KEY_PATH が未設定です。fastlane/.env を .env.example から作成してください") if raw.empty?
+    path = File.expand_path(raw)
+    UI.user_error!("ASC API キー（.p8）が見つかりません: #{path}") unless File.exist?(path)
+    path
+  end
+
+  def asc_api_key
+    %w[ASC_KEY_ID ASC_ISSUER_ID].each do |name|
+      UI.user_error!("#{name} が未設定です。fastlane/.env を .env.example から作成してください") if ENV[name].to_s.empty?
+    end
+    app_store_connect_api_key(
+      key_id: ENV.fetch("ASC_KEY_ID"),
+      issuer_id: ENV.fetch("ASC_ISSUER_ID"),
+      key_filepath: asc_key_path,
+    )
+  end
+
+  # App Store 向けエクスポートで aps-environment が development → production に
+  # 書き換わっていることを、ipa の実エンタイトルメントで確認する（Plan 0003/0007 の確認事項。
+  # App/App.entitlements は development のままでよく、切替は Xcode のエクスポートが行う）
+  def verify_aps_environment
+    ipa = lane_context[SharedValues::IPA_OUTPUT_PATH]
+    UI.user_error!("ipa が見つかりません（build_app の後に呼ぶこと）") if ipa.nil? || !File.exist?(ipa)
+
+    Dir.mktmpdir do |dir|
+      sh("unzip -q #{ipa.shellescape} -d #{dir.shellescape}")
+      app = Dir[File.join(dir, "Payload", "*.app")].first
+      UI.user_error!("ipa 内に .app が見つかりません") unless app
+
+      # --entitlements - --xml は macOS 26（Darwin 27）で動作確認済み（:- 形式は非推奨警告が出る）
+      entitlements = sh("codesign -d --entitlements - --xml #{app.shellescape}", log: false)
+      if entitlements.match?(%r{aps-environment</key>\s*<string>production</string>})
+        UI.success("aps-environment = production を確認しました")
+      else
+        UI.user_error!("aps-environment が production になっていません。エンタイトルメント:\n#{entitlements}")
+      end
+    end
+  end
+end
