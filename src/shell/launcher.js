@@ -431,9 +431,10 @@ async function detectVariant(instanceUrl, variants) {
 // ---- インスタンス別ストレージ分離（オーナー指示 2026-12-01） ----------------
 // 全インスタンスが同一オリジンの WebView を共有するため、frontend が使う
 // localStorage のキー（ririca:* 以外すべて）を「プロファイル」としてインスタンスごとに
-// 退避・復元する。IndexedDB は中身のスナップショットが現実的でないため、
-// インスタンスが変わるときに削除する（同一インスタンス内のアカウント切替では保持。
-// 失うのは絵文字一覧などのキャッシュで、次回ブートで再取得される）
+// 退避・復元する。IndexedDB（idb-keyval の keyval-store。Pizzax の device スコープ =
+// ヒント既読などもここ）は、当初の「切替時に全削除」だとサーバーを跨ぐたびに
+// ヒントが復活してしまうため（オーナー指摘 2026-12-02）、プロファイル DB
+// （ririca-idb-profile::<url>）への退避・復元に格上げした
 
 const PROFILE_PREFIX = 'ririca:profile:';
 
@@ -481,15 +482,97 @@ function restoreFrontendStorage(instanceUrl) {
 	}
 }
 
-async function wipeIndexedDb() {
+// ---- IndexedDB のプロファイル退避 -------------------------------------------
+// frontend の idb-proxy は idb-keyval の既定 DB（keyval-store / ストア keyval）を使う。
+// 切替時にその全エントリをインスタンス別のプロファイル DB へ複製し、戻るときに復元する。
+// プロファイル DB は増えた分だけ残る（絵文字キャッシュ込みで1つ数 MB 程度を許容）
+
+const IDB_MAIN_DB = 'keyval-store';
+const IDB_STORE = 'keyval';
+const IDB_PROFILE_PREFIX = 'ririca-idb-profile::';
+
+function idbOpen(name) {
+	return new Promise((resolve, reject) => {
+		const req = window.indexedDB.open(name, 1);
+		req.onupgradeneeded = () => {
+			if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
+		};
+		req.onsuccess = () => resolve(req.result);
+		req.onerror = () => reject(req.error);
+	});
+}
+
+function idbReadAll(db) {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(IDB_STORE, 'readonly');
+		const store = tx.objectStore(IDB_STORE);
+		const keysReq = store.getAllKeys();
+		const valsReq = store.getAll();
+		tx.oncomplete = () => resolve([keysReq.result, valsReq.result]);
+		tx.onerror = () => reject(tx.error);
+	});
+}
+
+function idbReplaceAll(db, keys, vals) {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(IDB_STORE, 'readwrite');
+		const store = tx.objectStore(IDB_STORE);
+		store.clear();
+		for (let i = 0; i < keys.length; i++) store.put(vals[i], keys[i]);
+		tx.oncomplete = () => resolve();
+		tx.onerror = () => reject(tx.error);
+	});
+}
+
+// from の中身で to を置き換える（from が無ければ to は空になる = 素の状態）
+async function idbCopy(fromName, toName) {
+	const from = await idbOpen(fromName);
+	let keys = [];
+	let vals = [];
 	try {
-		// databases() が無い環境では idb-keyval の既定 DB 名だけを対象にする
-		const dbs = (await window.indexedDB.databases?.()) ?? [{ name: 'keyval-store' }];
-		await Promise.allSettled(dbs.filter((d) => d?.name).map((d) => new Promise((resolve) => {
-			const req = window.indexedDB.deleteDatabase(d.name);
+		[keys, vals] = await idbReadAll(from);
+	} finally {
+		from.close();
+	}
+	const to = await idbOpen(toName);
+	try {
+		await idbReplaceAll(to, keys, vals);
+	} finally {
+		to.close();
+	}
+}
+
+// keyval-store とプロファイル以外の DB（他ライブラリの残骸等）は従来どおり削除して混線を防ぐ
+async function wipeOtherIdbDatabases() {
+	try {
+		const dbs = (await window.indexedDB.databases?.()) ?? [];
+		await Promise.allSettled(dbs
+			.filter((d) => d?.name && d.name !== IDB_MAIN_DB && !d.name.startsWith(IDB_PROFILE_PREFIX))
+			.map((d) => new Promise((resolve) => {
+				const req = window.indexedDB.deleteDatabase(d.name);
+				req.onsuccess = req.onerror = req.onblocked = () => resolve();
+			})));
+	} catch { /* databases() が無い環境では何もしない */ }
+}
+
+async function switchIdbProfile(prevInstanceUrl, nextInstanceUrl) {
+	if (window.indexedDB?.open == null) return;
+	try {
+		if (prevInstanceUrl != null) await idbCopy(IDB_MAIN_DB, IDB_PROFILE_PREFIX + prevInstanceUrl);
+	} catch (error) {
+		console.warn('IndexedDB プロファイルの退避に失敗しました', error);
+	}
+	try {
+		await idbCopy(IDB_PROFILE_PREFIX + nextInstanceUrl, IDB_MAIN_DB);
+	} catch (error) {
+		// 復元に失敗したら削除で混線だけは防ぐ（素の状態でブート）
+		console.warn('IndexedDB プロファイルの復元に失敗しました', error);
+		await new Promise((resolve) => {
+			const req = window.indexedDB.deleteDatabase(IDB_MAIN_DB);
 			req.onsuccess = req.onerror = req.onblocked = () => resolve();
-		})));
-	} catch { /* IndexedDB が使えない環境では何もしない */ }
+		});
+	}
+	await wipeOtherIdbDatabases();
 }
 
 // 接続先インスタンスが変わるときにストレージのプロファイルを入れ替える
@@ -497,7 +580,7 @@ async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
 	if (prevInstanceUrl === nextInstanceUrl) return;
 	if (prevInstanceUrl != null) snapshotFrontendStorage(prevInstanceUrl);
 	restoreFrontendStorage(nextInstanceUrl);
-	await wipeIndexedDb();
+	await switchIdbProfile(prevInstanceUrl, nextInstanceUrl);
 }
 
 async function bootApp(instanceUrl, account, preferredVariant) {
@@ -512,7 +595,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		if (variant == null) throw new Error(`frontend variant が見つかりません: ${variantName}`);
 
 		// 接続先が前回と違えば、frontend のストレージをインスタンス別プロファイルへ
-		// 入れ替える（localStorage の退避・復元 + IndexedDB の削除）。
+		// 入れ替える（localStorage / IndexedDB ともプロファイルの退避・復元）。
 		// 以前の「instance / instanceCachedAt だけ消す」暫定対処はこれで置き換えた。
 		// account の書き込みより先に行うこと（プロファイル復元が上書きしないように）
 		await switchStorageProfile(localStorage.getItem(LAST_BOOT_KEY), instanceUrl);
@@ -552,6 +635,11 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					name: a.name ?? null,
 					instanceUrl: a.instanceUrl,
 					avatarUrl: a.avatarUrl ?? null,
+					// サーバー見出し（インスタンスティッカー）用。各サーバーでのブート時に
+					// /api/meta から保存した値（無ければ null → fork 側が既定表示にする）
+					instanceName: a.instanceName ?? null,
+					instanceIconUrl: a.instanceIconUrl ?? null,
+					instanceThemeColor: a.instanceThemeColor ?? null,
 					active: a.id === activeId,
 				}));
 			},
@@ -680,6 +768,28 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
 		if (account != null) {
 			showSystemToast(`frontend ${variant.version} として起動しました`);
+		}
+
+		// サーバーの名前・アイコン・テーマ色を台帳に反映する（アカウントメニューの
+		// サーバー見出し用。結果は待たない。ログイン中以外のサーバーの分は、
+		// そのサーバーで最後にブートしたときの保存値が使われる）
+		if (account != null) {
+			fetch(`${instanceUrl}/api/meta`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ detail: false }),
+				signal: AbortSignal.timeout(10_000),
+			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
+				if (meta == null) return;
+				const iconUrl = meta.iconUrl != null ? new URL(meta.iconUrl, instanceUrl).href : null;
+				for (const entry of loadAccounts()) {
+					if (entry.instanceUrl !== instanceUrl) continue;
+					entry.instanceName = meta.name ?? null;
+					entry.instanceIconUrl = iconUrl;
+					entry.instanceThemeColor = meta.themeColor ?? null;
+					upsertAccount(entry);
+				}
+			}).catch(() => { /* 取得できなくても起動には影響しない */ });
 		}
 
 		// push の後始末と購読の追従（結果を待たない）

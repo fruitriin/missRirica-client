@@ -23,21 +23,26 @@ function pick
     set -l branch $argv[1]
     set -l msg $argv[2]
     set -l resolver $argv[3]
-    git cherry-pick --no-commit upstream/develop..origin/ririca/$branch 2>/dev/null
-    if git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
-        if test -z "$resolver"
-            echo "未知のコンフリクト: $branch（手動解決してください）" >&2
-            git status --porcelain | grep -E '^(U.|.U|AA|DD)' >&2
-            exit 1
+    # 範囲をまとめて cherry-pick すると、途中のコンフリクト解決後に残りのコミットが
+    # 捨てられる（--quit がシーケンサごと放棄する。2026-12-02 に mistems で実害）。
+    # 1 コミットずつ適用して、都度コンフリクトを解決する
+    for c in (git rev-list --reverse upstream/develop..origin/ririca/$branch)
+        git cherry-pick --no-commit $c 2>/dev/null
+        if git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
+            if test -z "$resolver"
+                echo "未知のコンフリクト: $branch @ $c（手動解決してください）" >&2
+                git status --porcelain | grep -E '^(U.|.U|AA|DD)' >&2
+                exit 1
+            end
+            python3 ../script/resolve-flavor.py $resolver; or exit 1
         end
-        python3 ../script/resolve-flavor.py $resolver; or exit 1
+        git cherry-pick --quit 2>/dev/null
     end
     if git diff --cached --quiet; and git diff --quiet
         echo "変更なし: $branch"
     else
         git commit -am "$msg" >/dev/null; or exit 1
     end
-    git cherry-pick --quit 2>/dev/null
     echo "OK: $branch"
 end
 

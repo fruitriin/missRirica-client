@@ -56,6 +56,19 @@ if mode == 'store-compliance':
     write(p2, s)
 
 elif mode == 'token-signin':
+    # 通知設定ページ: import 行の衝突（ベース独自 import × ririca-bridge import）は両方残す
+    p0 = 'packages/frontend/src/pages/settings/notifications.vue'
+    s = read(p0)
+    if '<<<<<<<' in s:
+        s = keep_head(s)
+        if 'ririca-bridge.js' not in s:
+            anchor = "import MkUserCardMini from '@/components/MkUserCardMini.vue';\n"
+            if anchor not in s:
+                raise SystemExit('notifications.vue: import anchor not found')
+            s = s.replace(anchor, anchor + "import { isStandaloneServing, openRiricaNotificationSettings } from '@/utility/ririca-bridge.js';\n", 1)
+        assert s.count('<<<') == 0
+        write(p0, s)
+
     p = 'packages/frontend/src/components/MkVisitorDashboard.vue'
     s = keep_head(read(p))
     if 'openRiricaLauncher()' not in s:
