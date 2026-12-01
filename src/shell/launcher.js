@@ -368,7 +368,8 @@ function recommendVariant(versionString, variants) {
 	if (versionString.includes('MISTEMS')) {
 		return names.includes('mistems') ? 'mistems' : latestUpstream;
 	}
-	if (/-io[.\d]/.test(versionString) || versionString.endsWith('-io')) {
+	// misskey.io の version サフィックスは時期により -io / -mhq（MisskeyHQ）等
+	if (/-(io|mhq)[.\d-]/.test(versionString) || /-(io|mhq)$/.test(versionString)) {
 		return names.includes('io') ? 'io' : latestUpstream;
 	}
 	// upstream 系: バージョンの数値列で一番近い同梱版を選ぶ

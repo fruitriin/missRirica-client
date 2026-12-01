@@ -110,6 +110,11 @@
 **次の自分へ**: 今日の教訓: 同一チェックアウト並行時は sync↔xcodebuild の重なりが事故る（ハッシュ名ファイル消失）。build:frontend 中の www は触られても良いが、逆は駄目。
 **気になっていること**: io / mistems ベースへの ririca/* squash merge のコンフリクト量が未知。多ければ flavor 別ブランチ分岐（Plan 記載の許容）に切り替える。
 
+##### 2026-12-02 00:10 — Plan 0009: 9/9 variant ビルド完了・www 286MB
+**やったこと**: 全9 flavor のビルドを完遂し build:shell で www 展開（286MB、1 variant 平均 ~32MB）。visitor/ログインとも dev1 → mistems variant 自動選択で起動することを再確認。io の実バージョンが `-mhq` サフィックスだったため判定正規表現を拡張。ビルドで踏んだ pnpm の罠: (1) pnpm 11 の ERR_PNPM_IGNORED_BUILDS は非ゼロ終了し、build 前の依存再検証（verify-deps-before-run）が内部 install で同じ理由で死ぬ → .npmrc で無効化。(2) pnpm 10.32 は package.json の ignoredBuiltDependencies と workspace の onlyBuiltDependencies の併存を衝突扱い → 3.2 ブランチで前者を削除。(3) 旧タグは fluent-emojis サブモジュールが必要（git submodule update --init fluent-emojis）。(4) tsgo/tsx の ENOENT は install 不完走による .bin 欠落のシグナル。
+**次の自分へ**: 残: ランチャの手動上書き UI（select）、検証マトリクス（io/旧タグ variant の実起動）、TestFlight 乗せ（www 286MB で Archive 時間が伸びる）。fixup は ririca-main-2026.10.1 / -2026.3.2 に push 済み。
+**気になっていること**: 旧タグ variant のブリッジ互換（accounts.ts の standalone 分岐は token-signin 新コミットが rebase で入っていない版がある → アカウントメニュー連携は 11.1/mistems のみ。必要なら各ベースへ追い cherry-pick）。
+
 ##### 2026-12-01 23:00 — Plan 0009 再開: 全9ベースの統合完了
 **やったこと**: 残り7ベース（io + 旧タグ6本）の cherry-pick 統合を完了。既知コンフリクトのパターン解決を script/resolve-flavor.py + integrate-tag-flavor.sh に落とし、9.1/7.0/6.0/5.4 は全自動、3.2（about-misskey の寄付リンク・古い行形）と io（config.ts の lang 既定値・4ファイル文脈ずれ）は手動介入で解決。fork へ ririca-main-* 7本と base-* スナップショットを push 済み。既存アカウント・visitor の variant 自動判定（初回ブート時に detect して保存）も配線。
 **今の見立て**: ビルドは build-flavor-only.sh（統合をやり直さない）で background 実行中。pnpm 11 の ERR_PNPM_IGNORED_BUILDS が非ゼロ終了する／pnpm-workspace.yaml を書き換えて switch を塞ぐ、の2罠をスクリプト側で吸収した。
