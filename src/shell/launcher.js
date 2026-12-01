@@ -640,6 +640,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					instanceName: a.instanceName ?? null,
 					instanceIconUrl: a.instanceIconUrl ?? null,
 					instanceThemeColor: a.instanceThemeColor ?? null,
+					// 'native'（パスワードログイン）/ 'miauth' / 'manual'。fork 側が
+					// メール未設定警告の抑制などトークン種別依存の表示に使う
+					tokenKind: a.tokenKind ?? null,
 					active: a.id === activeId,
 				}));
 			},
@@ -651,6 +654,17 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				return true;
 			},
 		};
+
+		// ストレージ永続化のシム: WKWebView では navigator.storage.persist() が
+		// false や例外になり、設定画面の「設定の永続化」で有効にするとエラーが出る。
+		// アプリの WebView データは Safari のように勝手に追い出されないため、
+		// 常に永続化済みとして応答する（バナー自体も出なくなる）
+		try {
+			if (navigator.storage != null) {
+				navigator.storage.persist = async () => true;
+				navigator.storage.persisted = async () => true;
+			}
+		} catch { /* 代入できない環境では従来挙動のまま */ }
 
 		// URL プレビュー（OGP カード）と YouTube プレーヤーの救済:
 		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）を叩くが、
