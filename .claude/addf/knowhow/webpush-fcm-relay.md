@@ -72,11 +72,22 @@ Plan 0003 で実装した push 中継（`relay/`）で得た知見。
 - **MissRirica 1.x はこの問題に当たらなかった**: 埋め込んだ frontend に通常ログイン
   （username/password → signin）させており、$i.token がネイティブトークンだった
   （origin/main の mypatch.patch で確認。OneSignal + 自前エンドポイントに $i.token を送信）
-- **2.0 での含意**: ランチャの「トークン直入力」「MiAuth」はどちらもサードパーティトークンに
-  なるため push 不可。選択肢は (1) ネイティブトークンの直入力（Web の
-  `JSON.parse(localStorage.account).token` を貼る。今すぐ可能）
-  (2) 1.x 同様に frontend 内ログインで得た 'account' を台帳へ取り込む経路の実装（本命）
-  (3) PR #18123 マージ後に MiAuth + write:push-subscriptions へ移行
+- **2.0 での解決（Plan 0008 実装済み・2026-12-01）**: シェル自前のパスワードログインで
+  ネイティブトークンを取得する。要点:
+  - frontend 内ログインの取り込みは不成立: **signin-flow は応答の ACAO を自オリジン固定**
+    （SigninApiService.ts:85 の明示実装。プロキシではなく本体）にしており、
+    ブラウザ fetch では読めない
+  - **CapacitorHttp（@capacitor/core 同梱のネイティブ HTTP）は CORS の外側**なので
+    signin-flow を呼べる。`Capacitor.Plugins.CapacitorHttp` はブリッジ登録済み
+    （iOS シミュレータ E2E で実証。応答の data は JSON オブジェクトまたは文字列で来る）
+  - **sw/unregister は endpoint・auth・publickey の3点必須**（欠けると 400 Invalid param）。
+    購読時に鍵を保存しておくこと
+  - **シミュレータ E2E の読み方**: sw/register までは通るが、FCM がシミュレータの
+    トークンを UNREGISTERED と返し、中継が購読を自動削除する（APNs 配送不可のため。
+    KV に TTL 付き墓石が残っていたら配送段階まで進んだ証拠）。配送確認は実機で行う
+  - dev での検証は `script/dev-login.mjs`（トークン値を出力しない設計）を使う
+  - 将来: PR misskey-dev/misskey#18123（write:push-subscriptions）マージ後は
+    MiAuth 経路でも購読可能になる見込み（ウォッチ）
 
 ## プロジェクトへの適用
 

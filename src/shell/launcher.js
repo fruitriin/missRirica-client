@@ -33,6 +33,11 @@ const miauthButton = document.getElementById('miauth-button');
 const miauthStatusEl = document.getElementById('miauth-status');
 const visitorButton = document.getElementById('visitor-button');
 const errorEl = document.getElementById('launcher-error');
+const signinUsernameInput = document.getElementById('signin-username');
+const signinPasswordInput = document.getElementById('signin-password');
+const signinOtpRow = document.getElementById('signin-otp-row');
+const signinOtpInput = document.getElementById('signin-otp');
+const signinButton = document.getElementById('signin-button');
 
 function showError(message) {
 	errorEl.textContent = message;
@@ -122,6 +127,9 @@ function toEntry(instanceUrl, account) {
 // 購読が無ければ作り、FCM トークンが変わっていれば作り直す
 async function ensurePushSubscription(entry) {
 	try {
+		// sw/register は secure: true（ネイティブセッショントークン限定、GHSA-7pxq-6xx9-xpgm）。
+		// MiAuth トークンでは恒久的に通らず、403 を検出済みのエントリも再試行しない（Plan 0008）
+		if (entry.tokenKind === 'miauth' || entry.pushUnavailable) return;
 		if (entry.push == null) {
 			await subscribePush(entry);
 			return;
@@ -156,7 +164,14 @@ async function subscribePush(entry) {
 		const perm = await messaging.requestPermissions();
 		if (perm?.receive !== 'granted') return;
 		const { token: fcmToken } = await messaging.getToken();
-		if (typeof fcmToken !== 'string' || fcmToken.length === 0) return;
+		if (typeof fcmToken !== 'string' || fcmToken.length === 0) {
+			// 毎起動のノイズを避け、1セッション1回だけ知らせる（レビュー L7）
+			if (!fcmWarned) {
+				fcmWarned = true;
+				showSystemToast('通知の準備に失敗しました（FCM トークン未取得。通知なしで続行します）');
+			}
+			return;
+		}
 
 		const subRes = await fetch(`${RELAY_URL}/subscriptions`, {
 			method: 'POST',
@@ -182,6 +197,17 @@ async function subscribePush(entry) {
 				signal: AbortSignal.timeout(15_000),
 			});
 			registered = reg.ok;
+			if (!reg.ok) {
+				// 黙って失敗すると「通知が来ない」になるまで気づけないので、理由を見せる
+				const body = await reg.text().catch(() => '');
+				showSystemToast(`通知の購読登録に失敗しました（HTTP ${reg.status}）${body.slice(0, 120)}`);
+			}
+			if (reg.status === 403) {
+				// このトークン種別では今後も通らないので、以後の起動で再試行しない
+				entry.pushUnavailable = true;
+				upsertAccount(entry);
+				console.log('push: このトークンでは購読登録できません（sw/register 403）。パスワードログインなら通知を受け取れます');
+			}
 		} finally {
 			if (!registered) {
 				// インスタンス側に登録できなければ（失敗・タイムアウト問わず）中継側の購読も残さない
@@ -194,12 +220,23 @@ async function subscribePush(entry) {
 		}
 		if (!registered) return;
 
-		entry.push = { id: sub.id, endpoint: sub.endpoint, deleteToken: sub.deleteToken, fcmToken };
+		// auth / p256dh は sw/unregister の必須パラメータなので保存しておく
+		entry.push = {
+			id: sub.id,
+			endpoint: sub.endpoint,
+			auth: sub.keys.auth,
+			p256dh: sub.keys.p256dh,
+			deleteToken: sub.deleteToken,
+			fcmToken,
+		};
 		upsertAccount(entry);
 	} catch (error) {
 		console.log(`push の購読に失敗しました（通知なしで続行）: ${String(error)}`);
+		showSystemToast(`通知の設定に失敗しました（通知なしで続行します）: ${String(error).slice(0, 140)}`);
 	}
 }
+
+let fcmWarned = false;
 
 const PENDING_UNSUB_KEY = 'ririca:pendingUnsubs';
 
@@ -207,13 +244,23 @@ async function unsubscribePush(entry) {
 	if (entry?.push == null) return;
 	let ok = true;
 	try {
-		const un = await fetch(`${entry.instanceUrl}/api/sw/unregister`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ i: entry.account.token, endpoint: entry.push.endpoint }),
-			signal: AbortSignal.timeout(15_000),
-		}).catch(() => null);
-		if (un == null || !un.ok) ok = false;
+		// sw/unregister は endpoint・auth・publickey の3つが必須。
+		// 鍵を保存していない旧形式の entry.push では呼ばない（必ず 400 になる）。
+		// その場合、中継側の購読を消せば以後の配送が 410 になり、Misskey 側が購読を掃除する
+		if (entry.push.auth != null && entry.push.p256dh != null) {
+			const un = await fetch(`${entry.instanceUrl}/api/sw/unregister`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					i: entry.account.token,
+					endpoint: entry.push.endpoint,
+					auth: entry.push.auth,
+					publickey: entry.push.p256dh,
+				}),
+				signal: AbortSignal.timeout(15_000),
+			}).catch(() => null);
+			if (un == null || !un.ok) ok = false;
+		}
 		const del = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
 			method: 'DELETE',
 			headers: { 'X-Delete-Token': entry.push.deleteToken },
@@ -262,10 +309,15 @@ function isLocalHostname(hostname) {
 }
 
 function normalizeInstanceUrl(input) {
-	const withScheme = /^https?:\/\//.test(input) ? input : `https://${input}`;
+	const hasScheme = /^https?:\/\//.test(input);
 	let url;
 	try {
-		url = new URL(withScheme);
+		url = new URL(hasScheme ? input : `https://${input}`);
+		// スキーム無しのローカル開発ホスト（dev1.localhost 等）は http に倒す。
+		// dev インスタンスは平文 HTTP で、https のままだと SSL エラーで接続できない
+		if (!hasScheme && isLocalHostname(url.hostname)) {
+			url = new URL(`http://${input}`);
+		}
 	} catch {
 		throw new Error('インスタンス URL の形式が正しくありません。');
 	}
@@ -322,11 +374,31 @@ async function bootApp(instanceUrl, account) {
 		}
 		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
 
-		// U5 ブリッジ。fork 側（ririca/token-signin 等）が参照するため boot.js より先に定義する
+		// シェル連携ブリッジ。fork 側（ririca/token-signin 等）が参照するため boot.js より先に定義する。
+		// listAccounts / switchAccount はアカウントメニュー（本家 accounts.ts getAccountMenu の
+		// standalone 分岐）がシェル台帳でアカウントスイッチするために使う
 		window.__ririca = {
 			openLauncher() {
 				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 				location.reload();
+			},
+			listAccounts() {
+				const activeId = localStorage.getItem(ACTIVE_KEY);
+				return loadAccounts().map((a) => ({
+					id: a.id,
+					username: a.username,
+					name: a.name ?? null,
+					instanceUrl: a.instanceUrl,
+					avatarUrl: a.avatarUrl ?? null,
+					active: a.id === activeId,
+				}));
+			},
+			switchAccount(id) {
+				if (!loadAccounts().some((a) => a.id === id)) return false;
+				localStorage.setItem(ACTIVE_KEY, id);
+				sessionStorage.removeItem(VISITOR_KEY);
+				location.reload();
+				return true;
 			},
 		};
 
@@ -488,6 +560,13 @@ function renderAccountList() {
 				badge.textContent = '使用中';
 				openButton.appendChild(badge);
 			}
+			if (entry.tokenKind === 'miauth' || entry.pushUnavailable) {
+				const note = document.createElement('span');
+				note.className = 'account-note';
+				note.textContent = '通知オフ';
+				note.title = 'このログイン方法ではプッシュ通知を受け取れません。パスワードでログインし直すと有効になります';
+				openButton.appendChild(note);
+			}
 			openButton.addEventListener('click', () => {
 				localStorage.setItem(ACTIVE_KEY, entry.id);
 				sessionStorage.removeItem(VISITOR_KEY);
@@ -516,8 +595,9 @@ function renderAccountList() {
 	}
 }
 
-// トークンでログインして台帳へ保存する（手入力・MiAuth の共通経路）
-async function loginWithToken(instanceUrl, token) {
+// トークンでログインして台帳へ保存する（手入力・MiAuth・パスワードログインの共通経路）。
+// tokenKind: 'native'（パスワードログイン） / 'miauth' / 'manual'（手入力。種別は判定不能）
+async function loginWithToken(instanceUrl, token, tokenKind) {
 	// トークンの有効性を確認しつつ、自分のユーザー情報を得る
 	const res = await fetch(`${instanceUrl}/api/i`, {
 		method: 'POST',
@@ -534,14 +614,97 @@ async function loginWithToken(instanceUrl, token) {
 		throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
 	}
 	const entry = toEntry(instanceUrl, { ...me, token });
-	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）
+	entry.tokenKind = tokenKind;
+	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）。
+	// pushUnavailable は引き継がない（トークン種別が変わって通るようになりうるため）
 	const previous = loadAccounts().find((a) => a.id === entry.id);
 	if (previous?.push != null) entry.push = previous.push;
+	// native でログイン済み + 購読ありのアカウントを miauth / manual で再ログインしても
+	// 格下げしない: 購読の更新・解除にはネイティブトークンが要る（レビュー M1）
+	if (previous?.tokenKind === 'native' && tokenKind !== 'native' && previous.push != null) {
+		entry.account.token = previous.account.token;
+		entry.tokenKind = 'native';
+	}
 	upsertAccount(entry);
 	localStorage.setItem(ACTIVE_KEY, entry.id);
 	sessionStorage.removeItem(VISITOR_KEY);
 	// 通知の購読（権限ダイアログが出るため、リロード前に待つ）。購読済みならトークン確認のみ
 	await ensurePushSubscription(entry);
+}
+
+// ---- パスワードログイン（Plan 0008） ----------------------------------------
+// sw/register（secure: true）を通すにはネイティブセッショントークンが要る。
+// signin-flow は応答の CORS が自オリジン固定（SigninApiService）でブラウザ fetch では
+// 読めないため、ネイティブ HTTP（CapacitorHttp — CORS の外側で動く）で呼ぶ
+
+async function signinFlowRequest(instanceUrl, body) {
+	const cap = window.Capacitor;
+	const url = `${instanceUrl}/api/signin-flow`;
+	const http = cap?.Plugins?.CapacitorHttp;
+	if (http != null && cap?.getPlatform != null && cap.getPlatform() !== 'web') {
+		const res = await http.request({
+			url,
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			data: body,
+			connectTimeout: 15_000,
+			readTimeout: 15_000,
+		});
+		// 502 の HTML エラーページ等で JSON でないことがある（レビュー M2）
+		let json = res.data ?? null;
+		if (typeof json === 'string') {
+			try {
+				json = JSON.parse(json);
+			} catch {
+				json = null;
+			}
+		}
+		return { status: res.status, json };
+	}
+	// Web（開発プレビュー）: CORS 制限があるため同一オリジン構成でのみ成立する
+	const res = await fetch(url, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(15_000),
+	});
+	return { status: res.status, json: await res.json().catch(() => null) };
+}
+
+async function handlePasswordSignin() {
+	errorEl.hidden = true;
+	signinButton.disabled = true;
+	try {
+		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
+		const username = signinUsernameInput.value.trim().replace(/^@/, '');
+		const password = signinPasswordInput.value;
+		if (username === '' || password === '') throw new Error('ユーザー名とパスワードを入力してください。');
+		const body = { username, password };
+		const otp = signinOtpInput.value.trim();
+		if (otp !== '') body.token = otp;
+
+		const { status, json } = await signinFlowRequest(instanceUrl, body);
+		if (json?.finished === true && typeof json.i === 'string') {
+			await loginWithToken(instanceUrl, json.i, 'native');
+			location.reload();
+			return;
+		}
+		if (json?.finished === false && json.next === 'totp') {
+			signinOtpRow.hidden = false;
+			signinOtpInput.focus();
+			throw new Error('2段階認証の確認コードを入力して、もう一度「ログイン」を押してください。');
+		}
+		if (json?.finished === false && json.next === 'passkey') {
+			throw new Error('パスキー必須のアカウントにはまだ対応していません。アクセストークンでのログインをご利用ください。');
+		}
+		throw new Error(json?.error?.message ?? `ログインに失敗しました（HTTP ${status}）。`);
+	} catch (error) {
+		showError(error instanceof TypeError
+			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
+			: String(error?.message ?? error));
+	} finally {
+		signinButton.disabled = false;
+	}
 }
 
 // ---- MiAuth ----------------------------------------------------------------
@@ -588,7 +751,7 @@ async function pollMiauthToken(instanceUrl, session) {
 			const body = await res.json().catch(() => null);
 			if (body?.ok === true && typeof body.token === 'string') return body.token;
 		} catch { /* ネットワーク一時エラーは次のポーリングへ */ }
-		await new Promise((resolve) => setTimeout(resolve, 2000));
+		await new Promise((resolve) => window.setTimeout(resolve, 2000));
 	}
 	throw new Error('MiAuth の承認を確認できませんでした（5分）。もう一度お試しください。');
 }
@@ -618,7 +781,7 @@ async function handleMiauth() {
 	connectButton.disabled = true;
 
 	try {
-		const session = crypto.randomUUID();
+		const session = window.crypto.randomUUID();
 		const authUrl = new URL(`/miauth/${session}`, instanceUrl);
 		authUrl.searchParams.set('name', 'MissRirica');
 		authUrl.searchParams.set('permission', MIAUTH_PERMISSIONS.join(','));
@@ -629,7 +792,7 @@ async function handleMiauth() {
 
 		const token = await pollMiauthToken(instanceUrl, session);
 		setMiauthStatus('アカウント情報を取得しています…');
-		await loginWithToken(instanceUrl, token);
+		await loginWithToken(instanceUrl, token, 'miauth');
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
@@ -671,7 +834,7 @@ async function handleSubmit(event) {
 		if (token === '') {
 			throw new Error('アクセストークンを入力してください（ログインせずに閲覧する場合は下のリンクから）。');
 		}
-		await loginWithToken(instanceUrl, token);
+		await loginWithToken(instanceUrl, token, 'manual');
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
@@ -690,6 +853,23 @@ function showLauncher() {
 		formEl.addEventListener('submit', handleSubmit);
 		miauthButton.addEventListener('click', handleMiauth);
 		visitorButton.addEventListener('click', handleVisitor);
+		signinButton.addEventListener('click', handlePasswordSignin);
+		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
+		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
+			el.addEventListener('keydown', (event) => {
+				if (event.key === 'Enter') {
+					event.preventDefault();
+					handlePasswordSignin();
+				}
+			});
+		}
+		// 接続先やユーザー名を変えたら 2FA の確認コードは無効（別ユーザーへの誤送信防止 — レビュー L8）
+		for (const el of [instanceInput, signinUsernameInput]) {
+			el.addEventListener('input', () => {
+				signinOtpInput.value = '';
+				signinOtpRow.hidden = true;
+			});
+		}
 	}
 }
 

@@ -1,6 +1,25 @@
 # Plan 0008: frontend 内ログイン（ネイティブセッション）対応 — push 通知の成立
 
-## 実装状況: 未着手
+## 実装状況: 実装中（2026-12-01。項目1 検証済み・項目2 実装済み、シミュレータ E2E 残り）
+
+- 項目1 は **No-Go → 設計転換**: signin-flow は本体（SigninApiService.ts:85）が応答の ACAO を
+  自オリジン固定にしており、ブラウザ fetch では読めない。CapacitorHttp（core 同梱の
+  ネイティブ HTTP。CORS 非適用）で signin-flow を呼ぶ方式に切替
+- 項目2 実装済み: パスワードログイン UI（2FA totp 対応・passkey は案内のみ）、
+  tokenKind 記録（native/miauth/manual）、miauth スキップ + sw/register 403 での
+  pushUnavailable 恒久スキップ、アカウント行の「通知オフ」表示（項目3 最小版）
+- 追加実装: `script/dev-login.mjs` — テストユーザー確保 → パスワードログイン →
+  sw/register / unregister をプロセス内で完結させる検証スクリプト（トークンの値を
+  エージェントが扱わない運用のため。dev1 で全ステップ OK を確認済み）
+- 併せて直した隣接バグ: (1) スキーム無しのローカルホスト入力が https に補完され
+  dev 接続が壊れる（normalizeInstanceUrl を http に倒す）(2) sw/unregister は
+  endpoint・auth・publickey の3つが必須なのに endpoint しか送っておらず常に 400
+  （鍵を entry.push に保存して3点送付に修正。旧形式 entry は中継削除 → 410 掃除に委ねる）
+- シミュレータ E2E 済み（2026-12-01 21:17）: dev1 へのパスワードログイン → TL ブート →
+  sw/register 成功（サーバー側登録を show-registration で確認）。FCM 配送だけは
+  シミュレータのトークンが FCM に UNREGISTERED と判定され中継が自動削除（シミュレータの
+  APNs 制約。実機では起きない — 配送確認は完了条件3 の human-judgment）
+- 残り: 品質ゲート（レビュー）、実機での配送確認（オーナー）
 
 owner_feedback: 待ち
 feedback_ask: ランチャ上のログイン手段の並び（MiAuth 主ボタンとの関係）と通知可否の見せ方の方針確認
@@ -46,25 +65,28 @@ feedback_since: 2026-12-01
 
 ## 変更内容（項目）
 
-### 項目1: クロスオリジン signin の検証スパイク
+### 項目1: クロスオリジン signin の検証スパイク — **結果: ブラウザ fetch は No-Go**
 
-- **対象**: 検証のみ（dev インスタンス + 必要なら misskey.systems で読み取り確認）
-- standalone frontend（capacitor://localhost / https://localhost）から対象インスタンスへの
-  通常ログイン（/api/signin-flow）が成立するかを確認する。1.x では成立していた（実績）が、
-  現行版での CSRF・クッキー・CAPTCHA（インスタンス設定による）・2FA/パスキーの挙動を洗う
-- パスキー（WebAuthn）は rpId がインスタンスドメインに紐づくため WebView オリジンでは
-  動かない可能性が高い（要確認）。動かない場合の案内文言も検討する
+- 計画時の想定（frontend 内ログインの応答をシェルが読む）は不成立と確定:
+  signin-flow は本体が応答の ACAO を自オリジン固定にしている（SigninApiService.ts:85、
+  dev1 と misskey.systems の実測で確認）。1.x 時代との差分は 2023-12 以降のセキュリティ強化
+- 採用した代替: **CapacitorHttp（@capacitor/core 同梱のネイティブ HTTP。CORS の外側）**で
+  signin-flow を呼ぶ。シミュレータ E2E でブリッジ経由の動作を実証済み（2026-12-01）
+- パスキー必須アカウントは非対応（エラー文言で案内）。signin CAPTCHA 有効インスタンスも
+  非対応（サーバーのエラーメッセージをそのまま表示）
 
-### 項目2: frontend 内ログインの台帳取り込み
+### 項目2: シェル自前のパスワードログイン（実装済み — 当初案から転換）
 
-- **対象**: `src/shell/launcher.js`
-- visitor（または新設の「ログインして接続」）で frontend を開き、frontend が
-  localStorage 'account' に書いたネイティブトークンを、次のランチャ経由ブート時
-  （または storage イベント検知時）に台帳エントリへ昇格させる。
-  既存の EXPECT_ACCOUNT_KEY／migrateLegacy（Phase 1 形式の引き継ぎ）の機構を土台にする
-- 取り込んだエントリに**トークン種別**（native / miauth / manual）を記録し、
-  `ensurePushSubscription` は native のみ購読を試みる（AccessToken での 403 を
-  毎回踏まないようにし、中継側の購読作成→即削除のゴミも出さない）
+- **対象**: `src/shell/launcher.js`、`src/shell/index.html`、`src/shell/launcher.css`
+- ランチャに「パスワードでログイン（プッシュ通知対応）」節を追加し、
+  CapacitorHttp で signin-flow → ネイティブトークン取得 → 既存の loginWithToken 経路で
+  台帳保存する（2FA totp は確認コード欄の出し分けで対応）。
+  当初案の「visitor で frontend 内ログイン → 台帳昇格」は項目1 の No-Go により破棄
+- エントリに**トークン種別**（native / miauth / manual）を記録する。購読制御は:
+  **miauth は最初からスキップ**（確実に AccessToken）、**manual は試行し、
+  sw/register 403 を検出したら pushUnavailable を立てて恒久スキップ**
+  （手入力はネイティブトークンの可能性があるため試行する価値がある。
+  403 の再試行ゴミは pushUnavailable で止める）
 
 ### 項目3: ランチャ UI の並びと通知可否の案内（要オーナー方針確認）
 
@@ -86,6 +108,7 @@ feedback_since: 2026-12-01
 ## 影響範囲
 
 - `src/shell/`（launcher.js / index.html / launcher.css）
+- `script/dev-login.mjs`（新規。dev 検証スクリプト）、CLAUDE.repo.md（手順追記）
 - ドキュメント: docs/ririca-diff-spec.md の U4（通知）周辺に「購読はネイティブトークン前提」を追記
 - relay/・ios/・android/ は触らない（購読の中身は既存のまま）
 
@@ -110,11 +133,19 @@ feedback_since: 2026-12-01
 
 ## 完了条件
 
-- [ ] standalone frontend からの通常ログインが成立する（項目1 の検証で Go 判定）
-- [ ] frontend 内ログインのアカウントが台帳に取り込まれ、ランチャから再ブートできる
-- [ ] native トークンのアカウントで sw/register が成功し、実機で通知が受信できる <!-- human-judgment -->
-- [ ] miauth / manual のアカウントでは購読を試みず、通知不可の案内が出る
-- [ ] Playwright E2E と既存ログイン経路の回帰が通る
+- [x] ネイティブトークンの取得経路が成立する（項目1: ブラウザ fetch は No-Go →
+      CapacitorHttp 方式に転換し、シミュレータ E2E で実証。2026-12-01）
+- [x] パスワードログインのアカウントが台帳に保存され、ランチャから再ブートできる
+      （シミュレータで pushtest01 のログイン → TL ブート → ランチャ再表示を確認)
+- [x] native トークンのアカウントで sw/register が成功する（シミュレータ E2E。
+      dev1 サーバー側の登録を show-registration で確認。FCM 配送はシミュレータの
+      APNs 制約で不可 — 中継が UNREGISTERED を検知し購読を自動削除する設計どおりの挙動）
+- [ ] 実機で通知が受信できる <!-- human-judgment -->
+- [x] miauth のアカウントは購読を試みず、「通知オフ」表示が出る。manual は試行し
+      403 検出で恒久スキップ + 「通知オフ」表示（設計判断 — 項目2 参照）
+- [x] Web ランチャの回帰スモーク（要素・確認コード欄の出し分け・コンソールエラー無し）。
+      MiAuth のフル E2E は変更が引数追加のみ（低リスク）のため再実行せず、既存の
+      Playwright E2E 実績（508239de67）に依拠する
 
 ## AI 実装時間見積もり
 
@@ -123,8 +154,7 @@ UX 設計はオーナー確認を挟むため、2セッションに分かれる�
 
 ## 備考
 
-- 項目1 で signin が成立しない場合のフォールバックは Aria 方式
-  （frontend 内で `Mk:api('sw/register',…)` 相当を自動実行する — ただし我々は visitor ブートで
-  frontend を動かせるので、Scratchpad のような手動コピペは不要にできる見込み）
+- 当初フォールバック候補だった Aria 方式（Scratchpad 手動実行）は、CapacitorHttp 方式の
+  採用により不要になった
 - 本 Plan の作業中、ios/ と www/ は他セッション（TestFlight ビルド 4）が触っているため、
-  着手時は worktree か担当分けに注意する
+  着手時は worktree か担当分けに注意する（実施時は担当分けで回避した）

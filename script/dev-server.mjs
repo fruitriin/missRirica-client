@@ -5,7 +5,7 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, normalize, extname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, URL } from 'node:url';
 
 const wwwDir = join(fileURLToPath(new URL('..', import.meta.url)), 'www');
 const port = Number(process.argv[2] ?? 4780);

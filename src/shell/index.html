@@ -32,6 +32,23 @@
 				</label>
 				<button id="miauth-button" type="button" class="launcher-primary">ログイン（ブラウザで承認）</button>
 				<p id="miauth-status" class="launcher-status" hidden></p>
+				<details class="launcher-alt" id="password-login">
+					<summary>パスワードでログイン（プッシュ通知対応）</summary>
+					<label>
+						ユーザー名
+						<input id="signin-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" placeholder="例: ririca">
+					</label>
+					<label>
+						パスワード
+						<input id="signin-password" type="password" autocomplete="current-password">
+					</label>
+					<label id="signin-otp-row" hidden>
+						確認コード（2段階認証）
+						<input id="signin-otp" type="text" inputmode="numeric" autocomplete="one-time-code">
+					</label>
+					<button id="signin-button" type="button" class="launcher-secondary">ログイン</button>
+					<p class="launcher-note">プッシュ通知を受け取れるのは、この方法でログインしたアカウントだけです（Misskey の仕様上、ほかの方法では通知の購読登録ができません）。パスキー必須のアカウントには未対応です。</p>
+				</details>
 				<details class="launcher-alt">
 					<summary>アクセストークンでログイン（手動）</summary>
 					<label>

@@ -10,7 +10,7 @@
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
 | 高 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 未着手（オーナーの必須要項リスト6項目。項目A-2 のみ要オーナー回答、他は着手可能） |
-| 高 | 3 | [0008-native-session-login.md](.claude/addf/plans/0008-native-session-login.md) | 未着手（2026-12-01 起草、オーナー採用済み。frontend 内ログインでネイティブトークンを得て push 購読を成立させる。項目3 の UI 並びのみ要オーナー方針確認、項目1 の検証から着手可能） |
+| 高 | 3 | [0008-native-session-login.md](.claude/addf/plans/0008-native-session-login.md) | 実装済み（2026-12-01。パスワードログイン + CapacitorHttp でネイティブトークン取得、シミュレータで sw/register 成功まで E2E。残り: 実機の通知受信（human-judgment）と項目3 の UI 並びのオーナー確認） |
 | 中 | 3 | [0003-push-notification-design.md](.claude/addf/plans/0003-push-notification-design.md) | 計画済み（FCM 中心の中継構成に再設計 2026-12-01。ホスティング先など要オーナー確認4点あり） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 計画済み（2026-12-01 起案。upstream 主要版 / misskey-io / MISTEMS の3系統同梱と接続ごとの切り替え。要オーナー確認4点（MISTEMS の取得元ほか）あり、着手は確認後） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |

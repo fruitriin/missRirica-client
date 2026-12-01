@@ -47,6 +47,12 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
 - `npm run lint` — ESLint（`script/` と `src/`）
+- dev インスタンスのログイン経路検証: `node script/dev-login.mjs [instanceUrl]`（既定 dev1。
+  ローカル開発ホスト以外は拒否する — dev 専用）。固定テストユーザー（pushtest01）の確保 →
+  パスワードログイン → sw/register / unregister までをプロセス内で完結させ、
+  **ログインで得たトークンを出力しない**（固定パスワード自体は公開された dev 専用値）。
+  `--show <endpoint>` でサーバー側の購読残存確認もできる（Plan 0008。
+  エージェントは signin まわりの検証にこのスクリプトを使い、トークンを直接扱わないこと）
 - シェルの見た目調整など web 側だけの反復は **webview-dev-mode スキル**を使う
   （`node script/dev-server.mjs 4780` + capacitor.config.json の `server.url`。
   ネイティブ再ビルド不要になる。リリース前の解除は fastlane がガードする）
