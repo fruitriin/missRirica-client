@@ -1,0 +1,4 @@
+[submodule "misskey"]
+	path = misskey
+	url = https://github.com/fruitriin/misskey4ririca.git
+	branch = ririca-main
