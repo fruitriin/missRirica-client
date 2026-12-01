@@ -32,6 +32,9 @@ const connectButton = document.getElementById('connect-button');
 const miauthButton = document.getElementById('miauth-button');
 const miauthStatusEl = document.getElementById('miauth-status');
 const miauthInstanceInput = document.getElementById('instance-url-miauth');
+const tabsEl = document.getElementById('launcher-tabs');
+const tabAccountsEl = document.getElementById('tab-accounts');
+const tabConnectEl = document.getElementById('tab-connect');
 const errorEl = document.getElementById('launcher-error');
 const signinUsernameInput = document.getElementById('signin-username');
 const signinPasswordInput = document.getElementById('signin-password');
@@ -657,7 +660,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		localStorage.removeItem(ACTIVE_KEY);
 		sessionStorage.removeItem(VISITOR_KEY);
 		showLauncher();
-		showError(`起動に失敗しました: ${String(error?.message ?? error)}`, accountsEl);
+		// タブより上（カード先頭）に出す。どちらのタブが開いていても見える
+		showError(`起動に失敗しました: ${String(error?.message ?? error)}`, tabsEl);
 	}
 }
 
@@ -691,7 +695,7 @@ function buildNotifyPanel(entry) {
 	const master = document.createElement('input');
 	master.type = 'checkbox';
 	master.checked = enabled;
-	masterLabel.append(master, ' このアカウントの通知を受け取る');
+	masterLabel.append(master, ' この端末に通知を送る');
 
 	const typesWrap = document.createElement('div');
 	typesWrap.className = 'notify-types';
@@ -741,8 +745,43 @@ function buildNotifyPanel(entry) {
 	for (const [, cb] of typeInputs) cb.addEventListener('change', save);
 	syncDisabled();
 
-	panel.append(masterLabel, typesWrap, status);
+	// 種別の細分は「詳細」に格下げする。どの通知を受け取るか自体の設定は Misskey 側
+	// （設定 → 通知）にあり、ここと二重に見えると混乱するため、役割を注記で分ける
+	const advanced = document.createElement('details');
+	advanced.className = 'notify-advanced';
+	const summary = document.createElement('summary');
+	summary.textContent = '詳細（この端末に届くプッシュの種別）';
+	advanced.appendChild(summary);
+	advanced.appendChild(typesWrap);
+	const note = document.createElement('p');
+	note.className = 'notify-note';
+	note.textContent = 'ここはこの端末へのプッシュだけに効き、アプリ内の通知欄には影響しません。通知の受信自体を種別ごとに止めるには、Misskey の設定 → 通知（通知の受信設定）を使ってください。';
+	advanced.appendChild(note);
+	// 既にカスタマイズ済みなら開いた状態で見せる
+	advanced.open = savedTypes.length < NOTIFY_FILTER_TYPES.length;
+
+	panel.append(masterLabel, advanced, status);
 	return panel;
+}
+
+// ---- ランチャのタブ（アカウント / 新しい接続） ------------------------------
+
+let currentTab = 'accounts';
+
+function selectTab(name) {
+	currentTab = name;
+	tabAccountsEl.hidden = name !== 'accounts';
+	tabConnectEl.hidden = name !== 'connect';
+	for (const button of tabsEl.querySelectorAll('.launcher-tab')) {
+		button.classList.toggle('is-active', button.dataset.tab === name);
+	}
+}
+
+// アカウントが無いときはタブを出さず「新しい接続」だけを見せる
+function updateLauncherTabs() {
+	const hasAccounts = loadAccounts().length > 0;
+	tabsEl.hidden = !hasAccounts;
+	selectTab(hasAccounts ? currentTab : 'connect');
 }
 
 function renderAccountList() {
@@ -835,6 +874,7 @@ function renderAccountList() {
 					unsubscribePush(entry).finally(() => {
 						removeAccount(entry.id);
 						renderAccountList();
+						updateLauncherTabs(); // 最後の1件を消したら「新しい接続」へ切り替える
 					});
 				}
 			});
@@ -1093,10 +1133,15 @@ async function handleSubmit(event) {
 
 function showLauncher() {
 	renderAccountList();
+	updateLauncherTabs();
 	launcherEl.hidden = false;
 	connectButton.disabled = false;
 	if (!formEl.dataset.bound) {
 		formEl.dataset.bound = '1';
+		tabsEl.addEventListener('click', (event) => {
+			const button = event.target.closest('.launcher-tab');
+			if (button != null) selectTab(button.dataset.tab);
+		});
 		formEl.addEventListener('submit', handleSubmit);
 		miauthButton.addEventListener('click', handleMiauth);
 		signinButton.addEventListener('click', handlePasswordSignin);

@@ -21,8 +21,15 @@
 	<div id="launcher" hidden>
 		<main class="launcher-card">
 			<h1>MissRirica</h1>
-			<div id="account-list" hidden></div>
-			<p class="launcher-desc">新しい接続を追加:</p>
+			<!-- アカウントが1つ以上あるときだけタブを出す（ゼロなら「新しい接続」のみ表示） -->
+			<nav id="launcher-tabs" class="launcher-tabs" hidden>
+				<button type="button" class="launcher-tab" data-tab="accounts">アカウント</button>
+				<button type="button" class="launcher-tab" data-tab="connect">新しい接続</button>
+			</nav>
+			<section id="tab-accounts" hidden>
+				<div id="account-list" hidden></div>
+			</section>
+			<section id="tab-connect" hidden>
 			<form id="launcher-form">
 				<label>
 					インスタンス URL
@@ -71,6 +78,7 @@
 					<button id="connect-button" type="submit" class="launcher-secondary">トークンで接続</button>
 				</details>
 			</form>
+			</section>
 			<p id="launcher-error" class="launcher-error" hidden></p>
 		</main>
 	</div>
