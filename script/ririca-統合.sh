@@ -1,15 +1,19 @@
 #!/usr/bin/env fish
 # ririca-main を misskey/develop 最新から再生成する統合スクリプト
 # MISTEMS の main-統合.sh と同じ戦略:
-#   - 統合ブランチは使い捨て。misskey/develop に reset --hard してから機能ブランチを squash merge
+#   - 統合ブランチは使い捨て。upstream/develop に reset --hard してから機能ブランチを squash merge
+#   - 存在しない機能ブランチはスキップする（Phase 1 時点では全ブランチ揃っていないため）
 #   - コンフリクト解消は git rerere に記憶させる（~/.gitconfig で rerere.enabled=true にすること）
 #   - CHANGELOG.md のコンフリクトは毎回破棄
 #
 # 前提:
 #   - submodule misskey/ が初期化済みで、リモートが以下の構成:
-#       origin   = Ririca 用 standalone リポジトリ（機能ブランチ ririca/* の置き場）
+#       origin   = Ririca 用 standalone リポジトリ misskey4ririca（機能ブランチ ririca/* の置き場）
 #       upstream = https://github.com/misskey-dev/misskey.git
 #   - 実行場所: missRirica-client リポジトリのルート
+#
+# 再生成後の push は手動で行う（使い捨てブランチのため force になる）:
+#   git -C misskey push -f origin ririca-main
 
 cd misskey; or begin
     echo "misskey/ submodule が見つかりません" >&2
@@ -19,18 +23,23 @@ end
 git fetch origin
 git fetch upstream
 
-# ブランチ存在チェック付き squash merge（main-統合.sh より移植）
-function squash_merge
+set -g skipped_branches
+set -g merged_branches
+
+# ブランチが存在すれば squash merge してコミット、無ければスキップ
+function integrate
     set -l branch $argv[1]
-    if not command git rev-parse --verify $branch >/dev/null 2>&1
-        echo "エラー: ブランチ '$branch' が見つかりません。スクリプトを終了します。" >&2
-        exit 1
+    set -l message $argv[2]
+    if not command git rev-parse --verify --quiet $branch >/dev/null
+        echo "スキップ: ブランチ '$branch' は存在しません"
+        set -ga skipped_branches $branch
+        return 0
     end
     command git merge --squash $branch
     # CHANGELOG.md は毎回破棄するので、コンフリクト判定の前に解消
     command git checkout HEAD -- CHANGELOG.md 2>/dev/null
-    # CHANGELOG.md 以外にコンフリクトがあったらストップ
-    if command git status --porcelain | grep -q "^U"
+    # CHANGELOG.md 以外にコンフリクトが残っていたらストップ
+    if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
         echo "コンフリクトが発生しました ($branch)。手動で解決してください。"
         echo "解決が完了したら 'Y' を入力してください（それ以外は終了します）: "
         read -l response
@@ -39,6 +48,13 @@ function squash_merge
             exit 1
         end
     end
+    # squash 結果が空（develop に取り込み済み等）ならコミットしない
+    if command git diff --cached --quiet; and command git diff --quiet
+        echo "変更なし: $branch（コミットをスキップ）"
+        return 0
+    end
+    command git commit -a -m "$message"
+    set -ga merged_branches $branch
 end
 
 git switch ririca-main; or git switch -c ririca-main
@@ -48,23 +64,12 @@ git reset upstream/develop --hard
 # 各ブランチは upstream/develop に対して rebase 済みであること。
 # コンフリクトが繰り返される場合はコミットを1つに圧縮して rerere に覚えさせる。
 
-squash_merge origin/ririca/instance-origin-decouple
-git commit -a -m "apiUrl/wsOrigin を instance_url メタ由来にし、未ログイン時の起動をガード"
-
-squash_merge origin/ririca/standalone-frontend
-git commit -a -m "frontend をシェルから読み込める静的バンドルとしてビルド可能に（SW無効化・locale同梱）"
-
-squash_merge origin/ririca/token-signin
-git commit -a -m "アクセストークン/MiAuth によるサインイン導線"
-
-squash_merge origin/ririca/native-hooks
-git commit -a -m "window.__ririca ブリッジ規約の汎用フックポイント"
-
-squash_merge origin/ririca/push-hooks
-git commit -a -m "push 購読をフック経由で外部（シェル側）に委譲"
-
-squash_merge origin/ririca/mobile-ui
-git commit -a -m "モバイル向け UI 小改修"
+integrate origin/ririca/instance-origin-decouple "apiUrl/wsOrigin を instance_url メタ由来にする"
+integrate origin/ririca/standalone-frontend "別オリジン配信時の ServiceWorker 登録をスキップ"
+integrate origin/ririca/token-signin "アクセストークン/MiAuth によるサインイン導線"
+integrate origin/ririca/native-hooks "window.__ririca ブリッジ規約の汎用フックポイント"
+integrate origin/ririca/push-hooks "push 購読をフック経由で外部（シェル側）に委譲"
+integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"
 
 # ==== バージョンスタンプ =========================================
 set RIRICAVER 0 # 統合のたびにインクリメント
@@ -77,4 +82,21 @@ npx prettier -w $file_path
 
 echo "Version updated to: $new_version"
 git commit -a -m "Version updated to: $new_version"
-git tag -a "$new_version" -m "ririca.$RIRICAVER"
+# 再生成で同名 tag が残っていても致命にしない（使い捨てブランチのため -f で付け直す）
+git tag -f -a "$new_version" -m "ririca.$RIRICAVER"
+
+# ==== 結果サマリ =================================================
+echo ""
+echo "==== 統合結果 ===="
+echo "base: "(git log --oneline -1 upstream/develop)
+if set -q merged_branches[1]
+    for b in $merged_branches
+        echo "統合: $b"
+    end
+end
+if set -q skipped_branches[1]
+    for b in $skipped_branches
+        echo "スキップ: $b"
+    end
+end
+echo "push は手動で: git -C misskey push -f origin ririca-main"
