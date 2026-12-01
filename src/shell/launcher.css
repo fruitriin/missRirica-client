@@ -66,10 +66,70 @@
 	opacity: 0.6;
 }
 
-.launcher-note {
-	margin: 0 0 8px;
+#account-list {
+	margin-bottom: 24px;
+}
+
+.account-group h2 {
+	margin: 16px 0 6px;
+	font-size: 0.8em;
+	font-weight: normal;
+	opacity: 0.7;
+	border-bottom: 1px solid #4a5a4e;
+	padding-bottom: 4px;
+}
+
+.account-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-bottom: 8px;
+}
+
+.account-open {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	border: 1px solid #4a5a4e;
+	border-radius: 8px;
+	background: #16211a;
+	color: inherit;
+	font-size: 0.95em;
+	text-align: left;
+}
+
+.account-row.is-active .account-open {
+	border-color: #a6d442;
+}
+
+.account-avatar {
+	width: 28px;
+	height: 28px;
+	border-radius: 50%;
+	flex: none;
+}
+
+.account-badge {
+	margin-left: auto;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #2c4a1e;
+	color: #a6d442;
 	font-size: 0.75em;
-	opacity: 0.6;
+	flex: none;
+}
+
+.account-delete {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	border: none;
+	border-radius: 8px;
+	background: #2a3a2e;
+	color: #dfddcc;
+	font-size: 0.9em;
 }
 
 .launcher-error {

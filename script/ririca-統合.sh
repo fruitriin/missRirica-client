@@ -91,7 +91,9 @@ git reset upstream/develop --hard
 
 integrate origin/ririca/instance-origin-decouple "apiUrl/wsOrigin を instance_url メタ由来にする"
 integrate origin/ririca/standalone-frontend "別オリジン配信時の ServiceWorker 登録をスキップ"
-integrate origin/ririca/token-signin "アクセストークン/MiAuth によるサインイン導線"
+
+integrate origin/ririca/store-compliance "standalone 配信時に寄付・アカウント作成導線を非表示（ストア規約対応）"
+integrate origin/ririca/token-signin "standalone 配信時のサインイン入口をシェルのランチャへ委譲"
 integrate origin/ririca/native-hooks "window.__ririca ブリッジ規約の汎用フックポイント"
 integrate origin/ririca/push-hooks "push 購読をフック経由で外部（シェル側）に委譲"
 integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"

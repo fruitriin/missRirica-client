@@ -19,7 +19,8 @@
 	<div id="launcher" hidden>
 		<main class="launcher-card">
 			<h1>MissRirica</h1>
-			<p class="launcher-desc">接続する Misskey インスタンスを設定してください。</p>
+			<div id="account-list" hidden></div>
+			<p class="launcher-desc">新しい接続を追加:</p>
 			<form id="launcher-form">
 				<label>
 					インスタンス URL
@@ -31,7 +32,6 @@
 					アクセストークン（省略するとログインせずに閲覧）
 					<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="設定 → API から発行">
 				</label>
-				<p class="launcher-note">接続すると、以前のログイン状態は破棄されます。</p>
 				<button id="connect-button" type="submit">接続</button>
 			</form>
 			<p id="launcher-error" class="launcher-error" hidden></p>
