@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "1011229749297",
+    "project_id": "missririca",
+    "storage_bucket": "missririca.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1011229749297:android:79756b2fd2edcc21aa2510",
+        "android_client_info": {
+          "package_name": "space.riinswork.missRirica"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbATEak9Ye6iWW4XLQ57gT_QYDIdeQWrs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1011229749297:android:23b814f2f86ee372aa2510",
+        "android_client_info": {
+          "package_name": "space.riinswork.missririca"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDbATEak9Ye6iWW4XLQ57gT_QYDIdeQWrs"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

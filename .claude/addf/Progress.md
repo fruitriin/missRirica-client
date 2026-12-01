@@ -101,10 +101,11 @@ CLI 状況: wrangler 認証済み（Cloudflare アカウントあり）。fireba
   - [x] FCM HTTP v1 送信（実装済み。secret 未設定時は復号ログのみのモード）
   - [x] 復号のユニットテスト（RFC 8291 テストベクタ + 改ざん・誤 auth の失敗系、4件通過）
   - [x] ラウンドトリップ検証: 購読発行 → 独立実装の送信側暗号化で POST → 復号 201 → 削除 403/200 → 削除後 410
-- [ ] Firebase プロジェクト作成・Android アプリ登録・service account 鍵 → wrangler secret（要オーナー認証）
-- [ ] デプロイと疎通確認（dev1 の sw/register → 通知発生 → FCM 配送）
-- [ ] フェーズ2: シェル統合（@capacitor-firebase/messaging、購読フロー）
-- [ ] E2E: Android エミュレータ（Play 版イメージが必要になる可能性に注意 — google_apis イメージは GMS あり）で通知受信
+- [x] Firebase: 既存 `missririca` プロジェクトを発見・流用。小文字パッケージ（1.x の実 applicationId と一致）で Android アプリを新規登録、google-services.json 配置（gitignore）。service account 鍵 → wrangler secret 投入後に即削除
+- [x] デプロイと疎通確認。**dev1 の Misskey からの送信は不可と判明**: web-push lib が VAPID subject に https/mailto を要求し、dev の http URL で送信前に失敗（本番 https では非問題。Misskey は送信を試行 = 経路は成立）。代替として Misskey と同一の web-push 3.6.7 で実暗号化送信し、復号互換と FCM 認証を確認
+- [x] フェーズ2: シェル統合（@capacitor-firebase/messaging@7.5.0。ログイン時に権限→トークン→中継購読→sw/register、アカウント削除時に後始末。iOS は APNs キー設定まで無効化）
+  - 踏んだ罠: バンドラ無し構成では `Capacitor.registerPlugin` が無く `Capacitor.Plugins.FirebaseMessaging` を使う / 中継への WebView からの fetch は CORS 対応（OPTIONS + ヘッダ）が必要
+- [x] E2E: google_apis イメージの GMS で FCM トークン取得可。実購読（dev1 の sw_subscription に登録確認）へ web-push で送信 → 中継復号 → FCM → **エミュレータに端末通知表示**（docs/images/phase3-push-*.png）
 - [ ] フェーズ3: 通知整形・タップ導線（最小）
 - [ ] 品質ゲート・knowhow・アーカイブ・コミット
 
@@ -124,3 +125,9 @@ CLI 状況: wrangler 認証済み（Cloudflare アカウントあり）。fireba
 **今の見立て**: 残りの前提は (1) firebase login (2) gcloud auth login (3) dev1 の VAPID 設定可否。(3) が通れば Misskey 実機からの経路確認ができる。
 **次の自分へ**: Firebase 認証後の手順: `firebase projects:create missririca`（ID 衝突時は接尾辞）→ `firebase apps:create android space.riinswork.missririca` → `firebase apps:sdkconfig android` → google-services.json を android/app/ へ（gitignore）。service account は `gcloud iam service-accounts keys create` → 即 `wrangler secret put FCM_SERVICE_ACCOUNT` → 鍵ファイル削除。
 **気になっていること**: FCM を使うには Firebase コンソール側で Cloud Messaging API (V1) が自動有効のはず。だめなら gcloud services enable fcm.googleapis.com。
+
+##### 2026-12-01 18:55 — フェーズ1・2 完了、E2E 成功
+**やったこと**: チェックリストどおり。Misskey 送信部のみ dev 環境の http 制約で実射不可（本番 https で解消する性質を確認済み）。
+**今の見立て**: 残りはフェーズ3（通知整形: Misskey 通知種別→タイトル/本文、タップ導線）とフェーズ4（push-hooks 要否判断 = 不要見込み）、品質ゲート。整形は relay/src/fcm.ts の summary 部を置き換える形。
+**次の自分へ**: 品質ゲート（コード・ドキュメントレビュー）はフェーズ3実装後にまとめて。diff-spec U5 の更新もその時に。dev1 の VAPID 鍵はオーナー承認を得て設定済み（up --seed で消える）。
+**気になっていること**: 通知アイコンが Android のデフォルト（白丸）— 整形時に small icon 設定を検討。

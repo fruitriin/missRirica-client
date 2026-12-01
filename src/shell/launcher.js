@@ -17,6 +17,8 @@ const ACTIVE_KEY = 'ririca:activeAccountId';
 const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
+// push 中継（Plan 0003。relay/ 参照）
+const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
 // アプリ内でのサインアウト（またはトークン失効による自動サインアウト）とみなす
 const EXPECT_ACCOUNT_KEY = 'ririca:expectAccountId';
@@ -108,6 +110,78 @@ function toEntry(instanceUrl, account) {
 		avatarUrl: account.avatarUrl ?? null,
 		account,
 	};
+}
+
+// ---- push 購読 -------------------------------------------------------------
+// ログイン成功時に FCM トークンを取り、中継に購読を作って Misskey の sw/register へ登録する。
+// 失敗しても接続自体は成立させる（通知なしで使える）。iOS は APNs キー設定後に解禁する
+
+async function subscribePush(entry) {
+	try {
+		const cap = window.Capacitor;
+		if (cap?.getPlatform == null || cap.getPlatform() !== 'android') return;
+		// バンドラ無し構成では、ネイティブ登録済みプラグインに Capacitor.Plugins でアクセスする
+		const messaging = cap.Plugins?.FirebaseMessaging ?? cap.registerPlugin?.('FirebaseMessaging');
+		if (messaging == null) {
+			console.log('push: FirebaseMessaging プラグインが見つかりません');
+			return;
+		}
+		const perm = await messaging.requestPermissions();
+		if (perm?.receive !== 'granted') return;
+		const { token: fcmToken } = await messaging.getToken();
+		if (typeof fcmToken !== 'string' || fcmToken.length === 0) return;
+
+		const subRes = await fetch(`${RELAY_URL}/subscriptions`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ fcmToken, instanceUrl: entry.instanceUrl }),
+			signal: AbortSignal.timeout(15_000),
+		});
+		if (!subRes.ok) return;
+		const sub = await subRes.json();
+
+		const reg = await fetch(`${entry.instanceUrl}/api/sw/register`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({
+				i: entry.account.token,
+				endpoint: sub.endpoint,
+				auth: sub.keys.auth,
+				publickey: sub.keys.p256dh,
+				sendReadMessage: false,
+			}),
+			signal: AbortSignal.timeout(15_000),
+		});
+		if (!reg.ok) {
+			// インスタンス側に登録できなければ中継側の購読も残さない
+			await fetch(`${RELAY_URL}/subscriptions/${sub.id}`, {
+				method: 'DELETE',
+				headers: { 'X-Delete-Token': sub.deleteToken },
+			}).catch(() => {});
+			return;
+		}
+
+		entry.push = { id: sub.id, endpoint: sub.endpoint, deleteToken: sub.deleteToken };
+		upsertAccount(entry);
+	} catch (error) {
+		console.log(`push の購読に失敗しました（通知なしで続行）: ${String(error)}`);
+	}
+}
+
+async function unsubscribePush(entry) {
+	if (entry?.push == null) return;
+	try {
+		await fetch(`${entry.instanceUrl}/api/sw/unregister`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ i: entry.account.token, endpoint: entry.push.endpoint }),
+			signal: AbortSignal.timeout(15_000),
+		}).catch(() => {});
+		await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
+			method: 'DELETE',
+			headers: { 'X-Delete-Token': entry.push.deleteToken },
+		}).catch(() => {});
+	} catch { /* 後始末の失敗は握りつぶさずログも出さない価値がないので無視する */ }
 }
 
 // ---- ブート ----------------------------------------------------------------
@@ -310,8 +384,10 @@ function renderAccountList() {
 			deleteButton.setAttribute('aria-label', 'このアカウントを削除');
 			deleteButton.addEventListener('click', () => {
 				if (window.confirm(`@${entry.username}（${new URL(entry.instanceUrl).host}）を一覧から削除しますか？`)) {
-					removeAccount(entry.id);
-					renderAccountList();
+					unsubscribePush(entry).finally(() => {
+						removeAccount(entry.id);
+						renderAccountList();
+					});
 				}
 			});
 			row.appendChild(deleteButton);
@@ -351,6 +427,8 @@ async function handleSubmit(event) {
 			upsertAccount(entry);
 			localStorage.setItem(ACTIVE_KEY, entry.id);
 			sessionStorage.removeItem(VISITOR_KEY);
+			// 通知の購読（権限ダイアログが出るため、リロード前に待つ）
+			await subscribePush(entry);
 		} else {
 			// visitor モード: アカウントを使わずに閲覧する。台帳は消さない。
 			// 再起動で消える sessionStorage にだけ保存する（リロードは越える）

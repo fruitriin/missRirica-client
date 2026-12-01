@@ -25,13 +25,29 @@ interface Subscription {
 	createdAt: string;
 }
 
+// シェル（https://localhost / capacitor://localhost）からのクロスオリジン呼び出しを受けるための CORS。
+// 購読 API は呼び出し元を限定できない（アプリの WebView オリジンのため）が、
+// 操作には fcmToken・deleteToken の知識が必要で、公開して問題ない設計にしている
+const CORS_HEADERS = {
+	'Access-Control-Allow-Origin': '*',
+	'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
+	'Access-Control-Allow-Headers': 'Content-Type, X-Delete-Token',
+} as const;
+
 const json = (status: number, body: unknown) =>
-	new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
+	});
 
 export default {
 	async fetch(request: Request, env: Env): Promise<Response> {
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter((p) => p !== '');
+
+		if (request.method === 'OPTIONS') {
+			return new Response(null, { status: 204, headers: CORS_HEADERS });
+		}
 
 		if (request.method === 'GET' && url.pathname === '/health') {
 			return json(200, { ok: true });

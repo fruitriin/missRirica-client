@@ -29,6 +29,7 @@ export default [
 				URL: 'readonly',
 				URLSearchParams: 'readonly',
 				history: 'readonly',
+				console: 'readonly',
 			},
 		},
 	},
