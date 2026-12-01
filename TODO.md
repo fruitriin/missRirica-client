@@ -11,6 +11,7 @@
 |---|---|---|---|
 | 高 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 未着手（オーナーの必須要項リスト6項目。項目A-2 のみ要オーナー回答、他は着手可能） |
 | 高 | - | [0011-per-account-notification-filters-and-reaction-emoji.md](.claude/addf/plans/0011-per-account-notification-filters-and-reaction-emoji.md) | 計画済み（2026-12-02 起案、オーナー指示。relay の配送時フィルタ + シェルの通知設定 UI + リアクション絵文字の通知画像。要オーナー確認3点） |
+| 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | 計画済み（2026-12-02 起案、オーナー指示。Phase A（スキーマ + Android 共有 + アカウント選択 → /share 着地）は fork 変更なしで着手可能。Phase B（iOS Share Extension）は Q5 の NSE と抱き合わせ判断） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 計画済み・着手可能（2026-12-01。要オーナー確認は全て回答済み: MISTEMS=mistems/mistems@mistems-main、upstream は 2026 年の月次 latest 複数版（言語間引き必須化）、フォールバックは近い版→upstream） |
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 計画済み（2026-12-01 起案。variant ミスマッチ報告の自動収集（relay 相乗り）と同梱更新チケットの週次自動起票。Plan 0009 実装後に着手。要オーナー確認3点） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
