@@ -18,7 +18,7 @@ const metaJsonPath = join(repoRoot, 'misskey', 'built', 'meta.json');
 const shellSrc = join(repoRoot, 'src', 'shell');
 const wwwDir = join(repoRoot, 'www');
 
-if (!existsSync(viteBuilt) || !existsSync(metaJsonPath)) {
+if (!existsSync(viteBuilt) || !existsSync(metaJsonPath) || !existsSync(join(viteBuilt, 'manifest.json'))) {
 	console.error('misskey のビルド成果物が見つかりません。先に `npm run build:frontend` を実行してください。');
 	process.exit(1);
 }

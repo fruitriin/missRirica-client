@@ -29,8 +29,9 @@
 				</label>
 				<label>
 					アクセストークン（省略するとログインせずに閲覧）
-					<input id="access-token" type="password" autocapitalize="off" autocorrect="off" placeholder="設定 → API から発行">
+					<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="設定 → API から発行">
 				</label>
+				<p class="launcher-note">接続すると、以前のログイン状態は破棄されます。</p>
 				<button id="connect-button" type="submit">接続</button>
 			</form>
 			<p id="launcher-error" class="launcher-error" hidden></p>

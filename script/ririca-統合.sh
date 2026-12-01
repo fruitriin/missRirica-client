@@ -20,6 +20,12 @@ cd misskey; or begin
     exit 1
 end
 
+# 作業ツリーが汚れたまま reset --hard すると未コミットの作業が消えるため、先に止める
+if test -n "$(git status --porcelain)"
+    echo "misskey/ の作業ツリーに未コミットの変更があります。退避してから実行してください。" >&2
+    exit 1
+end
+
 git fetch origin
 git fetch upstream
 
@@ -36,17 +42,28 @@ function integrate
         return 0
     end
     command git merge --squash $branch
+    set -l merge_status $status
     # CHANGELOG.md は毎回破棄するので、コンフリクト判定の前に解消
     command git checkout HEAD -- CHANGELOG.md 2>/dev/null
     # CHANGELOG.md 以外にコンフリクトが残っていたらストップ
     if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
-        echo "コンフリクトが発生しました ($branch)。手動で解決してください。"
-        echo "解決が完了したら 'Y' を入力してください（それ以外は終了します）: "
+        echo "コンフリクトが発生しました ($branch)。手動で解決し、git add まで済ませてください。"
+        echo "（rerere が自動解決した場合も index は unmerged のままなので git add が必要です）"
+        echo "完了したら 'Y' を入力してください（それ以外は終了します）: "
         read -l response
         if test "$response" != "Y"
             echo "スクリプトを終了します。"
             exit 1
         end
+        # 解決漏れがないか再検証する
+        if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
+            echo "未解決のコンフリクトが残っています。スクリプトを終了します。" >&2
+            exit 1
+        end
+    else if test $merge_status -ne 0
+        # コンフリクト以外の merge 失敗（dirty tree 等）はそのまま止める
+        echo "git merge --squash が失敗しました ($branch)。スクリプトを終了します。" >&2
+        exit 1
     end
     # squash 結果が空（develop に取り込み済み等）ならコミットしない
     if command git diff --cached --quiet; and command git diff --quiet
@@ -57,7 +74,15 @@ function integrate
     set -ga merged_branches $branch
 end
 
-git switch ririca-main; or git switch -c ririca-main
+git switch ririca-main; or git switch -c ririca-main; or begin
+    echo "ririca-main へ切り替えられませんでした（別 worktree でチェックアウト中など）。" >&2
+    exit 1
+end
+# reset --hard は使い捨ての統合ブランチに対してだけ行う
+if test "$(git rev-parse --abbrev-ref HEAD)" != ririca-main
+    echo "現在のブランチが ririca-main ではありません。中断します。" >&2
+    exit 1
+end
 git reset upstream/develop --hard
 
 # ==== 機能ブランチ（依存順） ====================================
@@ -72,7 +97,8 @@ integrate origin/ririca/push-hooks "push 購読をフック経由で外部（シ
 integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"
 
 # ==== バージョンスタンプ =========================================
-set RIRICAVER 0 # 統合のたびにインクリメント
+# package.json の version に -ririca.N を付け、同名 tag を -f で付け直す
+set RIRICAVER 0 # 統合内容が変わったら手動で増やす（現在 0）
 set file_path "package.json"
 set current_version (jq -r '.version' $file_path)
 set new_version "$current_version-ririca.$RIRICAVER"

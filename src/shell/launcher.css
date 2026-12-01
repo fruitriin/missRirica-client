@@ -66,6 +66,12 @@
 	opacity: 0.6;
 }
 
+.launcher-note {
+	margin: 0 0 8px;
+	font-size: 0.75em;
+	opacity: 0.6;
+}
+
 .launcher-error {
 	margin-top: 16px;
 	padding: 12px;

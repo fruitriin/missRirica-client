@@ -23,6 +23,7 @@ export default [
 				document: 'readonly',
 				localStorage: 'readonly',
 				sessionStorage: 'readonly',
+				AbortSignal: 'readonly',
 				location: 'readonly',
 				fetch: 'readonly',
 				URL: 'readonly',

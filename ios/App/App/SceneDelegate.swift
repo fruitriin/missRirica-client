@@ -10,7 +10,15 @@ class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
-        // Main.storyboard が CAPBridgeViewController をルートに設定するため、処理は不要
+        // ルート VC は Main.storyboard（UISceneStoryboardFile）が組み立てる。
+        // コールドスタートで URL / Universal Link から起動した場合、URL はここの
+        // connectionOptions に入り、openURLContexts / continue は呼ばれない
+        if let context = connectionOptions.urlContexts.first {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, open: context.url, options: [:])
+        }
+        if let userActivity = connectionOptions.userActivities.first {
+            _ = ApplicationDelegateProxy.shared.application(UIApplication.shared, continue: userActivity, restorationHandler: { _ in })
+        }
     }
 
     // Scene ライフサイクル下では URL オープンがここに届く（AppDelegate には来ない）
