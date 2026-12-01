@@ -342,7 +342,8 @@ function showSystemToast(body) {
 	const el = document.createElement('div');
 	el.className = 'ririca-system-toast';
 	const icon = document.createElement('img');
-	icon.src = './ririca-icon.png';
+	// 深いパス（/settings/... からのリロード後など）でも解決できるよう絶対パスにする
+	icon.src = '/ririca-icon.png';
 	icon.alt = '';
 	const textBox = document.createElement('div');
 	textBox.className = 'toast-text';
