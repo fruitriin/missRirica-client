@@ -87,6 +87,30 @@
 
 ## タスク
 
+### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
+
+#### サブタスクチェックリスト
+
+- [ ] 項目1: ririca-統合.sh の flavor 対応（--base / --flavor、ririca-main-<flavor> 生成）
+- [ ] misskey submodule にリモート io / mistems を追加・fetch（upstream タグも取得）
+- [ ] flavor ビルドの導線: 統合 → pnpm build → frontends/<flavor>/ へ退避（新スクリプト）
+- [ ] mistems flavor の統合・ビルド（コンフリクト実測を兼ねる）
+- [ ] upstream 安定タグ flavor の統合・ビルド（まず最新 1 本。月次タグの量産はコマンド化して後続）
+- [ ] 項目2+3: build-shell.mjs の variant マップ化と言語間引き（ja-JP / ja-KS / en-US）
+- [ ] 項目4: ランチャの variant 選択（台帳 frontendVariant・/api/meta 自動推奨・手動上書き）
+- [ ] 退行ゲート: 現行相当 flavor で従来どおり起動すること
+- [ ] シミュレータ検証（レーン実行中は sync / xcodebuild を回さないこと）
+- [ ] lint・コミット・push・CLAUDE.repo.md 手順追記
+
+#### 日記
+
+##### 2026-12-01 21:30 — Plan 0009 着手
+**やったこと**: 設計決め。flavor 成果物は `frontends/<flavor>/`（リポジトリ直下・gitignore）に退避して submodule のブランチ切替に耐える構成とした。
+**今の見立て**: 並行で Plan 0007 セッションが TestFlight レーン（ビルド5）を実行中。`npm run sync` と xcodebuild は共有 DerivedData / public を触って衝突するため、レーン完了通知までは統合・fetch・スクリプト編集・frontend ビルド（misskey/ 内で完結）だけを進める。
+**次の自分へ**: 今日の教訓: 同一チェックアウト並行時は sync↔xcodebuild の重なりが事故る（ハッシュ名ファイル消失）。build:frontend 中の www は触られても良いが、逆は駄目。
+**気になっていること**: io / mistems ベースへの ririca/* squash merge のコンフリクト量が未知。多ければ flavor 別ブランチ分岐（Plan 記載の許容）に切り替える。
+
+
 ### 現在のタスク: 実機フィードバック対応（セーフエリア・twemoji）— オーナー直接依頼 2026-12-01
 
 TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件の指摘への対応。Plan は起こさず直接対応する。
@@ -166,6 +190,12 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 **今の見立て**: Plan 0008 の残りは「実機で通知受信」（human-judgment）と項目3 の UI 並び（オーナー確認）のみ。TestFlight 次回ビルドにこの差分が乗れば実機確認できる。
 **次の自分へ**: 実機確認の前に fastlane ios beta の再実行が要る（この差分は www 再組み立て済みだが TestFlight 未反映）。misskey.systems で実機確認する際は、オーナーに「パスワードでログイン」経路を使ってもらうこと（MiAuth では通知不可）。
 **気になっていること**: 2FA（totp）の実フローとパスキーアカウントの文言は実機未確認。CapacitorHttp の例外形（接続失敗時）が TypeError でない可能性（レビュー M2 後段）は E2E では未遭遇のため残置。
+
+##### 2026-12-01 21:33 — ビルド 5 を TestFlight にアップロード（元セッション）
+**やったこと**: オーナーの指示で 934420cb23（Plan 0008 差分 + ブリッジ拡張）を `fastlane ios beta` でアップロード。ビルド番号 5 に自動採番され、aps-environment=production のレーン内検証も通過。
+**今の見立て**: 実機確認の準備が整った。オーナーが TestFlight でビルド 5 に更新 →「パスワードでログイン」で misskey.systems に入り直す → アプリをバックグラウンドにして通知を発生させる、で human-judgment が取れる。
+**次の自分へ**: 通知受信の報告が来たら Plan 0008 完了条件と Plan 0003 の human-judgment を更新し、Progress をアーカイブする。来ない場合は relay のログ（npm run tail）で購読と配送のどこで止まるかを切り分ける。
+**気になっていること**: なし。
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）
