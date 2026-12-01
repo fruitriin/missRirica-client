@@ -29,6 +29,9 @@ const formEl = document.getElementById('launcher-form');
 const instanceInput = document.getElementById('instance-url');
 const tokenInput = document.getElementById('access-token');
 const connectButton = document.getElementById('connect-button');
+const miauthButton = document.getElementById('miauth-button');
+const miauthStatusEl = document.getElementById('miauth-status');
+const visitorButton = document.getElementById('visitor-button');
 const errorEl = document.getElementById('launcher-error');
 
 function showError(message) {
@@ -513,6 +516,149 @@ function renderAccountList() {
 	}
 }
 
+// トークンでログインして台帳へ保存する（手入力・MiAuth の共通経路）
+async function loginWithToken(instanceUrl, token) {
+	// トークンの有効性を確認しつつ、自分のユーザー情報を得る
+	const res = await fetch(`${instanceUrl}/api/i`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify({ i: token }),
+		signal: AbortSignal.timeout(15_000),
+	});
+	if (!res.ok) {
+		const body = await res.json().catch(() => null);
+		throw new Error(body?.error?.message ?? `認証に失敗しました（HTTP ${res.status}）`);
+	}
+	const me = await res.json().catch(() => null);
+	if (typeof me?.id !== 'string' || typeof me?.username !== 'string') {
+		throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
+	}
+	const entry = toEntry(instanceUrl, { ...me, token });
+	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）
+	const previous = loadAccounts().find((a) => a.id === entry.id);
+	if (previous?.push != null) entry.push = previous.push;
+	upsertAccount(entry);
+	localStorage.setItem(ACTIVE_KEY, entry.id);
+	sessionStorage.removeItem(VISITOR_KEY);
+	// 通知の購読（権限ダイアログが出るため、リロード前に待つ）。購読済みならトークン確認のみ
+	await ensurePushSubscription(entry);
+}
+
+// ---- MiAuth ----------------------------------------------------------------
+
+// クライアントが使う標準の権限（misskey-js の permissions から admin:* と
+// deprecated の messaging を除いたもの）。本家 Web クライアント相当の操作ができる
+const MIAUTH_PERMISSIONS = [
+	'read:account', 'write:account',
+	'read:blocks', 'write:blocks',
+	'read:drive', 'write:drive',
+	'read:favorites', 'write:favorites',
+	'read:following', 'write:following',
+	'read:mutes', 'write:mutes',
+	'write:notes',
+	'read:notifications', 'write:notifications',
+	'read:reactions', 'write:reactions',
+	'write:votes',
+	'read:pages', 'write:pages',
+	'read:page-likes', 'write:page-likes',
+	'read:channels', 'write:channels',
+	'read:gallery', 'write:gallery',
+	'read:gallery-likes', 'write:gallery-likes',
+	'read:flash', 'write:flash',
+	'read:flash-likes', 'write:flash-likes',
+];
+
+let miauthCancelled = false;
+
+function setMiauthStatus(text) {
+	miauthStatusEl.textContent = text ?? '';
+	miauthStatusEl.hidden = text == null;
+}
+
+// 承認されるまで /api/miauth/{session}/check をポーリングする（約5分でタイムアウト）
+async function pollMiauthToken(instanceUrl, session) {
+	const deadline = Date.now() + 5 * 60_000;
+	while (Date.now() < deadline) {
+		if (miauthCancelled) throw new Error('MiAuth ログインをキャンセルしました。');
+		try {
+			const res = await fetch(`${instanceUrl}/api/miauth/${session}/check`, {
+				method: 'POST',
+				signal: AbortSignal.timeout(10_000),
+			});
+			const body = await res.json().catch(() => null);
+			if (body?.ok === true && typeof body.token === 'string') return body.token;
+		} catch { /* ネットワーク一時エラーは次のポーリングへ */ }
+		await new Promise((resolve) => setTimeout(resolve, 2000));
+	}
+	throw new Error('MiAuth の承認を確認できませんでした（5分）。もう一度お試しください。');
+}
+
+async function handleMiauth() {
+	errorEl.hidden = true;
+
+	// 待機中はキャンセルボタンとして働く
+	if (miauthButton.dataset.waiting === '1') {
+		miauthCancelled = true;
+		return;
+	}
+
+	let instanceUrl;
+	try {
+		const raw = instanceInput.value.trim();
+		if (raw === '') throw new Error('インスタンス URL を入力してください。');
+		instanceUrl = normalizeInstanceUrl(raw);
+	} catch (error) {
+		showError(String(error?.message ?? error));
+		return;
+	}
+
+	miauthCancelled = false;
+	miauthButton.dataset.waiting = '1';
+	miauthButton.textContent = 'キャンセル';
+	connectButton.disabled = true;
+
+	try {
+		const session = crypto.randomUUID();
+		const authUrl = new URL(`/miauth/${session}`, instanceUrl);
+		authUrl.searchParams.set('name', 'MissRirica');
+		authUrl.searchParams.set('permission', MIAUTH_PERMISSIONS.join(','));
+		// 外部ブラウザで承認ページを開く（WKWebView / Android WebView の _blank は
+		// Capacitor がシステムブラウザへ逃がす。Web で開発中は新しいタブになる）
+		window.open(authUrl.href, '_blank', 'noopener');
+		setMiauthStatus('ブラウザで内容を確認して「許可」を押し、このアプリに戻ってください…');
+
+		const token = await pollMiauthToken(instanceUrl, session);
+		setMiauthStatus('アカウント情報を取得しています…');
+		await loginWithToken(instanceUrl, token);
+		location.reload();
+	} catch (error) {
+		showError(error instanceof TypeError
+			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
+			: String(error?.message ?? error));
+	} finally {
+		setMiauthStatus(null);
+		miauthButton.dataset.waiting = '';
+		miauthButton.textContent = 'ログイン（ブラウザで承認）';
+		connectButton.disabled = false;
+	}
+}
+
+// visitor モード: アカウントを使わずに閲覧する。台帳は消さない。
+// 再起動で消える sessionStorage にだけ保存する（リロードは越える）
+function handleVisitor() {
+	errorEl.hidden = true;
+	try {
+		const raw = instanceInput.value.trim();
+		if (raw === '') throw new Error('インスタンス URL を入力してください。');
+		const instanceUrl = normalizeInstanceUrl(raw);
+		localStorage.removeItem(ACTIVE_KEY);
+		sessionStorage.setItem(VISITOR_KEY, instanceUrl);
+		location.reload();
+	} catch (error) {
+		showError(String(error?.message ?? error));
+	}
+}
+
 async function handleSubmit(event) {
 	event.preventDefault();
 	errorEl.hidden = true;
@@ -522,38 +668,10 @@ async function handleSubmit(event) {
 		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
 		const token = tokenInput.value.trim();
 
-		if (token !== '') {
-			// トークンの有効性を確認しつつ、自分のユーザー情報を得る
-			const res = await fetch(`${instanceUrl}/api/i`, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ i: token }),
-				signal: AbortSignal.timeout(15_000),
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => null);
-				throw new Error(body?.error?.message ?? `認証に失敗しました（HTTP ${res.status}）`);
-			}
-			const me = await res.json().catch(() => null);
-			if (typeof me?.id !== 'string' || typeof me?.username !== 'string') {
-				throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
-			}
-			const entry = toEntry(instanceUrl, { ...me, token });
-			// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）
-			const previous = loadAccounts().find((a) => a.id === entry.id);
-			if (previous?.push != null) entry.push = previous.push;
-			upsertAccount(entry);
-			localStorage.setItem(ACTIVE_KEY, entry.id);
-			sessionStorage.removeItem(VISITOR_KEY);
-			// 通知の購読（権限ダイアログが出るため、リロード前に待つ）。購読済みならトークン確認のみ
-			await ensurePushSubscription(entry);
-		} else {
-			// visitor モード: アカウントを使わずに閲覧する。台帳は消さない。
-			// 再起動で消える sessionStorage にだけ保存する（リロードは越える）
-			localStorage.removeItem(ACTIVE_KEY);
-			sessionStorage.setItem(VISITOR_KEY, instanceUrl);
+		if (token === '') {
+			throw new Error('アクセストークンを入力してください（ログインせずに閲覧する場合は下のリンクから）。');
 		}
-
+		await loginWithToken(instanceUrl, token);
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
@@ -570,6 +688,8 @@ function showLauncher() {
 	if (!formEl.dataset.bound) {
 		formEl.dataset.bound = '1';
 		formEl.addEventListener('submit', handleSubmit);
+		miauthButton.addEventListener('click', handleMiauth);
+		visitorButton.addEventListener('click', handleVisitor);
 	}
 }
 

@@ -5,7 +5,9 @@
 	<meta name="application-name" content="MissRirica">
 	<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 	<meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
-	<meta name="theme-color" content="#86b300">
+	<!-- ネイティブのステータスバー帯がこの色に追従する（ViewController.swift）。
+	     Misskey ブート後はテーマ適用で本家が書き換える -->
+	<meta name="theme-color" content="#1f2d23">
 	<title>MissRirica</title>
 	<link rel="stylesheet" href="./launcher.css">
 </head>
@@ -28,21 +30,27 @@
 					     JS 側の https:// 補完まで届かないため text にしている -->
 					<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="misskey.example.com" required>
 				</label>
-				<label>
-					アクセストークン（省略するとログインせずに閲覧）
-					<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="下の手順で発行して貼り付け">
-				</label>
-				<details class="launcher-help">
-					<summary>アクセストークンの発行方法</summary>
-					<ol>
-						<li>ブラウザで接続先の Misskey を開き、ログインする</li>
-						<li>「設定」→「サービス連携」の「アクセストークンの発行」を開く（古いバージョンでは「設定」→「API」）</li>
-						<li>名前は任意（例: MissRirica）。権限は使う機能に合わせて選ぶ（迷ったらすべて許可でもよい）</li>
-						<li>発行されたトークンをコピーして、上の欄に貼り付ける</li>
-					</ol>
-					<p>トークンは他人に知られないよう注意してください。省略した場合はログインなしで公開タイムラインだけ閲覧できます。</p>
+				<button id="miauth-button" type="button" class="launcher-primary">ログイン（ブラウザで承認）</button>
+				<p id="miauth-status" class="launcher-status" hidden></p>
+				<details class="launcher-alt">
+					<summary>アクセストークンでログイン（手動）</summary>
+					<label>
+						アクセストークン
+						<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="下の手順で発行して貼り付け">
+					</label>
+					<details class="launcher-help">
+						<summary>アクセストークンの発行方法</summary>
+						<ol>
+							<li>ブラウザで接続先の Misskey を開き、ログインする</li>
+							<li>「設定」→「サービス連携」の「アクセストークンの発行」を開く（古いバージョンでは「設定」→「API」）</li>
+							<li>名前は任意（例: MissRirica）。権限は使う機能に合わせて選ぶ（迷ったらすべて許可でもよい）</li>
+							<li>発行されたトークンをコピーして、上の欄に貼り付ける</li>
+						</ol>
+						<p>トークンは他人に知られないよう注意してください。</p>
+					</details>
+					<button id="connect-button" type="submit" class="launcher-secondary">トークンで接続</button>
 				</details>
-				<button id="connect-button" type="submit">接続</button>
+				<button id="visitor-button" type="button" class="launcher-link">ログインせずに閲覧する</button>
 			</form>
 			<p id="launcher-error" class="launcher-error" hidden></p>
 		</main>

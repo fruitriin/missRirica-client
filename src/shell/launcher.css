@@ -1,26 +1,12 @@
 /* ランチャ画面（アプリ本体のブート後は DOM ごと消える）のスタイルと、
-   アプリ本体（#misskey_app）への standalone 固有の補正 */
+   シェルが body 直下に出す要素（システムトースト）のスタイル。
 
-/* 上側セーフエリア対応: Misskey frontend は safe-area-inset-bottom しか扱わず、
-   上側はブラウザの UI が占める前提のため、全画面 WebView ではヘッダーが
-   ステータスバー / Dynamic Island の下に潜る。アプリのルート要素ごと
-   セーフエリアの下に配置し、transform で containing block を作って
-   アプリ内の position: fixed / sticky をすべてこの要素基準にする
-   （= ブラウザで上部をタブバーが占めるのと同じ座標系を再現する）。
-   html への指定より後勝ちになるよう、セレクタは html #misskey_app にしている
-   （本家 style.scss の `html, body, #misskey_app` と同宣言順衝突を避ける） */
-html #misskey_app {
-	position: fixed;
-	inset: env(safe-area-inset-top, 0px) 0 0 0;
-	width: auto;
-	height: auto;
-	transform: translate(0);
-}
-
-/* ステータスバー帯の背景はテーマ背景色に合わせる（ブート前はブランド色） */
-html:has(#misskey_app) {
-	background: var(--MI_THEME-navBg, var(--MI_THEME-bg, #1f2d23));
-}
+   NOTE: 上側セーフエリアは CSS ではなくネイティブ側で解決している
+   （ios/App/App/ViewController.swift — WebView を safe area の下から開始し、
+   ステータスバー帯は meta theme-color に追従）。CSS の containing block 方式は
+   100dvh 系（universal.vue のルート等）が env(top) 分だけ下にはみ出し、
+   ボトムナビのセーフエリアパディングが画面外に落ちる副作用があったため撤去した。
+   Android は WebView が元からステータスバーの下に置かれるため対処不要 */
 
 /* 起動時のシステムトースト（Misskey の通知ポップアップ風。シェルが body 直下に出す） */
 .ririca-system-toast {
@@ -123,6 +109,7 @@ html:has(#misskey_app) {
 	font-size: 16px; /* iOS のフォーカス時ズームを防ぐ */
 }
 
+.launcher-primary,
 #connect-button {
 	width: 100%;
 	margin-top: 8px;
@@ -135,8 +122,45 @@ html:has(#misskey_app) {
 	font-weight: bold;
 }
 
+.launcher-primary:disabled,
 #connect-button:disabled {
 	opacity: 0.6;
+}
+
+/* details 内のトークン接続はセカンダリ見た目にする */
+#connect-button.launcher-secondary {
+	background: transparent;
+	border: 1px solid #4a5a4e;
+	color: #cfe3a8;
+	font-weight: 600;
+}
+
+.launcher-alt {
+	margin: 18px 0 0;
+	font-size: 14px;
+}
+
+.launcher-alt > summary {
+	cursor: pointer;
+	color: #b9c4b4;
+}
+
+.launcher-alt label {
+	display: block;
+	margin-top: 10px;
+}
+
+.launcher-link {
+	display: block;
+	width: 100%;
+	margin-top: 16px;
+	padding: 8px;
+	border: none;
+	background: transparent;
+	color: #8fa989;
+	font-size: 13px;
+	text-decoration: underline;
+	cursor: pointer;
 }
 
 #account-list {
@@ -203,6 +227,32 @@ html:has(#misskey_app) {
 	background: #2a3a2e;
 	color: #dfddcc;
 	font-size: 0.9em;
+}
+
+.launcher-sep {
+	margin: 14px 0 10px;
+	text-align: center;
+	font-size: 12px;
+	color: #8a9684;
+}
+
+.launcher-secondary {
+	width: 100%;
+	padding: 12px;
+	border: 1px solid #4a5a4e;
+	border-radius: 999px;
+	background: transparent;
+	color: #cfe3a8;
+	font-size: 15px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.launcher-status {
+	margin: 10px 0 0;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #b9c4b4;
 }
 
 .launcher-help {
