@@ -13,7 +13,32 @@
 #   - 実行場所: missRirica-client リポジトリのルート
 #
 # 再生成後の push は手動で行う（使い捨てブランチのため force になる）:
-#   git -C misskey push -f origin ririca-main
+#   git -C misskey push -f origin <ririca-main または ririca-main-flavor>
+
+# ==== 引数: --base <ref> --flavor <name> =========================
+# 省略時は従来どおり base=upstream/develop・ブランチ名 ririca-main。
+# flavor 指定時は ririca-main-<flavor> を生成する（Plan 0009）
+set -g BASE upstream/develop
+set -g FLAVOR ""
+set -l i 1
+while test $i -le (count $argv)
+    switch $argv[$i]
+        case --base
+            set i (math $i + 1)
+            set BASE $argv[$i]
+        case --flavor
+            set i (math $i + 1)
+            set FLAVOR $argv[$i]
+        case '*'
+            echo "不明な引数: $argv[$i]（--base <ref> / --flavor <name>）" >&2
+            exit 1
+    end
+    set i (math $i + 1)
+end
+set -g TARGET_BRANCH ririca-main
+if test -n "$FLAVOR"
+    set TARGET_BRANCH ririca-main-$FLAVOR
+end
 
 cd misskey; or begin
     echo "misskey/ submodule が見つかりません" >&2
@@ -26,8 +51,7 @@ if test -n "$(git status --porcelain)"
     exit 1
 end
 
-git fetch origin
-git fetch upstream
+git fetch --all --tags
 
 set -g skipped_branches
 set -g merged_branches
@@ -41,7 +65,13 @@ function integrate
         set -ga skipped_branches $branch
         return 0
     end
-    command git merge --squash $branch
+    # flavor 指定時（別ベース）は、develop 基準ブランチの squash merge だと
+    # develop との差分全体を持ち込んでしまうため、feature コミットだけを cherry-pick する
+    if test -n "$FLAVOR"
+        command git cherry-pick --no-commit upstream/develop..$branch
+    else
+        command git merge --squash $branch
+    end
     set -l merge_status $status
     # CHANGELOG.md は毎回破棄するので、コンフリクト判定の前に解消
     command git checkout HEAD -- CHANGELOG.md 2>/dev/null
@@ -62,9 +92,12 @@ function integrate
         end
     else if test $merge_status -ne 0
         # コンフリクト以外の merge 失敗（dirty tree 等）はそのまま止める
-        echo "git merge --squash が失敗しました ($branch)。スクリプトを終了します。" >&2
+        command git cherry-pick --abort 2>/dev/null
+        echo "merge/cherry-pick が失敗しました ($branch)。スクリプトを終了します。" >&2
         exit 1
     end
+    # cherry-pick -n は成功時もシーケンサ状態が残ることがあるため掃除する
+    command git cherry-pick --quit 2>/dev/null
     # squash 結果が空（develop に取り込み済み等）ならコミットしない
     if command git diff --cached --quiet; and command git diff --quiet
         echo "変更なし: $branch（コミットをスキップ）"
@@ -74,16 +107,16 @@ function integrate
     set -ga merged_branches $branch
 end
 
-git switch ririca-main; or git switch -c ririca-main; or begin
-    echo "ririca-main へ切り替えられませんでした（別 worktree でチェックアウト中など）。" >&2
+git switch $TARGET_BRANCH; or git switch -c $TARGET_BRANCH; or begin
+    echo "$TARGET_BRANCH へ切り替えられませんでした（別 worktree でチェックアウト中など）。" >&2
     exit 1
 end
 # reset --hard は使い捨ての統合ブランチに対してだけ行う
-if test "$(git rev-parse --abbrev-ref HEAD)" != ririca-main
-    echo "現在のブランチが ririca-main ではありません。中断します。" >&2
+if test "$(git rev-parse --abbrev-ref HEAD)" != $TARGET_BRANCH
+    echo "現在のブランチが $TARGET_BRANCH ではありません。中断します。" >&2
     exit 1
 end
-git reset upstream/develop --hard
+git reset $BASE --hard
 
 # ==== 機能ブランチ（依存順） ====================================
 # 各ブランチは upstream/develop に対して rebase 済みであること。
@@ -104,6 +137,9 @@ set RIRICAVER 0 # 統合内容が変わったら手動で増やす（現在 0）
 set file_path "package.json"
 set current_version (jq -r '.version' $file_path)
 set new_version "$current_version-ririca.$RIRICAVER"
+if test -n "$FLAVOR"
+    set new_version "$new_version-$FLAVOR"
+end
 
 jq --arg new_version "$new_version" '.version = $new_version' $file_path > tmp.json && mv tmp.json $file_path
 npx prettier -w $file_path
@@ -116,7 +152,7 @@ git tag -f -a "$new_version" -m "ririca.$RIRICAVER"
 # ==== 結果サマリ =================================================
 echo ""
 echo "==== 統合結果 ===="
-echo "base: "(git log --oneline -1 upstream/develop)
+echo "base: $BASE "(git log --oneline -1 $BASE)
 if set -q merged_branches[1]
     for b in $merged_branches
         echo "統合: $b"

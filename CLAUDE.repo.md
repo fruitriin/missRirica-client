@@ -46,6 +46,11 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
+- frontend variant（Plan 0009）: `fish script/build-all-flavors.sh` が upstream 月次タグ /
+  io / mistems の各 flavor を統合（cherry-pick 方式）→ ビルド → `frontends/<flavor>/` へ退避する
+  （対象の定義は同スクリプト内。済みの flavor はスキップ）。build:shell は frontends/ の全
+  flavor を `www/vite/<flavor>/` に展開し、同梱言語を ja-JP / ja-KS / en-US に間引き、
+  テキスト中の絶対パス `/vite/` を `/vite/<flavor>/` に書き換える
 - `npm run lint` — ESLint（`script/` と `src/`）
 - dev インスタンスのログイン経路検証: `node script/dev-login.mjs [instanceUrl]`（既定 dev1。
   ローカル開発ホスト以外は拒否する — dev 専用）。固定テストユーザー（pushtest01）の確保 →

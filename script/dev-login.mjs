@@ -11,7 +11,7 @@
 //   既定 instanceUrl: http://dev1.localhost:3080
 //   終了コード: 全ステップ OK なら 0、どこかで NG なら 1
 
-/* global fetch, AbortSignal */ // Node 18+ のグローバル（eslint の env 設定が古いため明示）
+/* global fetch, AbortSignal, URL */ // Node 18+ のグローバル（eslint の env 設定が古いため明示）
 
 // argv[2] がオプション（--show 等）の場合は既定の接続先にフォールバックする
 const rawInstance = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];

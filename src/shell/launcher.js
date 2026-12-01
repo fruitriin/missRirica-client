@@ -353,9 +353,69 @@ function showSystemToast(body) {
 	}, 6000);
 }
 
-async function bootApp(instanceUrl, account) {
+// ---- frontend variant（Plan 0009） --------------------------------------------
+
+// インスタンスの version 文字列から推奨 variant を決める（オーナー回答のフォールバック規則）:
+// MISTEMS → mistems / -io → io / それ以外は upstream 系（数字始まりの flavor）から一番近い版。
+// 系統が判定できても該当 flavor が同梱に無いときは upstream 系へ倒す
+function recommendVariant(versionString, variants) {
+	const names = Object.keys(variants);
+	const upstream = names
+		.filter((n) => /^\d{4}\./.test(n))
+		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	const latestUpstream = upstream.at(-1) ?? null;
+	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
+	if (versionString.includes('MISTEMS')) {
+		return names.includes('mistems') ? 'mistems' : latestUpstream;
+	}
+	if (/-io[.\d]/.test(versionString) || versionString.endsWith('-io')) {
+		return names.includes('io') ? 'io' : latestUpstream;
+	}
+	// upstream 系: バージョンの数値列で一番近い同梱版を選ぶ
+	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
+	const target = parse(versionString);
+	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
+	let best = latestUpstream;
+	let bestScore = Infinity;
+	for (const name of upstream) {
+		const own = parse(name);
+		if (own.length !== 3) continue;
+		const score = Math.abs(own[0] - target[0]) * 10000 + Math.abs(own[1] - target[1]) * 100 + Math.abs(own[2] - target[2]);
+		if (score < bestScore) {
+			bestScore = score;
+			best = name;
+		}
+	}
+	return best;
+}
+
+// 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
+async function detectVariant(instanceUrl, variants) {
+	try {
+		const res = await fetch(`${instanceUrl}/api/meta`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ detail: false }),
+			signal: AbortSignal.timeout(10_000),
+		});
+		if (!res.ok) return null;
+		const meta = await res.json().catch(() => null);
+		return recommendVariant(meta?.version, variants);
+	} catch {
+		return null;
+	}
+}
+
+async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
 		const assets = await (await fetch('./ririca-assets.json')).json();
+		// variant 解決: 台帳の指定 → 既定（アセットの default）。
+		// 指定が同梱に無い（アップデートで消えた等）ときも既定へ倒す
+		const variantName = (preferredVariant && assets.variants[preferredVariant] != null)
+			? preferredVariant
+			: assets.default;
+		const variant = assets.variants[variantName];
+		if (variant == null) throw new Error(`frontend variant が見つかりません: ${variantName}`);
 
 		// frontend のログイン状態（本家 accounts.ts の login() と同じ形式）。
 		// frontend がモジュール評価で読む前に揃える
@@ -464,13 +524,16 @@ async function bootApp(instanceUrl, account) {
 		meta.setAttribute('content', instanceUrl);
 		document.head.appendChild(meta);
 
-		// 本家 base.tsx のインライン定数相当（boot.js が LANGS / CLIENT_ENTRY を参照する）
-		window.VERSION = assets.version;
-		window.CLIENT_ENTRY = assets.clientEntry;
-		window.LANGS = assets.langs;
+		// 本家 base.tsx のインライン定数相当（boot.js が LANGS / CLIENT_ENTRY を参照する）。
+		// variant の boot.js は build-shell のベース書き換えで /vite/<flavor>/ を自分の
+		// ルートとして参照するため、clientEntry は素のままで良い
+		window.VERSION = variant.version;
+		window.CLIENT_ENTRY = variant.clientEntry;
+		window.LANGS = variant.langs;
 
-		// エントリ CSS（本家 base.tsx の <link rel="stylesheet" href="/vite/..."> 相当）
-		for (const href of [...assets.css.map((f) => `/vite/${f}`), '/vite/loader/style.css']) {
+		// エントリ CSS（本家 base.tsx の <link rel="stylesheet" href="/vite/..."> 相当）。
+		// loader は variant 自身のものを読む（版で中身が違う）
+		for (const href of [...variant.css.map((f) => `/vite/${variantName}/${f}`), `/vite/${variantName}/loader/style.css`]) {
 			const link = document.createElement('link');
 			link.rel = 'stylesheet';
 			link.href = href;
@@ -479,7 +542,7 @@ async function bootApp(instanceUrl, account) {
 
 		await new Promise((resolve, reject) => {
 			const script = document.createElement('script');
-			script.src = '/vite/loader/boot.js';
+			script.src = `/vite/${variantName}/loader/boot.js`;
 			script.onload = resolve;
 			script.onerror = () => reject(new Error('loader（boot.js）を読み込めませんでした。'));
 			document.head.appendChild(script);
@@ -490,7 +553,7 @@ async function bootApp(instanceUrl, account) {
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
 		if (account != null) {
-			showSystemToast(`MissRirica ${assets.shellVersion ?? '?'}（frontend ${assets.version}）として起動しました`);
+			showSystemToast(`MissRirica ${assets.shellVersion ?? '?'}（frontend ${variantName}: ${variant.version}）として起動しました`);
 		}
 
 		// push の後始末と購読の追従（結果を待たない）
@@ -615,6 +678,12 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	}
 	const entry = toEntry(instanceUrl, { ...me, token });
 	entry.tokenKind = tokenKind;
+	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
+	try {
+		const assets = await (await fetch('./ririca-assets.json')).json();
+		const recommended = await detectVariant(instanceUrl, assets.variants);
+		if (recommended != null) entry.frontendVariant = recommended;
+	} catch { /* 推奨に失敗しても接続は続行する */ }
 	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）。
 	// pushUnavailable は引き継がない（トークン種別が変わって通るようになりうるため）
 	const previous = loadAccounts().find((a) => a.id === entry.id);
@@ -901,7 +970,7 @@ const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
 if (forceLauncher || signedOutInApp) {
 	showLauncher();
 } else if (activeEntry != null) {
-	bootApp(activeEntry.instanceUrl, activeEntry.account);
+	bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
 } else if (visitorInstance != null) {
 	bootApp(visitorInstance, null);
 } else {

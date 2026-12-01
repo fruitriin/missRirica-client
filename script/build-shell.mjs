@@ -1,82 +1,133 @@
-// www/（Capacitor の webDir）を組み立てるスクリプト。
-// 前提: misskey/ submodule がビルド済み（built/_frontend_vite_ と built/meta.json が存在する）。
-//
-// やること:
+// www/（Capacitor の webDir）を組み立てる（Plan 0009: マルチ frontend variant 対応）。
+// 前提: frontends/<flavor>/{_frontend_vite_, meta.json} が script/build-all-flavors.sh で
+//       1 つ以上生成済みであること。
+// 手順:
 //   1. src/shell/（ランチャの静的ファイル）を www/ へコピー
-//   2. misskey/built/_frontend_vite_ を www/vite/ へコピー（loader・言語別バンドル込み）
-//   3. ランチャが本家 base.tsx 相当のブートに使うメタ情報を www/ririca-assets.json に生成
-//      （VERSION / CLIENT_ENTRY / LANGS / エントリ CSS。解決ロジックは本家
-//      HtmlTemplateService.collectViteAssetFiles の移植）
+//   2. 各 frontends/<flavor>/_frontend_vite_ を www/vite/<flavor>/ へコピー
+//      （言語別バンドルは BUNDLED_LANGS だけに間引く — 複数版同梱の成立条件）
+//   3. ランチャがブートに使うメタ情報を www/ririca-assets.json に variant マップで生成
+//
+// パスの仕組み: frontend は vite の base '/vite/' で絶対パスを焼き込む
+// （boot.js のエントリ組み立て・チャンク内の CSS/asset preload など）。
+// そこで variant 配下のテキストファイル中の '/vite/' をすべて '/vite/<flavor>/' に
+// 書き換え、「variant サブツリーのルートは /vite/<flavor>/」として完結させる。
+// fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { statSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const viteBuilt = join(repoRoot, 'misskey', 'built', '_frontend_vite_');
-const metaJsonPath = join(repoRoot, 'misskey', 'built', 'meta.json');
+const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
+const frontendsDir = join(repoRoot, 'frontends');
 const wwwDir = join(repoRoot, 'www');
 
-if (!existsSync(viteBuilt) || !existsSync(metaJsonPath) || !existsSync(join(viteBuilt, 'manifest.json'))) {
-	console.error('misskey のビルド成果物が見つかりません。先に `npm run build:frontend` を実行してください。');
-	process.exit(1);
+// 同梱する言語（Plan 0009 項目3。複数版同梱のため全言語は持たない）
+const BUNDLED_LANGS = ['ja-JP', 'ja-KS', 'en-US'];
+
+// 言語ディレクトリの見た目（ja-JP / en-US / ja-KS など）。
+// 共有ディレクトリ（assets, scripts, loader 等）はこれに一致しない
+const LANG_DIR_RE = /^[a-z]{2,3}-[A-Z]{2,3}$/;
+
+// variant 配下のテキストファイルに焼き込まれた絶対パス '/vite/' を flavor 付きに書き換える
+const REWRITE_EXTS = new Set(['.js', '.mjs', '.css', '.html', '.json', '.webmanifest']);
+function rewriteViteBase(dir, flavor) {
+	for (const entry of readdirSync(dir, { withFileTypes: true })) {
+		const full = join(dir, entry.name);
+		if (entry.isDirectory()) {
+			rewriteViteBase(full, flavor);
+			continue;
+		}
+		const dot = entry.name.lastIndexOf('.');
+		if (dot < 0 || !REWRITE_EXTS.has(entry.name.slice(dot))) continue;
+		const text = readFileSync(full, 'utf-8');
+		if (!text.includes('/vite/')) continue;
+		writeFileSync(full, text.replaceAll('/vite/', `/vite/${flavor}/`));
+	}
 }
 
-// 本家 HtmlTemplateService.collectViteAssetFiles の移植:
-// エントリチャンクの CSS と、import しているチャンクの CSS を再帰収集する
 function collectViteAssetFiles(manifest) {
-	const entryFile = Object.values(manifest).find((chunk) => chunk.isEntry);
-	if (!entryFile) {
-		return { entryJs: null, css: [] };
-	}
-
-	const seenChunkIds = new Set();
+	const entryFile = Object.values(manifest).find((m) => m.isEntry);
+	if (entryFile == null) return { entryJs: null, css: [] };
 	const cssFiles = new Set(entryFile.css ?? []);
-
-	function collectImports(imports) {
-		for (const importId of imports ?? []) {
-			if (seenChunkIds.has(importId)) continue;
-			seenChunkIds.add(importId);
-
-			const importedChunk = manifest[importId];
-			if (!importedChunk) continue;
-
-			for (const css of importedChunk.css ?? []) cssFiles.add(css);
-			collectImports(importedChunk.imports);
-		}
+	// エントリから静的 import される chunk の CSS も先読みリストに含める
+	for (const key of entryFile.imports ?? []) {
+		for (const css of manifest[key]?.css ?? []) cssFiles.add(css);
 	}
-	collectImports(entryFile.imports);
-
 	return { entryJs: entryFile.file, css: Array.from(cssFiles) };
 }
 
-const version = JSON.parse(readFileSync(metaJsonPath, 'utf-8')).version;
-const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
-const manifest = JSON.parse(readFileSync(join(viteBuilt, 'manifest.json'), 'utf-8'));
-const { entryJs, css } = collectViteAssetFiles(manifest);
-
-if (entryJs == null) {
-	console.error('manifest.json にエントリチャンクが見つかりません。misskey のビルドが不完全です。');
+if (!existsSync(frontendsDir) || readdirSync(frontendsDir).length === 0) {
+	console.error('frontends/ に flavor がありません。先に `fish script/build-all-flavors.sh` を実行してください。');
 	process.exit(1);
 }
 
-// LANGS は本家では i18n/const の languages（= locales/*.yml の一覧）
-const langs = readdirSync(join(repoRoot, 'misskey', 'locales'))
-	.filter((f) => f.endsWith('.yml'))
-	.map((f) => f.replace(/\.yml$/, ''));
+const flavorNames = readdirSync(frontendsDir, { withFileTypes: true })
+	.filter((d) => d.isDirectory())
+	.map((d) => d.name)
+	.filter((name) => existsSync(join(frontendsDir, name, '_frontend_vite_', 'manifest.json')));
+
+if (flavorNames.length === 0) {
+	console.error('frontends/ に有効な flavor（manifest.json を含む _frontend_vite_）がありません。');
+	process.exit(1);
+}
+for (const name of flavorNames) {
+	if (name.includes('scripts')) {
+		console.error(`flavor 名に 'scripts' を含めないでください: ${name}（boot.js のパス置換と衝突します）`);
+		process.exit(1);
+	}
+}
+
+const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 
 rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
 cpSync(shellSrc, wwwDir, { recursive: true });
-cpSync(viteBuilt, join(wwwDir, 'vite'), { recursive: true });
+
+const variants = {};
+for (const flavor of flavorNames) {
+	const viteBuilt = join(frontendsDir, flavor, '_frontend_vite_');
+	const version = JSON.parse(readFileSync(join(frontendsDir, flavor, 'meta.json'), 'utf-8')).version;
+	const manifest = JSON.parse(readFileSync(join(viteBuilt, 'manifest.json'), 'utf-8'));
+	const { entryJs, css } = collectViteAssetFiles(manifest);
+	if (entryJs == null) {
+		console.error(`[${flavor}] manifest.json にエントリチャンクが見つかりません。ビルドが不完全です。`);
+		process.exit(1);
+	}
+
+	const dest = join(wwwDir, 'vite', flavor);
+	mkdirSync(dest, { recursive: true });
+	const langs = [];
+	for (const entry of readdirSync(viteBuilt, { withFileTypes: true })) {
+		if (entry.isDirectory() && LANG_DIR_RE.test(entry.name)) {
+			if (!BUNDLED_LANGS.includes(entry.name)) continue; // 言語間引き
+			langs.push(entry.name);
+		}
+		cpSync(join(viteBuilt, entry.name), join(dest, entry.name), { recursive: true });
+	}
+
+	rewriteViteBase(dest, flavor);
+
+	variants[flavor] = {
+		version,
+		clientEntry: entryJs,
+		css,
+		langs,
+	};
+	console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
+}
+
+// 既定 variant: upstream 系（数字始まりの flavor）の最新版。無ければ名前順の先頭
+const upstreamFlavors = flavorNames
+	.filter((n) => /^\d{4}\./.test(n))
+	.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+const defaultFlavor = upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
-	version,
 	shellVersion,
-	clientEntry: entryJs,
-	css,
-	langs,
+	default: defaultFlavor,
+	variants,
 }, null, '\t'));
 
-console.log(`www/ を組み立てました（version: ${version}, entry: ${entryJs}, css: ${css.length}件, langs: ${langs.length}言語）`);
+console.log(`www/ を組み立てました（shell: ${shellVersion}, variants: ${flavorNames.length}件, default: ${defaultFlavor}）`);
