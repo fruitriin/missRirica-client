@@ -93,6 +93,7 @@
       "Bash(git log *)",
       "Bash(git add *)",
       "Bash(git commit *)",
+      "Bash(git push *)",
       "Bash(git rm *)",
       "Bash(git ls-files *)",
       "Bash(git branch *)",
@@ -152,7 +153,6 @@
       "Bash(curl -s http://dev1.localhost:*)"
     ],
     "ask": [
-      "Bash(git push *)",
       "Bash(git reset --hard *)",
       "Bash(git clean *)",
       "Bash(git branch -D *)",
