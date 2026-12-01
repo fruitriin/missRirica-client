@@ -40,6 +40,9 @@ class ViewController: CAPBridgeViewController {
 		super.capacitorDidLoad()
 		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
 		bridge?.registerPluginInstance(RiricaSharePlugin())
+		// 端末端スワイプの「戻る」はシェル（launcher.js）の JS 実装で行う。
+		// WKWebView の allowsBackForwardNavigationGestures は pushState だけの SPA では
+		// 発火しないことを確認済み（2026-12-02）。二重発火を避けるためここでは有効にしない
 		constrainWebViewIfReady()
 	}
 

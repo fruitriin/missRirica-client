@@ -605,6 +605,30 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			window.addEventListener(type, cancelLongPress, { passive: true, capture: true });
 		}
 
+		// 端末端からのスワイプで「戻る」（iOS/Android 共通）。
+		// WKWebView の allowsBackForwardNavigationGestures は pushState だけの SPA では
+		// 発火しないため（2026-12-02 実測）、シェル側で実装する。
+		// 左端 24px で触れ始め、縦ブレ 40px 未満のまま右へ 60px 動いたら history.back()。
+		// frontend のルーター（popstate）がそのまま1画面戻る
+		let edgeSwipe = null;
+		window.addEventListener('touchstart', (e) => {
+			edgeSwipe = (e.touches.length === 1 && e.touches[0].clientX <= 24)
+				? { x: e.touches[0].clientX, y: e.touches[0].clientY, triggered: false }
+				: null;
+		}, { passive: true, capture: true });
+		window.addEventListener('touchmove', (e) => {
+			if (edgeSwipe == null || edgeSwipe.triggered || e.touches.length !== 1) return;
+			const t = e.touches[0];
+			if (Math.abs(t.clientY - edgeSwipe.y) > 40) {
+				edgeSwipe = null;
+				return;
+			}
+			if (t.clientX - edgeSwipe.x > 60) {
+				edgeSwipe.triggered = true;
+				history.back();
+			}
+		}, { passive: true, capture: true });
+
 		// Unicode 絵文字画像の救済: frontend はルート相対 /twemoji/*.svg・/fluent-emoji/*.png を
 		// 参照するが（frontend-shared/js/emoji-base.ts）、standalone 配信ではシェルのオリジンに
 		// これらのアセットが無く 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
