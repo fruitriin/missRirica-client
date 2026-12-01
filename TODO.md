@@ -11,7 +11,6 @@
 |---|---|---|---|
 | 高 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 未着手（オーナーの必須要項リスト6項目。項目A-2 のみ要オーナー回答、他は着手可能） |
 | 中 | 3 | [0003-push-notification-design.md](.claude/addf/plans/0003-push-notification-design.md) | 計画済み（FCM 中心の中継構成に再設計 2026-12-01。ホスティング先など要オーナー確認4点あり） |
-| 中 | 4-5 | [0007-fastlane-testflight.md](.claude/addf/plans/0007-fastlane-testflight.md) | 初回アップロード成功（2026-12-01、ビルド 2.0.0 (1)）。残り: 2回目実行の採番検証と、オーナーの実機確認（テスター追加 → 起動・通知受信。Questions.md Q4）。確認が取れたら Plan 0003 の human-judgment 項目も更新する |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
 
 オーナーリクエスト:
@@ -28,3 +27,4 @@
 | 1 | [0002-phase1-foundation.md](.claude/addf/plans/0002-phase1-foundation.md) | 完了（2026-12-01。機能ブランチ2本・統合スクリプト実働・Capacitor シェルでログイン→TL 実証） |
 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 完了（2026-12-01。必須要項6点を実装・E2E 済み。今後の課題は Plan 末尾） |
 | 2 | [0006-app-assets-android-build.md](.claude/addf/plans/0006-app-assets-android-build.md) | 完了（2026-12-01。アセット差し替えと Android ログイン→TL 実証） |
+| 4-5 | [0007-fastlane-testflight.md](.claude/addf/plans/0007-fastlane-testflight.md) | 完了（2026-12-01。TestFlight にビルド 2.0.0 (1)(2) アップロード・自動採番・実機起動確認。実機の通知受信は Plan 0003 の human-judgment として残存、Questions.md Q4 に配布対象の確認あり） |
