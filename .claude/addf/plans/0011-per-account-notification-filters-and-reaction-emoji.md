@@ -67,6 +67,27 @@ iOS では Notification Service Extension なしに破棄できない）ため�
   - 「アイコンとして」は iOS では通知アイコン差し替え不可のため、**添付画像**として扱う
     （Android は largeIcon 相当に image を使う）
 
+### 項目5: 通知アイコンのアバター化（オーナー指示 2026-12-02）
+
+- **relay（実装済み）**: メンション・返信・フォロー等、相手ユーザーのいる通知は
+  `body.user.avatarUrl` を FCM の image に設定する（リアクションは従来どおり絵文字画像）。
+  Android は FCM の image が通知サムネイルとして出るため relay デプロイだけで効く
+- **iOS（NSE 必須 — 本件要望により Q5 は「含める」が確定的）**:
+  1. NSE の添付画像として右側サムネイル表示（最小）
+  2. **Communication Notifications**（INSendMessageIntent + entitlement
+     `com.apple.developer.usernotifications.communication`）で、アプリアイコンの位置に
+     相手のアバターを出す（目標形）。NSE 内で intent を donate して
+     `content.updating(from:)` で差し替える
+
+### 項目6: 通知の表示スタイル選択（オーナー質問 2026-12-02 — 実現可能）
+
+- relay が文面（buildNotification）を組み立てているため、購読レコードに `style` を追加して
+  PATCH（既存の filters と同経路）で選べるようにする。案（3択）:
+  - `full`: 相手の名前 + 本文（現状）
+  - `nameOnly`: 相手の名前のみ（本文は「新しい通知」）
+  - `discreet`: 「新しい通知があります」のみ（ロック画面に内容を出したくない人向け）
+- シェルの通知設定パネル（詳細折りたたみ内）にラジオ3択を追加
+
 ## 影響範囲
 
 - `relay/src/`（index.ts: PATCH ルートと配送時フィルタ、fcm.ts: image 対応、webpush.ts: 変更なし）

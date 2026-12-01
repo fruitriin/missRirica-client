@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseReaction, resolveReactionImage, twemojiUrl, type EmojiCache } from '../src/emoji';
+import { parseReaction, resolveNotificationImage, twemojiUrl, type EmojiCache } from '../src/emoji';
 
 const reactionPayload = (reaction: string) =>
 	JSON.stringify({ type: 'notification', body: { type: 'reaction', reaction } });
@@ -47,22 +47,29 @@ describe('twemojiUrl', () => {
 	});
 });
 
-describe('resolveReactionImage', () => {
-	it('リアクション以外の通知は null', async () => {
+describe('resolveNotificationImage', () => {
+	it('メンション等は相手のアバターを使う', async () => {
+		const cache = memoryCache();
+		const payload = JSON.stringify({ type: 'notification', body: { type: 'mention', user: { avatarUrl: 'https://example.com/avatar.webp' } } });
+		expect(await resolveNotificationImage(payload, 'https://example.com', cache)).toBe('https://example.com/avatar.webp');
+	});
+	it('アバターが無い・不正な通知は null', async () => {
 		const cache = memoryCache();
 		const payload = JSON.stringify({ type: 'notification', body: { type: 'mention' } });
-		expect(await resolveReactionImage(payload, 'https://example.com', cache)).toBeNull();
+		expect(await resolveNotificationImage(payload, 'https://example.com', cache)).toBeNull();
+		const bad = JSON.stringify({ type: 'notification', body: { type: 'follow', user: { avatarUrl: 'javascript:alert(1)' } } });
+		expect(await resolveNotificationImage(bad, 'https://example.com', cache)).toBeNull();
 	});
 	it('Unicode は fetch せず twemoji URL を返す', async () => {
 		const cache = memoryCache();
-		const url = await resolveReactionImage(reactionPayload('👍'), 'https://example.com', cache);
+		const url = await resolveNotificationImage(reactionPayload('👍'), 'https://example.com', cache);
 		expect(url).toMatch(/1f44d\.png$/);
 	});
 	it('カスタム絵文字は /api/emoji で解決して KV にキャッシュする', async () => {
 		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ url: 'https://example.com/files/igyo.png' })));
 		vi.stubGlobal('fetch', fetchMock);
 		const cache = memoryCache();
-		const url = await resolveReactionImage(reactionPayload(':igyo@.:'), 'https://example.com', cache);
+		const url = await resolveNotificationImage(reactionPayload(':igyo@.:'), 'https://example.com', cache);
 		expect(url).toBe('https://example.com/files/igyo.png');
 		expect(fetchMock).toHaveBeenCalledWith('https://example.com/api/emoji?name=igyo', expect.anything());
 		expect(cache.store.get('emoji:https://example.com:igyo')).toBe('https://example.com/files/igyo.png');
@@ -71,7 +78,7 @@ describe('resolveReactionImage', () => {
 		const fetchMock = vi.fn();
 		vi.stubGlobal('fetch', fetchMock);
 		const cache = memoryCache({ 'emoji:https://example.com:igyo': 'https://example.com/files/cached.png' });
-		const url = await resolveReactionImage(reactionPayload(':igyo:'), 'https://example.com', cache);
+		const url = await resolveNotificationImage(reactionPayload(':igyo:'), 'https://example.com', cache);
 		expect(url).toBe('https://example.com/files/cached.png');
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
@@ -79,10 +86,10 @@ describe('resolveReactionImage', () => {
 		const fetchMock = vi.fn(async () => new Response('not found', { status: 404 }));
 		vi.stubGlobal('fetch', fetchMock);
 		const cache = memoryCache();
-		expect(await resolveReactionImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
+		expect(await resolveNotificationImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
 		expect(cache.store.get('emoji:https://example.com:gone@remote.example')).toBe('-');
 		// 2回目はキャッシュで即 null
-		expect(await resolveReactionImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
+		expect(await resolveNotificationImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });

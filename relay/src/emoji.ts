@@ -77,23 +77,36 @@ export async function resolveCustomEmojiUrl(
 }
 
 /**
- * 通知ペイロードがリアクション通知なら、その絵文字の画像 URL を返す。
- * それ以外の通知・解決失敗は null（従来どおり画像なしで表示する）
+ * 通知に添える画像の URL を決める。
+ * - リアクション通知: その絵文字（カスタム絵文字は /api/emoji、Unicode は twemoji）
+ * - 相手ユーザーのいる通知（メンション・返信・フォロー等）: 相手のアバター
+ *   （Android では通知のサムネイルとして出る。iOS は NSE 追加後に添付/アイコン化）
+ * 決められない・解決失敗は null（従来どおり画像なしで表示する）
  */
-export async function resolveReactionImage(
+export async function resolveNotificationImage(
 	payloadJson: string,
 	instanceUrl: string,
 	cache: EmojiCache,
 ): Promise<string | null> {
-	let parsed: { type?: unknown; body?: { type?: unknown; reaction?: unknown } } | null = null;
+	let parsed: {
+		type?: unknown;
+		body?: { type?: unknown; reaction?: unknown; user?: { avatarUrl?: unknown } };
+	} | null = null;
 	try {
 		parsed = JSON.parse(payloadJson);
 	} catch {
 		return null;
 	}
-	if (parsed?.type !== 'notification' || parsed.body?.type !== 'reaction') return null;
-	const reaction = parseReaction(parsed.body.reaction);
-	if (reaction == null) return null;
-	if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
-	return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
+	if (parsed?.type !== 'notification') return null;
+
+	if (parsed.body?.type === 'reaction') {
+		const reaction = parseReaction(parsed.body.reaction);
+		if (reaction == null) return null;
+		if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
+		return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
+	}
+
+	const avatarUrl = parsed.body?.user?.avatarUrl;
+	if (typeof avatarUrl === 'string' && /^https?:\/\//.test(avatarUrl)) return avatarUrl;
+	return null;
 }

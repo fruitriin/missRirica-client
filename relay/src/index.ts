@@ -10,7 +10,7 @@
 import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
 import { sendToFcm, type ServiceAccount } from './fcm';
 import { sanitizeFilters, shouldDeliver, type NotificationFilters } from './filter';
-import { resolveReactionImage } from './emoji';
+import { resolveNotificationImage } from './emoji';
 
 export interface Env {
 	SUBS: KVNamespace;
@@ -166,7 +166,7 @@ export default {
 			try {
 				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
 				// リアクション通知なら絵文字の画像 URL を添える（解決失敗は null = 画像なし）
-				const imageUrl = await resolveReactionImage(payload, sub.instanceUrl, env.SUBS);
+				const imageUrl = await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS);
 				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
