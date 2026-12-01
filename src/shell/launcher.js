@@ -1047,9 +1047,33 @@ const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
 if (forceLauncher || signedOutInApp) {
 	showLauncher();
 } else if (activeEntry != null) {
-	bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+	if (activeEntry.frontendVariant == null) {
+		// variant 導入（Plan 0009）前にログインした台帳エントリは、初回ブート時に
+		// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
+		(async () => {
+			try {
+				const assets = await (await fetch('./ririca-assets.json')).json();
+				const recommended = await detectVariant(activeEntry.instanceUrl, assets.variants);
+				if (recommended != null) {
+					activeEntry.frontendVariant = recommended;
+					upsertAccount(activeEntry);
+				}
+			} catch { /* 判定失敗時は既定で起動する */ }
+			bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+		})();
+	} else {
+		bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+	}
 } else if (visitorInstance != null) {
-	bootApp(visitorInstance, null);
+	// visitor も接続先の版から判定する（失敗時は既定）
+	(async () => {
+		let variant = null;
+		try {
+			const assets = await (await fetch('./ririca-assets.json')).json();
+			variant = await detectVariant(visitorInstance, assets.variants);
+		} catch { /* 既定で起動 */ }
+		bootApp(visitorInstance, null, variant ?? undefined);
+	})();
 } else {
 	showLauncher();
 }

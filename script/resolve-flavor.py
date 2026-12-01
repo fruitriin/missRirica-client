@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+# Plan 0009: 旧タグベースへの ririca/* cherry-pick で出る既知コンフリクトを
+# パターン解決する補助。misskey/ 内で、コンフリクト状態のときに呼ぶ。
+# 使い方: python3 ../script/resolve-flavor.py <store-compliance|token-signin>
+import re
+import subprocess
+import sys
+
+mode = sys.argv[1]
+CONST = "const isStandaloneServing = url !== window.location.origin && '__ririca' in window;\n"
+
+
+def read(p):
+    return open(p, encoding='utf-8').read()
+
+
+def write(p, s):
+    open(p, 'w', encoding='utf-8').write(s)
+
+
+def keep_head(s):
+    return re.sub(r"<<<<<<< HEAD\n(.*?)=======\n.*?>>>>>>> [^\n]*\n", r"\1", s, flags=re.S)
+
+
+def add_url_import(s):
+    return s.replace("import { instanceName } from '@@/js/config.js';",
+                     "import { instanceName, url } from '@@/js/config.js';")
+
+
+def ensure_const(s, anchors):
+    if 'const isStandaloneServing' in s:
+        return s
+    for a in anchors:
+        if a in s:
+            return s.replace(a, CONST + '\n' + a, 1)
+    raise SystemExit(f'const anchor not found; anchors={anchors}')
+
+
+if mode == 'store-compliance':
+    p = 'packages/frontend/src/components/MkVisitorDashboard.vue'
+    s = add_url_import(keep_head(read(p)))
+    s = s.replace('<MkButton :class="$style.mainAction" full rounded gradate data-testid="signup"',
+                  '<MkButton v-if="!isStandaloneServing" :class="$style.mainAction" full rounded gradate data-testid="signup"')
+    s = s.replace('<MkButton :class="$style.mainAction" full rounded type="a" target="_blank" rel="noopener" href="https://misskey-hub.net/servers/"',
+                  '<MkButton v-if="!isStandaloneServing" :class="$style.mainAction" full rounded type="a" target="_blank" rel="noopener" href="https://misskey-hub.net/servers/"')
+    s = ensure_const(s, ['const stats = ref', 'const XActiveUsersChart'])
+    assert 'v-if="!isStandaloneServing"' in s and s.count('<<<') == 0
+    write(p, s)
+
+    p2 = 'packages/frontend/src/ui/visitor.vue'
+    s = add_url_import(keep_head(read(p2)))
+    s = s.replace('<MkButton primary rounded :class="$style.headerButton" @click="goHome"',
+                  '<MkButton v-if="!isStandaloneServing" primary rounded :class="$style.headerButton" @click="goHome"', 1)
+    s = ensure_const(s, ['const isRoot = computed(', 'const pageMetadata = ref'])
+    assert s.count('<<<') == 0
+    write(p2, s)
+
+elif mode == 'token-signin':
+    p = 'packages/frontend/src/components/MkVisitorDashboard.vue'
+    s = keep_head(read(p))
+    if 'openRiricaLauncher()' not in s:
+        old = 'function signin() {\n'
+        if old not in s:
+            old = 'async function signin() {\n'
+        assert old in s
+        s = s.replace(old, old + '\tif (openRiricaLauncher()) return;\n', 1)
+    if "ririca-bridge.js" not in s:
+        for a in ["import { openInstanceMenu } from '@/ui/_common_/common.js';\n",
+                  "import MkNumber from '@/components/MkNumber.vue';\n",
+                  "import { instance } from '@/instance.js';\n"]:
+            if a in s:
+                s = s.replace(a, a + "import { openRiricaLauncher } from '@/utility/ririca-bridge.js';\n", 1)
+                break
+        else:
+            raise SystemExit('import anchor not found')
+    assert s.count('<<<') == 0
+    write(p, s)
+else:
+    raise SystemExit(f'unknown mode: {mode}')
+
+subprocess.run(['git', 'add', '-A'], check=True)
+print(f'resolved: {mode}')

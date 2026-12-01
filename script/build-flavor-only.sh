@@ -1,0 +1,39 @@
+#!/usr/bin/env fish
+# 統合済みの ririca-main-<flavor> ブランチをビルドして frontends/<flavor>/ へ退避する
+# （統合はやり直さない — 手動解決したブランチ向け。Plan 0009）。
+# 使い方: fish script/build-flavor-only.sh <flavor> [<flavor>...]
+
+set -l root (pwd)
+set -l ok
+set -l failed
+
+for flavor in $argv
+    echo "######## [$flavor] build"
+    cd $root/misskey
+    # pnpm が pnpm-workspace.yaml 等を書き換えることがあるため、切替前に綺麗にする
+    git reset --hard >/dev/null
+    git switch ririca-main-$flavor; or begin
+        set -a failed $flavor
+        continue
+    end
+    # pnpm 11 は ignored build scripts の警告で非ゼロ終了することがあるため、
+    # install の成否は pnpm build に委ねる
+    pnpm install --frozen-lockfile; or pnpm install --no-frozen-lockfile; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
+    pnpm build; or begin
+        set -a failed $flavor
+        continue
+    end
+    cd $root
+    rm -rf frontends/$flavor
+    mkdir -p frontends/$flavor
+    cp -R misskey/built/_frontend_vite_ frontends/$flavor/_frontend_vite_
+    cp misskey/built/meta.json frontends/$flavor/meta.json
+    set -a ok $flavor
+end
+
+cd $root
+echo ""
+echo "==== build-only 結果 ===="
+echo "成功: $ok"
+echo "失敗: $failed"
+test (count $failed) -eq 0

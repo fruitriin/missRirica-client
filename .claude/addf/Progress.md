@@ -110,6 +110,12 @@
 **次の自分へ**: 今日の教訓: 同一チェックアウト並行時は sync↔xcodebuild の重なりが事故る（ハッシュ名ファイル消失）。build:frontend 中の www は触られても良いが、逆は駄目。
 **気になっていること**: io / mistems ベースへの ririca/* squash merge のコンフリクト量が未知。多ければ flavor 別ブランチ分岐（Plan 記載の許容）に切り替える。
 
+##### 2026-12-01 23:00 — Plan 0009 再開: 全9ベースの統合完了
+**やったこと**: 残り7ベース（io + 旧タグ6本）の cherry-pick 統合を完了。既知コンフリクトのパターン解決を script/resolve-flavor.py + integrate-tag-flavor.sh に落とし、9.1/7.0/6.0/5.4 は全自動、3.2（about-misskey の寄付リンク・古い行形）と io（config.ts の lang 既定値・4ファイル文脈ずれ）は手動介入で解決。fork へ ririca-main-* 7本と base-* スナップショットを push 済み。既存アカウント・visitor の variant 自動判定（初回ブート時に detect して保存）も配線。
+**今の見立て**: ビルドは build-flavor-only.sh（統合をやり直さない）で background 実行中。pnpm 11 の ERR_PNPM_IGNORED_BUILDS が非ゼロ終了する／pnpm-workspace.yaml を書き換えて switch を塞ぐ、の2罠をスクリプト側で吸収した。
+**次の自分へ**: ビルド完了後: build:shell（9 variant）→ サイズ実測 → sim で mistems/既定の起動確認 → コミット。www が ~340MB になるので sync/xcodebuild の時間も伸びる点に注意。
+**気になっていること**: 旧タグ variant（特に 3.2）はシェルの前提（__ririca ブリッジ・account 形式）との相性が未検証。起動マトリクスで洗う。
+
 ##### 2026-12-01 22:20 — 割り込み: インスタンス別ストレージ分離（オーナー指示・完了）
 **やったこと**: bootApp にプロファイル入れ替えを実装。frontend の localStorage キー（ririca:* 以外）をインスタンスごとに `ririca:profile:<url>` へ退避・復元し、インスタンスが変わるときは IndexedDB を全削除（databases() 列挙 + idb-keyval 既定名フォールバック。同一インスタンス内の切替では保持）。容量超過時は他プロファイルを消して空ける。旧「instance キャッシュだけ消す」暫定対処を置き換え。Playwright E2E 3 ステップで退避→非漏えい→復元を確認（dev1 ⇄ localhost:3080）。Plan 0005 末尾の「IndexedDB 混線観察」もこれで決着。
 **次の自分へ**: IDB は wipe 方式なのでインスタンス切替のたびに絵文字キャッシュ等を再取得する。体感が気になったら per-instance スナップショットへの格上げを検討。
