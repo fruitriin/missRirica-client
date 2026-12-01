@@ -205,6 +205,33 @@ html:has(#misskey_app) {
 	font-size: 0.9em;
 }
 
+.launcher-help {
+	margin: 12px 0 16px;
+	font-size: 13px;
+	line-height: 1.6;
+	color: #b9c4b4;
+}
+
+.launcher-help summary {
+	cursor: pointer;
+	color: #9fd34a;
+	font-weight: 600;
+}
+
+.launcher-help ol {
+	margin: 8px 0 4px;
+	padding-left: 20px;
+}
+
+.launcher-help li {
+	margin-bottom: 4px;
+}
+
+.launcher-help p {
+	margin: 6px 0 0;
+	opacity: 0.85;
+}
+
 .launcher-error {
 	margin-top: 16px;
 	padding: 12px;

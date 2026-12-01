@@ -30,8 +30,18 @@
 				</label>
 				<label>
 					アクセストークン（省略するとログインせずに閲覧）
-					<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="設定 → API から発行">
+					<input id="access-token" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" placeholder="下の手順で発行して貼り付け">
 				</label>
+				<details class="launcher-help">
+					<summary>アクセストークンの発行方法</summary>
+					<ol>
+						<li>ブラウザで接続先の Misskey を開き、ログインする</li>
+						<li>「設定」→「サービス連携」の「アクセストークンの発行」を開く（古いバージョンでは「設定」→「API」）</li>
+						<li>名前は任意（例: MissRirica）。権限は使う機能に合わせて選ぶ（迷ったらすべて許可でもよい）</li>
+						<li>発行されたトークンをコピーして、上の欄に貼り付ける</li>
+					</ol>
+					<p>トークンは他人に知られないよう注意してください。省略した場合はログインなしで公開タイムラインだけ閲覧できます。</p>
+				</details>
 				<button id="connect-button" type="submit">接続</button>
 			</form>
 			<p id="launcher-error" class="launcher-error" hidden></p>
