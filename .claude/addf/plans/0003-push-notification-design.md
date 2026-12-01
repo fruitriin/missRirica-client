@@ -1,21 +1,148 @@
-# Plan 0003: プッシュ通知の設計（検討スタブ）
+# Plan 0003: プッシュ通知 — FCM 中心の中継構成
 
 ## 実装状況: 未着手
 
-## 分かっていること
+owner_feedback: 待ち
+feedback_ask: 中継サービスのホスティング先の選定（Cloudflare Workers 推奨 / Supabase / その他）と Firebase・APNs の鍵準備
+feedback_since: 2026-12-01
 
-- v1.5 は OneSignal + 自前サーバー（heroku、停止済み）で `{misskey_token, device_id, instance_url}` を登録していた
-- v2 試作には Supabase Edge Function を push endpoint にする `sw/register` 呼び出しサンプルが残っている（`origin/v2-master:src/pages/index.vue`）
-- 現行 Misskey は WebPush（ServiceWorker）が成熟しており、`sw/register` API でエンドポイント登録できる
-- 2.0 の設計原則では fork 側に OneSignal を入れず、`ririca/push-hooks`（購読情報をシェルに渡す汎用フック）+ シェル側実装 + 中継サーバー（riin-service に新設想定）の3点構成
-- 詳細は [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) の U5
+> 出典: オーナー指示（2026-12-01、「FCM 中心で組む計画で組み直したい」）。
+> 旧版は検討スタブ（中継方式 a/b/c を併記）。方式は **(a) WebPush→FCM 変換中継** に確定した。
 
-## 未解決の問い
+## 関連 Plan
 
-- 中継方式: (a) Misskey の WebPush をサーバーで受けて APNs/FCM に変換して中継 (b) OneSignal 等の SaaS 続投 (c) ネイティブトークンを `sw/register` に直接載せる変則
-- riin-service に載せるか、独立した小サービスにするか
-- 既存アプリ（ストア公開中の 1.5.3）のユーザーの通知移行
+- [Plan 0002: Phase 1 — 土台の構築](0002-phase1-foundation.md) — 本 Plan の前提（シェルと `window.__ririca` 方針）。完了済み
+- docs/ririca-diff-spec.md の U5（native-hooks + push）— 本 Plan はその push 側の実装計画
 
-## 着手のトリガー
+## 目的
 
-- Plan 0002 完了（シェルの構造とブリッジ規約が固まった）時点で標準テンプレートに書き直して着手判断
+MissRirica 2.0 で Misskey の通知をネイティブプッシュとして受け取れるようにする。
+配送は **FCM（Firebase Cloud Messaging）HTTP v1 に一本化**し、iOS へは FCM の APNs 連携で届ける。
+OneSignal 等の SaaS は使わない（1.x の轍を踏まない: 停止済み heroku + OneSignal 構成の再発防止）。
+
+## 現状の挙動
+
+- 2.0 シェルにプッシュ通知は未実装。Misskey 本家は WebPush（ServiceWorker + `sw/register` API、
+  ペイロードは RFC 8291 / aes128gcm 暗号化）で通知を配送するが、standalone 配信のシェルでは
+  SW 登録をスキップしている（U2）ため WebPush を直接受ける手段がない
+- v1.5 は OneSignal + 自前サーバー（heroku、停止済み）。v2 試作には Supabase Edge Function を
+  push endpoint にする `sw/register` 呼び出しサンプルが残っている（`origin/v2-master:src/pages/index.vue`）
+- riin-service は Mac 上の launchd 常駐（Bun + TS）のローカル webhook サーバーで、
+  **公開 HTTPS を常時提供できない**。Misskey インスタンスから WebPush を受けるには
+  公開された常時稼働エンドポイントが必要なので、中継はそのままでは載せられない
+
+## アーキテクチャ（確定方針）
+
+```
+Misskey インスタンス ──(WebPush: aes128gcm 暗号化 POST)──▶ 中継サービス（公開 HTTPS）
+    ▲  sw/register で購読登録                                │ 復号 → Misskey 通知 payload を
+    │  (endpoint = 中継の購読別 URL,                          │ FCM メッセージに変換
+    │   p256dh/auth = 中継が発行)                             ▼
+MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1 (OAuth2, service account)
+```
+
+- 購読フロー: シェルが FCM トークン取得 → 中継の購読 API に `{fcmToken, instanceUrl}` を登録 →
+  中継が WebPush 鍵ペア（p256dh/auth）と購読別エンドポイント URL を発行 →
+  シェルが Misskey の `sw/register` にそれを登録する
+- **fork 差分は原則不要の見込み**: 購読はシェルが Misskey API を直接叩けば足りる
+  （1.x / v2 試作と同じ経路）。アプリ内通知 UI との整合（既読同期等）で本家コードへの
+  フックが必要になった時点で初めて `ririca/push-hooks` を起こす（U5 の縮小再解釈）
+- アカウント・インスタンス切替（リロード方式）とは独立に、購読はシェルのネイティブ層で管理する
+
+## 技術前提（2026-12-01 検索で裏取り）
+
+- FCM のレガシー API（server key 方式）は 2024 年に停止済み。現行は **HTTP v1**
+  （`POST https://fcm.googleapis.com/v1/projects/{project-id}/messages:send`、
+  service account の OAuth2 アクセストークンで認証）
+- iOS へ FCM で送るには、Apple Developer の **APNs Auth Key (.p8) を Firebase プロジェクトに
+  アップロード**しておく必要がある
+- シェル側プラグインは capawesome の `@capacitor-firebase/messaging`（v7 系が Capacitor 7 対応）が
+  第一候補。公式 `@capacitor/push-notifications` は iOS で APNs トークンしか返さず、
+  FCM トークンへの変換を自前で持つことになるため採らない
+- 参照: [FCM HTTP v1 移行ガイド](https://firebase.google.com/docs/cloud-messaging/migrate-v1)、
+  [FCM Apple 連携（APNs キー）](https://firebase.google.com/docs/cloud-messaging/ios/certs)、
+  [@capacitor-firebase/messaging](https://www.npmjs.com/package/@capacitor-firebase/messaging)、
+  [capawesome のプラグインドキュメント](https://capawesome.io/plugins/firebase/cloud-messaging/)
+
+## 変更内容（フェーズ）
+
+### フェーズ1: 中継サービスの最小実装
+
+- **対象**: 新規リポジトリまたは riin-service 配下の独立デプロイ物（ホスティング先は要オーナー確認）
+- 購読 API: `POST /subscriptions` → WebPush 鍵ペア生成・購読別エンドポイント URL 発行・
+  `{fcmToken, instanceUrl, 鍵}` を KV/DB に保存。削除 API も対で作る
+- WebPush 受信: 購読別 URL への POST を aes128gcm で復号（WebCrypto: ECDH P-256 + HKDF + AES-GCM）し、
+  Misskey の通知 payload（type: notification 等）を FCM HTTP v1 メッセージに変換して送信
+- 購読の無効化処理: FCM が `UNREGISTERED` を返したら購読を削除し、以後の WebPush に 410 を返す
+  （Misskey 側が購読を掃除できるように）
+- ホスティング候補: **(a) Cloudflare Workers + KV（推奨）** — 無料枠で足り、WebCrypto が揃い、
+  常時公開 HTTPS が標準。public-site-hosting スキルに選定知見あり
+  (b) Supabase Edge Functions — v2 試作の延長 (c) riin-service をトンネル公開 — 常時性が Mac に
+  依存するため非推奨
+
+### フェーズ2: シェル統合
+
+- **対象**: missRirica-client の `src/shell/`・iOS/Android ネイティブ設定
+- `@capacitor-firebase/messaging` 導入、Firebase 設定ファイル（GoogleService-Info.plist /
+  google-services.json）の配置（gitignore とサンプルの用意）
+- ログイン成功後に購読フローを実行（FCM トークン取得 → 中継登録 → `sw/register`）。
+  ランチャでの接続解除時は購読解除
+- iOS: Push Notifications capability + APNs Auth Key の Firebase 登録
+
+### フェーズ3: 通知の整形と導線
+
+- Misskey 通知 payload → 通知タイトル・本文・アイコンの整形（最小: 種別と本文。
+  リアクション・フォロー等の文言は ja/en のみから）
+- 通知タップ → アプリ起動（最小）。該当ノート・ユーザーへのディープリンクは U5 本体
+  （Phase 3 の native-hooks）に送る
+
+### フェーズ4: push-hooks の要否判断
+
+- アプリ内通知画面との既読整合・重複抑止を確認し、fork 側フック（`ririca/push-hooks`）が
+  必要かを判断する。不要なら U5 から push-hooks を外す形で diff-spec を更新する
+
+## 影響範囲
+
+- missRirica-client: シェル・ネイティブプロジェクト・build-shell（Firebase 設定ファイルの扱い）
+- 中継サービス（新規）: 独立デプロイ物。missRirica-client の Plan として管理するが、コードの置き場は
+  ホスティング先決定後に確定する
+- misskey4ririca: フェーズ4で必要と判断された場合のみ `ririca/push-hooks` を新設
+- docs/ririca-diff-spec.md U5: 本 Plan の確定内容（push は中継 + シェル、fork 差分は原則なし）を反映する
+
+## テスト方針
+
+- 中継サービス: WebPush 復号のユニットテスト（RFC 8291 のテストベクタ + 実インスタンスからの
+  実データ）、FCM 送信はエミュレータ API（または dry-run）でモック
+- E2E: orb-dev-server の dev 環境（他セッションの環境は使わず自前の枠を取る）に購読を登録し、
+  ノート・リアクションで通知が届くことを確認。**iOS シミュレータは APNs を受信できない**ため、
+  E2E は Android エミュレータを一次手段、iOS は実機で確認する
+  （iOS の通知表示だけなら `xcrun simctl push` でペイロード注入の見た目確認は可能）
+
+## 破壊的変更の許容範囲
+
+なし（新機能。既存のシェル挙動・fork ブランチには触れない。フェーズ4で U5 の記述を変えるのは
+ドキュメント上の再解釈で、コードの後方互換には影響しない）
+
+## 要オーナー確認
+
+1. **中継サービスのホスティング先**: (a) Cloudflare Workers + KV（推奨） (b) Supabase Edge Functions
+   (c) その他。アカウント・課金主体はオーナー
+2. **Firebase プロジェクトの作成**（オーナーの Google アカウント）と service account キーの発行
+3. **APNs Auth Key (.p8) の発行**（Apple Developer。Q2 のアプリ ID 判断と関わる —
+   既存アプリ継続なら既存の Key/証明書の確認）
+4. 通知の初期スコープ: Misskey の全通知種別を流すか、メンション・リプライ・フォロー等に絞るか
+
+## 完了条件
+
+- [ ] 中継サービスがデプロイされ、購読登録 → Misskey `sw/register` → 通知発生 → FCM 配送の
+      一連が自動テストまたは記録付き手動手順で検証されている
+- [ ] Android エミュレータで、dev インスタンスの通知（リアクションまたはメンション）が
+      端末通知として表示される
+- [ ] iOS 実機で同様に通知が表示される <!-- human-judgment -->
+- [ ] 購読解除と FCM UNREGISTERED 時の掃除が動作する
+- [ ] docs/ririca-diff-spec.md U5 が確定構成に更新されている
+
+## AI 実装時間見積もり
+
+2〜3セッション（フェーズ1〜3。フェーズ4は確認のみ）。
+オーナー作業（Firebase / APNs / ホスティングのアカウント準備）が別途必要。

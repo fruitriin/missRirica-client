@@ -9,7 +9,7 @@ owner_feedback: 不要
 ## 関連 Plan
 
 - [Plan 0001: Phase 0 — クロスオリジン接続の検証スパイク](0001-phase0-cross-origin-spike.md) — 本 Plan は Phase 0 の Go 判定が前提
-- [Plan 0003: プッシュ通知の設計（検討スタブ）](0003-push-notification-design.md) — シェルの構造が固まったら着手判断
+- [Plan 0003: プッシュ通知 — FCM 中心の中継構成](0003-push-notification-design.md) — シェル完成を受けて 2026-12-01 に実装計画へ昇格
 
 ## 目的
 

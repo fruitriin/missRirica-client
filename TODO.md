@@ -3,15 +3,14 @@
 `.claude/addf/plans/` の完了状態・優先度をトラックする。
 `.claude/addf/plans/` と TODO が一致しなければ TODO を編集する。
 
-## 現在のフェーズ: Phase 2（コア: standalone-frontend / token-signin / マルチアカウント）
-
-Phase 2 の Plan は未作成。次のタスク開始時に起票する。
+## 現在のフェーズ: Phase 2（コア: ストア規約対応・ログイン導線・マルチアカウント）
 
 ## バックログ
 
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
-| 低 | 3 | [0003-push-notification-design.md](.claude/addf/plans/0003-push-notification-design.md) | 検討可能（Plan 0002 完了済み。着手判断待ち） |
+| 高 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 未着手（オーナーの必須要項リスト6項目。項目A-2 のみ要オーナー回答、他は着手可能） |
+| 中 | 3 | [0003-push-notification-design.md](.claude/addf/plans/0003-push-notification-design.md) | 計画済み（FCM 中心の中継構成に再設計 2026-12-01。ホスティング先など要オーナー確認4点あり） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
 
 オーナーリクエスト:
