@@ -1,5 +1,5 @@
 ---
-title: Capacitor 7 × Xcode 27 の罠（SPM・UIScene・ATS）
+title: Capacitor 7 の罠（SPM・UIScene・ATS・Android SDK ルート）
 created: 2026-12-01
 last_verified: 2026-12-01
 depends_on:
@@ -8,7 +8,7 @@ depends_on:
 status: active
 ---
 
-# Capacitor 7 × Xcode 27 の罠（SPM・UIScene・ATS）
+# Capacitor 7 の罠（SPM・UIScene・ATS・Android SDK ルート）
 
 Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成で立ち上げたときに踏んだ罠。
 いずれも 2026-12-01 時点の @capacitor/cli 7.6.11 + Xcode 27.1 での実測。
@@ -52,6 +52,18 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
 - **対応**: Info.plist の `NSAppTransportSecurity` → `NSExceptionDomains` に `localhost` を
   `NSIncludesSubdomains: true` + `NSExceptionAllowsInsecureHTTPLoads: true` で登録する。
   https のインスタンスには影響しない
+
+### Android: Homebrew cask の cmdline-tools は SDK ルートが別
+
+- `brew install --cask android-commandlinetools` の avdmanager / sdkmanager は、
+  **cask のディレクトリ自身を SDK ルート**とみなす。`sdkmanager --sdk_root=~/Library/Android/sdk`
+  でパッケージを入れても、cask 側の avdmanager からはシステムイメージが見えず AVD 作成に失敗する
+- **対応**: `sdkmanager --sdk_root=$HOME/Library/Android/sdk "cmdline-tools;latest"` で
+  cmdline-tools をそのルート配下にも入れ、以後は
+  `~/Library/Android/sdk/cmdline-tools/latest/bin/` のものを使う（gradle は
+  `android/local.properties` の sdk.dir で同じルートを参照させる）
+- JDK は `brew install openjdk@21`（formula 版。cask の temurin と違い sudo 不要）+
+  `JAVA_HOME=/opt/homebrew/opt/openjdk@21`。Gradle 8.11 / AGP（compileSdk 35）で動作確認済み
 
 ### その他の小ネタ
 

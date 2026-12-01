@@ -16,4 +16,4 @@
 | ファイル | 要約 | キーワード |
 |---|---|---|
 | [misskey-standalone-frontend.md](misskey-standalone-frontend.md) | Misskey frontend の standalone 配信（index.html 自作・manifest 解決・2行パッチ）とローカル検証環境。Phase 1 で Capacitor WebView 実証・orb-dev ログイン手順を追記 | standalone, instance_url, config.ts, apiUrl, wsOrigin, manifest.json, boot.js, CORS, トークンログイン, localStorage account, ローカルインスタンス, corepack, Phase 0, Capacitor WebView, orb-dev-server, devN.localhost, orbdevadmintoken |
-| [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md) | Capacitor 7 × Xcode 27 の罠（SPM 小文字化バグ・UIScene 必須化・Package.swift 再生成・ATS の localhost サブドメイン） | Capacitor, SPM, CocoaPods, pod シム, UIScene, SceneDelegate, EXC_BREAKPOINT, deployment target, cap sync, swift-tools-version, ATS, NSExceptionDomains, localhost |
+| [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md) | Capacitor 7 の罠（SPM 小文字化バグ・UIScene 必須化・Package.swift 再生成・ATS・Android SDK ルートの不一致） | Capacitor, SPM, CocoaPods, pod シム, UIScene, SceneDelegate, deployment target, cap sync, swift-tools-version, ATS, localhost, Android SDK, avdmanager, sdkmanager, openjdk@21, adb reverse |

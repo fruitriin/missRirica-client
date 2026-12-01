@@ -48,12 +48,19 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build` — build:frontend + build:shell の合成
 - `npm run lint` — ESLint（`script/` と `src/`）
 - iOS ビルド: `xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'platform=iOS Simulator,name=<機種名>' build`（SPM 構成。CocoaPods は不要）
+- Android ビルド: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleDebug`
+  （SDK は `~/Library/Android/sdk`（android/local.properties が参照）。avdmanager / sdkmanager も
+  同ルートの cmdline-tools/latest/bin を使う — cask 直下のものは SDK ルートが別で AVD 作成に失敗する）
+- Android エミュレータでローカル dev インスタンスに繋ぐ手順:
+  `-writable-system` で起動 → `adb root && adb remount` → `/system/etc/hosts` に
+  `127.0.0.1 dev1.localhost` を追記 → `adb reverse tcp:3080 tcp:3080`。
+  平文 HTTP は `res/xml/network_security_config.xml`（localhost + サブドメイン）が許可する
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
 - アセット再生成: `assets/logo.png`（1024px。`assets/icon.png` と同一で、ツールが読むのは logo.png）を
   差し替えて `npx @capacitor/assets generate --iconBackgroundColor '#1f2d23' --splashBackgroundColor '#1f2d23' --splashBackgroundColorDark '#16211a'`
   （2026-12-01 時点 @capacitor/assets 3.x。出力先は ios の Assets.xcassets と android の res。実行後に `npm run sync`）
 
-品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド」の通過とする。
+品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 

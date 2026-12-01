@@ -1,10 +1,8 @@
 # Plan 0006: アプリアセットの差し替えと Android ビルドの実働確認
 
-## 実装状況: 一部完了（2026-12-01。項目1 完了。項目2 は Android SDK / Java 未導入でブロック — オーナー判断待ち）
+## 実装状況: 完了（2026-12-01。オーナー承認のもと SDK / JDK を導入し、Android もログイン→TL まで実証）
 
-owner_feedback: 待ち
-feedback_ask: アイコン・スプラッシュは 1.x 資産の流用か 2.0 で新調か
-feedback_since: 2026-12-01
+owner_feedback: 済
 
 > 出典: Plan 0005 の番号衝突整理（2026-12-01）。重複起案した「クライアントの必須修正」案のうち、
 > オーナーの必須要項リスト（正規の Plan 0005）に含まれない残件2つをここに分離した
@@ -53,8 +51,10 @@ Android はログイン→TL 表示まで一巡する。
 ## 完了条件
 
 - [x] アイコン・スプラッシュ・表示名が MissRirica のものになっている <!-- human-judgment --> （1.x の 1024px アイコン流用。docs/images/phase2-app-icon.png）
-- [ ] Android ビルドが通り、エミュレータでログイン→TL 表示まで動く
-- [ ] CLAUDE.repo.md にアセット生成手順と Android ビルドコマンドが記載されている（アセット手順は記載予定・Android はブロック解除後）
+- [x] Android ビルドが通り、エミュレータでログイン→TL 表示まで動く（Pixel 7 / Android 15 AVD。
+  openjdk@21 + sdkmanager 導入、network_security_config 追加、adb reverse + エミュレータ内 hosts で
+  dev1 に admin ログイン → ホーム TL 表示。docs/images/phase2-android-*.png）
+- [x] CLAUDE.repo.md にアセット生成手順と Android ビルドコマンド・エミュレータ接続手順が記載されている
 
 ## AI 実装時間見積もり
 

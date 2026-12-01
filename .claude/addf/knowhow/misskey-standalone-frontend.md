@@ -95,6 +95,16 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
    POST すれば事前検証できる
 4. 前提: アプリ側に ATS の localhost サブドメイン例外が入っていること（上記）
 
+**Android エミュレータから繋ぐ場合**（iOS シミュレータと違いホストのネットワークを共有しない）:
+
+1. google_apis イメージ（Play ストア版は root 不可）の AVD を `-writable-system` 付きで起動
+2. `adb root && adb remount` → `/system/etc/hosts` に `127.0.0.1 dev1.localhost` を追記
+   （Android は `*.localhost` をシステムで解決しない）
+3. `adb reverse tcp:3080 tcp:3080` でエミュレータの 127.0.0.1:3080 をホストの Caddy へ
+4. 平文 HTTP はアプリ側の `network_security_config.xml`（localhost + サブドメイン許可）が前提。
+   Caddy は Host ヘッダの先頭ラベルでルーティングするため、URL は必ず `http://devN.localhost:3080`
+   のまま使う（`10.0.2.2` ではルーティングされない）
+
 ## fork 機能ブランチの実装パターン（Phase 2 で確立）
 
 - **standalone 判定の最小パターン**: 各ファイルで
