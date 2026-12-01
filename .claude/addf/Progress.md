@@ -172,6 +172,39 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 **次の自分へ**: 帯色の theme-color 追従（KVO）はシミュレータで黒のままに見える — 発火条件を要観察。タップ検証時はキーボード出現でレイアウトが動き visitor リンクを誤タップしやすい（press_key return で submit する方が安全）。
 **気になっていること**: MiAuth 主体化とプッシュ不可の組み合わせは UX 上の矛盾になりうる（MiAuth でログイン→通知が来ない）。ランチャでの説明か、ログイン方式ごとの通知可否表示を検討。
 
+### 現在のタスク: Plan 0011 — 通知のアカウント別制御とリアクション絵文字の通知反映
+
+> 2026-12-02 着手（オーナー指示「着手して」）。要オーナー確認3点は未回答のため、
+> (1) 既定値=全種別オン (2) 粒度=7区分（メンション/返信/引用/リノート/リアクション/
+> フォロー系/その他）は仮判断で進め、(3) iOS NSE は本セッションに含めず Android 先行で
+> 実装する（Questions.md Q5 に投下）。
+
+#### サブタスクチェックリスト
+
+- [x] knowhow 確認（addf-knowhow-agent。正は webpush-fcm-relay.md — CORS 必須・購読失効処理に注意）
+- [x] relay: Subscription.filters + PATCH /subscriptions/:id（X-Delete-Token 認証）+ 配送時フィルタ（src/filter.ts。スキップ時は Misskey へ 201）
+- [x] relay: リアクション絵文字の画像解決（src/emoji.ts。カスタム= /api/emoji + KV 1日キャッシュ + 負キャッシュ、Unicode= twemoji 15.1.0 CDN）+ FCM image（notification.image / apns mutable-content + fcm_options.image）
+- [x] relay: ユニットテスト追加（filter 12 + emoji 12 ケース。既存含め 34 件成功、tsc 通過）
+- [x] シェル: アカウント一覧の🔔から開く通知設定パネル（購読ありアカウントのみ。マスター + 7区分、変更即 PATCH + ローカルコピー保存）
+- [x] 検証: relay npm test / Playwright（パネル表示・PATCH ボディ・マスターオフのグレーアウト・保存ステータス）
+- [ ] relay デプロイ（オーナー確認待ち）→ デプロイ後に dev1 E2E（実フィルタ・絵文字画像）
+- [x] lint・コミット・push・Plan/TODO 反映
+
+#### 日記
+
+##### 2026-12-02 00:30 — relay とシェル UI を実装、残りはデプロイと実機系
+**やったこと**: フィルタと絵文字解決を純関数モジュール（filter.ts / emoji.ts）に分けて
+テストファーストで実装。配送スキップは 410 でなく 201（Misskey の購読を壊さない）、
+PATCH は未確定購読の TTL を維持、全区分オンは filters {} に正規化、絵文字解決は負キャッシュつき。
+シェルは PATCH をスタブした Playwright で保存フローまで検証。
+**今の見立て**: 残りは (a) relay デプロイ（オーナー確認）→ dev1 E2E (b) Android での画像表示確認
+(c) Q5 の回答次第で iOS NSE。コードは両 OS 向けの下地（mutable-content）まで送信済みの形。
+**次の自分へ**: dev1 E2E は dev-login.mjs と webpush-fcm-relay.md の手順で。リアクション画像の
+確認は Android エミュレータ（バックグラウンド時のみ通知表示）で行う。
+**気になっていること**: 旧シェル（notifyFilters 未知）との互換は問題ないが、アカウント削除 →
+再ログインで購読 id が変わると設定は既定（全オン）に戻る。気になるようなら台帳側の
+notifyFilters を購読再作成時に PATCH で引き継ぐ改修を検討
+
 ### 現在のタスク: ランチャのエラー表示・スクロール修正 + Plan 0011 起案（2026-12-02）
 
 > オーナー依頼3点のうち①を直接対応、②③は Plan 0011 に起案。

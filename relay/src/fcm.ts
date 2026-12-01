@@ -137,8 +137,10 @@ export interface FcmSendResult {
  * Misskey の通知ペイロード（復号済み JSON 文字列）を FCM に送る。
  * data に生ペイロードを載せ、notification には buildNotification で整形した
  * タイトル・本文を付ける（通知タップ時の起動は OS の既定動作に任せる）。
+ * imageUrl があれば通知画像に設定する（Android はそのまま表示。iOS は
+ * mutable-content を立てるので、NSE を追加すれば添付画像として表示できる）。
  */
-export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string): Promise<FcmSendResult> {
+export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
 	const { title, body } = buildNotification(payloadJson);
 
@@ -160,10 +162,16 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 		body: JSON.stringify({
 			message: {
 				token: fcmToken,
-				notification: { title, body },
+				notification: imageUrl != null ? { title, body, image: imageUrl } : { title, body },
 				data: { payload: dataPayload },
 				android: { priority: 'HIGH' },
-				apns: { headers: { 'apns-priority': '10' } },
+				apns: {
+					headers: { 'apns-priority': '10' },
+					...(imageUrl != null ? {
+						payload: { aps: { 'mutable-content': 1 } },
+						fcm_options: { image: imageUrl },
+					} : {}),
+				},
 			},
 		}),
 	});

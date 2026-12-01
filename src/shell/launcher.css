@@ -243,6 +243,49 @@
 	display: none !important;
 }
 
+.account-notify {
+	flex: none;
+	width: 36px;
+	height: 36px;
+	border: none;
+	border-radius: 8px;
+	background: #2a3a2e;
+	font-size: 0.9em;
+}
+
+/* アカウント別の通知設定パネル（Plan 0011） */
+.notify-panel {
+	margin: -4px 0 12px;
+	padding: 10px 12px;
+	border: 1px solid #4a5a4e;
+	border-radius: 8px;
+	background: #16211a;
+	font-size: 0.85em;
+}
+
+.notify-master {
+	display: block;
+	margin-bottom: 8px;
+	font-weight: 600;
+}
+
+.notify-types {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 4px 12px;
+}
+
+.notify-types.is-disabled {
+	opacity: 0.4;
+	pointer-events: none;
+}
+
+.notify-status {
+	margin: 8px 0 0;
+	font-size: 0.9em;
+	color: #b9c4b4;
+}
+
 .account-note {
 	margin-left: 8px;
 	padding: 2px 8px;

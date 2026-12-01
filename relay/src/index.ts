@@ -9,6 +9,8 @@
 
 import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
 import { sendToFcm, type ServiceAccount } from './fcm';
+import { sanitizeFilters, shouldDeliver, type NotificationFilters } from './filter';
+import { resolveReactionImage } from './emoji';
 
 export interface Env {
 	SUBS: KVNamespace;
@@ -24,6 +26,8 @@ interface Subscription {
 	deleteToken: string;
 	createdAt: string;
 	confirmed?: boolean;
+	/** 通知フィルタ（Plan 0011）。なし = 全部通す（既存購読との後方互換） */
+	filters?: NotificationFilters;
 }
 
 // シェル（https://localhost / capacitor://localhost）からのクロスオリジン呼び出しを受けるための CORS。
@@ -31,7 +35,7 @@ interface Subscription {
 // 操作には fcmToken・deleteToken の知識が必要で、公開して問題ない設計にしている
 const CORS_HEADERS = {
 	'Access-Control-Allow-Origin': '*',
-	'Access-Control-Allow-Methods': 'POST, DELETE, OPTIONS',
+	'Access-Control-Allow-Methods': 'POST, PATCH, DELETE, OPTIONS',
 	'Access-Control-Allow-Headers': 'Content-Type, X-Delete-Token',
 } as const;
 
@@ -96,6 +100,27 @@ export default {
 			});
 		}
 
+		// 通知フィルタの変更（Plan 0011）。認証は削除と同じ X-Delete-Token（購読作成者のみが知る）
+		if (request.method === 'PATCH' && parts.length === 2 && parts[0] === 'subscriptions') {
+			const id = parts[1];
+			const raw = await env.SUBS.get(`sub:${id}`);
+			if (raw == null) return json(404, { error: 'not found' });
+			const sub = JSON.parse(raw) as Subscription;
+			if (request.headers.get('X-Delete-Token') !== sub.deleteToken) {
+				return json(403, { error: 'invalid delete token' });
+			}
+			const body = await request.json<{ filters?: unknown }>().catch(() => null);
+			if (body == null || !('filters' in body)) return json(400, { error: 'filters is required' });
+			const filters = sanitizeFilters(body.filters);
+			if (filters == null) return json(400, { error: 'invalid filters' });
+			const next: Subscription = { ...sub, filters };
+			// 未確定（TTL 付き）の購読は TTL を維持したまま保存する（PATCH で TTL が外れると
+			// Misskey 未登録の購読が KV に永久に残る）。put で TTL は作成時から数え直しになるが許容
+			await env.SUBS.put(`sub:${id}`, JSON.stringify(next),
+				sub.confirmed === true ? undefined : { expirationTtl: 7 * 24 * 60 * 60 });
+			return json(200, { ok: true, filters });
+		}
+
 		if (request.method === 'DELETE' && parts.length === 2 && parts[0] === 'subscriptions') {
 			const id = parts[1];
 			const raw = await env.SUBS.get(`sub:${id}`);
@@ -125,6 +150,13 @@ export default {
 				return json(400, { error: 'decrypt failed' });
 			}
 
+			// 購読単位のフィルタに合わない通知は、Misskey へは成功で応えつつ FCM 送信だけ
+			// スキップする（410 を返すと Misskey 側の購読が壊れ、再オンで即復帰できなくなる）
+			if (!shouldDeliver(sub.filters, payload)) {
+				console.log(`push for ${id} filtered out`);
+				return new Response(null, { status: 201 });
+			}
+
 			if (env.FCM_SERVICE_ACCOUNT == null) {
 				// Firebase 未設定の間の疎通確認用（wrangler tail で復号結果の種別だけ見える）
 				console.log(`decrypted push for ${id} (${payload.length} bytes, FCM not configured): ${payload.slice(0, 120)}`);
@@ -133,7 +165,9 @@ export default {
 
 			try {
 				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
-				const result = await sendToFcm(sa, sub.fcmToken, payload);
+				// リアクション通知なら絵文字の画像 URL を添える（解決失敗は null = 画像なし）
+				const imageUrl = await resolveReactionImage(payload, sub.instanceUrl, env.SUBS);
+				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
 						// 実配送できた購読は TTL を外して確定にする

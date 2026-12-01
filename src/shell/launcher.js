@@ -663,6 +663,88 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 // ---- ランチャ UI ----------------------------------------------------------
 
+// ---- アカウント別の通知設定（Plan 0011） ------------------------------------
+// 設定の正は relay 側（PATCH /subscriptions/:id）。entry.notifyFilters は表示用のコピー。
+// 区分は relay の filter.ts と同じ7区分
+
+const NOTIFY_FILTER_TYPES = [
+	['mention', 'メンション'],
+	['reply', '返信'],
+	['quote', '引用'],
+	['renote', 'リノート'],
+	['reaction', 'リアクション'],
+	['follow', 'フォロー関連'],
+	['other', 'その他'],
+];
+
+function buildNotifyPanel(entry) {
+	const panel = document.createElement('div');
+	panel.className = 'notify-panel';
+	panel.hidden = true;
+
+	const current = entry.notifyFilters ?? {};
+	const enabled = current.enabled !== false;
+	const savedTypes = Array.isArray(current.types) ? current.types : NOTIFY_FILTER_TYPES.map(([key]) => key);
+
+	const masterLabel = document.createElement('label');
+	masterLabel.className = 'notify-master';
+	const master = document.createElement('input');
+	master.type = 'checkbox';
+	master.checked = enabled;
+	masterLabel.append(master, ' このアカウントの通知を受け取る');
+
+	const typesWrap = document.createElement('div');
+	typesWrap.className = 'notify-types';
+	const typeInputs = new Map();
+	for (const [key, labelText] of NOTIFY_FILTER_TYPES) {
+		const label = document.createElement('label');
+		const cb = document.createElement('input');
+		cb.type = 'checkbox';
+		cb.checked = savedTypes.includes(key);
+		typeInputs.set(key, cb);
+		label.append(cb, ` ${labelText}`);
+		typesWrap.appendChild(label);
+	}
+
+	const status = document.createElement('p');
+	status.className = 'notify-status';
+	status.hidden = true;
+
+	const syncDisabled = () => typesWrap.classList.toggle('is-disabled', !master.checked);
+
+	const save = async () => {
+		const checked = [...typeInputs].filter(([, cb]) => cb.checked).map(([key]) => key);
+		// 全区分オン + マスターオンは「フィルタなし」として保存する（relay 既定と同じ形）
+		const filters = {};
+		if (!master.checked) filters.enabled = false;
+		if (checked.length < NOTIFY_FILTER_TYPES.length) filters.types = checked;
+		syncDisabled();
+		status.hidden = false;
+		status.textContent = '保存中…';
+		try {
+			const res = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json', 'X-Delete-Token': entry.push.deleteToken },
+				body: JSON.stringify({ filters }),
+				signal: AbortSignal.timeout(10_000),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			entry.notifyFilters = filters;
+			upsertAccount(entry);
+			status.textContent = '保存しました';
+			window.setTimeout(() => { status.hidden = true; }, 1500);
+		} catch (error) {
+			status.textContent = `保存に失敗しました（${String(error?.message ?? error)}）。通信できる状態でもう一度変更してください`;
+		}
+	};
+	master.addEventListener('change', save);
+	for (const [, cb] of typeInputs) cb.addEventListener('change', save);
+	syncDisabled();
+
+	panel.append(masterLabel, typesWrap, status);
+	return panel;
+}
+
 function renderAccountList() {
 	const accounts = loadAccounts();
 	const activeId = localStorage.getItem(ACTIVE_KEY);
@@ -727,6 +809,22 @@ function renderAccountList() {
 			});
 			row.appendChild(openButton);
 
+			// 通知設定は relay に購読があるアカウントだけ（MiAuth・手動トークンは購読不可）
+			let notifyPanel = null;
+			if (entry.push != null) {
+				notifyPanel = buildNotifyPanel(entry);
+				const notifyButton = document.createElement('button');
+				notifyButton.type = 'button';
+				notifyButton.className = 'account-notify';
+				notifyButton.textContent = '🔔';
+				notifyButton.setAttribute('aria-label', '通知設定');
+				notifyButton.title = '通知設定';
+				notifyButton.addEventListener('click', () => {
+					notifyPanel.hidden = !notifyPanel.hidden;
+				});
+				row.appendChild(notifyButton);
+			}
+
 			const deleteButton = document.createElement('button');
 			deleteButton.type = 'button';
 			deleteButton.className = 'account-delete';
@@ -743,6 +841,7 @@ function renderAccountList() {
 			row.appendChild(deleteButton);
 
 			group.appendChild(row);
+			if (notifyPanel != null) group.appendChild(notifyPanel);
 		}
 		accountsEl.appendChild(group);
 	}

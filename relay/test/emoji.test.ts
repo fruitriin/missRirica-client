@@ -1,0 +1,88 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { parseReaction, resolveReactionImage, twemojiUrl, type EmojiCache } from '../src/emoji';
+
+const reactionPayload = (reaction: string) =>
+	JSON.stringify({ type: 'notification', body: { type: 'reaction', reaction } });
+
+function memoryCache(initial: Record<string, string> = {}): EmojiCache & { store: Map<string, string> } {
+	const store = new Map(Object.entries(initial));
+	return {
+		store,
+		get: async (key) => store.get(key) ?? null,
+		put: async (key, value) => { store.set(key, value); },
+	};
+}
+
+afterEach(() => {
+	vi.unstubAllGlobals();
+});
+
+describe('parseReaction', () => {
+	it('Unicode 絵文字', () => {
+		expect(parseReaction('🎉')).toEqual({ kind: 'unicode', emoji: '🎉' });
+	});
+	it('ローカルのカスタム絵文字（@. と host なし）', () => {
+		expect(parseReaction(':igyo@.:')).toEqual({ kind: 'custom', name: 'igyo', host: null });
+		expect(parseReaction(':igyo:')).toEqual({ kind: 'custom', name: 'igyo', host: null });
+	});
+	it('リモートのカスタム絵文字', () => {
+		expect(parseReaction(':blobcat@misskey.example.com:')).toEqual({ kind: 'custom', name: 'blobcat', host: 'misskey.example.com' });
+	});
+	it('文字列でない・空は null', () => {
+		expect(parseReaction(undefined)).toBeNull();
+		expect(parseReaction('')).toBeNull();
+	});
+});
+
+describe('twemojiUrl', () => {
+	it('単一コードポイント', () => {
+		expect(twemojiUrl('🎉')).toMatch(/\/72x72\/1f389\.png$/);
+	});
+	it('VS16（fe0f）は落とす', () => {
+		expect(twemojiUrl('❤️')).toMatch(/\/72x72\/2764\.png$/);
+	});
+	it('ZWJ 連結は fe0f を残す', () => {
+		// 👩‍❤️‍👨 = 1f469-200d-2764-fe0f-200d-1f468
+		expect(twemojiUrl('👩‍❤️‍👨')).toMatch(/\/72x72\/1f469-200d-2764-fe0f-200d-1f468\.png$/);
+	});
+});
+
+describe('resolveReactionImage', () => {
+	it('リアクション以外の通知は null', async () => {
+		const cache = memoryCache();
+		const payload = JSON.stringify({ type: 'notification', body: { type: 'mention' } });
+		expect(await resolveReactionImage(payload, 'https://example.com', cache)).toBeNull();
+	});
+	it('Unicode は fetch せず twemoji URL を返す', async () => {
+		const cache = memoryCache();
+		const url = await resolveReactionImage(reactionPayload('👍'), 'https://example.com', cache);
+		expect(url).toMatch(/1f44d\.png$/);
+	});
+	it('カスタム絵文字は /api/emoji で解決して KV にキャッシュする', async () => {
+		const fetchMock = vi.fn(async () => new Response(JSON.stringify({ url: 'https://example.com/files/igyo.png' })));
+		vi.stubGlobal('fetch', fetchMock);
+		const cache = memoryCache();
+		const url = await resolveReactionImage(reactionPayload(':igyo@.:'), 'https://example.com', cache);
+		expect(url).toBe('https://example.com/files/igyo.png');
+		expect(fetchMock).toHaveBeenCalledWith('https://example.com/api/emoji?name=igyo', expect.anything());
+		expect(cache.store.get('emoji:https://example.com:igyo')).toBe('https://example.com/files/igyo.png');
+	});
+	it('キャッシュ命中時は fetch しない', async () => {
+		const fetchMock = vi.fn();
+		vi.stubGlobal('fetch', fetchMock);
+		const cache = memoryCache({ 'emoji:https://example.com:igyo': 'https://example.com/files/cached.png' });
+		const url = await resolveReactionImage(reactionPayload(':igyo:'), 'https://example.com', cache);
+		expect(url).toBe('https://example.com/files/cached.png');
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+	it('解決失敗は負キャッシュして null', async () => {
+		const fetchMock = vi.fn(async () => new Response('not found', { status: 404 }));
+		vi.stubGlobal('fetch', fetchMock);
+		const cache = memoryCache();
+		expect(await resolveReactionImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
+		expect(cache.store.get('emoji:https://example.com:gone@remote.example')).toBe('-');
+		// 2回目はキャッシュで即 null
+		expect(await resolveReactionImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+});

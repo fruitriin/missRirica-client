@@ -1,0 +1,99 @@
+// リアクション絵文字の画像 URL 解決（Plan 0011）。
+// 通知ペイロードの body.reaction（Unicode 絵文字 or `:name@host:` 形式）から、
+// FCM の通知画像に使える公開 https URL を組み立てる。解決できなければ null（画像なし表示）。
+
+/** twemoji のバージョン（jdecked/twemoji。jsDelivr の公開 CDN）。更新時はここだけ変える */
+const TWEMOJI_VERSION = '15.1.0';
+
+export type ParsedReaction =
+	| { kind: 'unicode'; emoji: string }
+	| { kind: 'custom'; name: string; host: string | null };
+
+/** `:name@.:` / `:name@host:` / `:name:` / Unicode 絵文字 を区別する */
+export function parseReaction(reaction: unknown): ParsedReaction | null {
+	if (typeof reaction !== 'string' || reaction === '') return null;
+	const m = /^:([\w+-]+)(?:@([\w.-]+))?:$/.exec(reaction);
+	if (m != null) {
+		// `@.` と host なしはローカル（接続先インスタンス自身）の絵文字
+		const host = m[2] == null || m[2] === '.' ? null : m[2];
+		return { kind: 'custom', name: m[1], host };
+	}
+	return { kind: 'unicode', emoji: reaction };
+}
+
+/**
+ * Unicode 絵文字 → twemoji の PNG URL。
+ * twemoji の命名規約: コードポイントを小文字 hex で '-' 連結。単一文字 + VS16 のときは
+ * fe0f を落とす（twemoji のアセット名は fe0f なしが基本形のため）
+ */
+export function twemojiUrl(emoji: string): string | null {
+	const points = [...emoji].map((c) => c.codePointAt(0) ?? 0);
+	if (points.length === 0) return null;
+	let codes = points.map((p) => p.toString(16));
+	if (!codes.includes('200d')) codes = codes.filter((c) => c !== 'fe0f');
+	if (codes.length === 0) return null;
+	return `https://cdn.jsdelivr.net/gh/jdecked/twemoji@${TWEMOJI_VERSION}/assets/72x72/${codes.join('-')}.png`;
+}
+
+/** KV キャッシュの最小インターフェース（テストでモックしやすくする） */
+export interface EmojiCache {
+	get(key: string): Promise<string | null>;
+	put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+}
+
+const CACHE_TTL = 24 * 60 * 60; // 1日
+const NEGATIVE = '-'; // 解決失敗の負キャッシュ値
+
+/**
+ * カスタム絵文字をインスタンスの公開 API（GET /api/emoji?name=）で URL に解決する。
+ * リモート絵文字（host 付き）は `name@host` のまま渡す（解決できないインスタンスでは
+ * 404 になるので負キャッシュして退避）。結果は KV に1日キャッシュする
+ */
+export async function resolveCustomEmojiUrl(
+	instanceUrl: string,
+	name: string,
+	host: string | null,
+	cache: EmojiCache,
+): Promise<string | null> {
+	const fullName = host == null ? name : `${name}@${host}`;
+	const origin = new URL(instanceUrl).origin;
+	const cacheKey = `emoji:${origin}:${fullName}`;
+	const cached = await cache.get(cacheKey).catch(() => null);
+	if (cached != null) return cached === NEGATIVE ? null : cached;
+
+	let resolved: string | null = null;
+	try {
+		const res = await fetch(`${origin}/api/emoji?name=${encodeURIComponent(fullName)}`, {
+			signal: AbortSignal.timeout(5000),
+		});
+		if (res.ok) {
+			const body = await res.json<{ url?: unknown }>().catch(() => null);
+			if (typeof body?.url === 'string' && /^https?:\/\//.test(body.url)) resolved = body.url;
+		}
+	} catch { /* タイムアウト・ネットワークエラーは画像なしに退避 */ }
+
+	await cache.put(cacheKey, resolved ?? NEGATIVE, { expirationTtl: CACHE_TTL }).catch(() => {});
+	return resolved;
+}
+
+/**
+ * 通知ペイロードがリアクション通知なら、その絵文字の画像 URL を返す。
+ * それ以外の通知・解決失敗は null（従来どおり画像なしで表示する）
+ */
+export async function resolveReactionImage(
+	payloadJson: string,
+	instanceUrl: string,
+	cache: EmojiCache,
+): Promise<string | null> {
+	let parsed: { type?: unknown; body?: { type?: unknown; reaction?: unknown } } | null = null;
+	try {
+		parsed = JSON.parse(payloadJson);
+	} catch {
+		return null;
+	}
+	if (parsed?.type !== 'notification' || parsed.body?.type !== 'reaction') return null;
+	const reaction = parseReaction(parsed.body.reaction);
+	if (reaction == null) return null;
+	if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
+	return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
+}
