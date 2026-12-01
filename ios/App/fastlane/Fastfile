@@ -40,8 +40,19 @@ platform :ios do
       )
     end
 
-    # 自動署名: ASC API キーで配布証明書・プロファイルを xcodebuild に解決させる
-    #（match は使わない — Plan 0007 項目1）。認証は archive と export の両段階に必要
+    # 配布署名: クラウド署名（cloud-managed distribution certificate）は
+    # 既存 API キーにアクセス権が無く、キーは作成後に権限を追加できないため使わない。
+    # 代わりにキーチェーンの Apple Distribution 証明書を前提に、App Store 用
+    # プロビジョニングプロファイルを sigh で取得して export に手動マッピングする
+    #（Plan 0007 項目1 の代替案。初回実行 2026-12-01 の失敗から切替）
+    get_provisioning_profile(
+      api_key: api_key,
+      app_identifier: app_identifier,
+    )
+
+    # archive 段階の自動署名更新用の認証（match は使わない — Plan 0007 項目1）。
+    # gym は xcargs を exportArchive にもそのまま引き渡すため、export_xcargs に同じ認証を
+    # 入れると引数が二重になり xcodebuild が拒否する（初回実行 2026-12-01 で実証）
     auth_args = [
       "-allowProvisioningUpdates",
       "-authenticationKeyPath", asc_key_path,
@@ -61,7 +72,14 @@ platform :ios do
       # increment_build_number（agvtool）は VERSIONING_SYSTEM = apple-generic が
       # 未設定のこのプロジェクトでは動かず、pbxproj を毎回汚さない利点もある
       xcargs: "#{auth_args} CURRENT_PROJECT_VERSION=#{build_number}",
-      export_xcargs: auth_args,
+      # export はキーチェーンの Apple Distribution 証明書 + sigh のプロファイルで再署名する
+      #（provisioningProfiles 指定により gym が signingStyle=manual を設定する）
+      export_options: {
+        signingCertificate: "Apple Distribution",
+        provisioningProfiles: {
+          app_identifier => lane_context[SharedValues::SIGH_NAME],
+        },
+      },
     )
 
     verify_aps_environment

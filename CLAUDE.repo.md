@@ -75,11 +75,14 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   （key id / issuer id / .p8 パス）を記入する。`.env` と `.p8` はコミット禁止（.gitignore / .claudeignore 対象）
 - 実行: `npm run build` 済みの状態で `cd ios/App && bundle exec fastlane ios beta`
   - レーンの処理順: www/ の存在チェック → ASC 認証と TestFlight 最新ビルド番号 +1 の採番 →
-    `npm run sync` → Release を app-store 向けに Archive（ASC API キーによる自動署名。match 不使用）→
+    `npm run sync` → sigh で App Store 用プロファイル取得 → Release を Archive し、
+    キーチェーンの Apple Distribution 証明書 + sigh のプロファイルで export（match 不使用。
+    クラウド署名は API キーにアクセス権が無く使わない）→
     ipa の aps-environment が production かを検証 → TestFlight へアップロード
   - アップロード後の処理完了は待たない。配布状況は App Store Connect で確認する
-  - 注: 2026-12-01 時点では `fastlane lanes` での認識確認までが済んだ状態。gym（Archive）以降は
-    初回の実アップロード（ASC API キー発行後）まで未検証
+  - 前提: キーチェーンに有効な「Apple Distribution: Rin Nakashima (4Z474DZ677)」があること
+  - 実績: 2026-12-01 にビルド 2.0.0 (1) のアップロードまで通過（経路は実証済み。
+    2回目実行のビルド番号インクリメントは未検証）
 - バージョン: MARKETING_VERSION は 2.0.0（既存ストアアプリのアップデートのため、公開済みの
   1.5.x より大きい版が必要）。ビルド番号（CURRENT_PROJECT_VERSION）はレーンが xcargs 経由で
   自動採番するので手で上げない

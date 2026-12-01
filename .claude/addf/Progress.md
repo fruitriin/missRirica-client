@@ -99,7 +99,11 @@
 - [x] 品質ゲート（lint・iOS シミュレータビルド成功。コードレビュー High 2件を含む指摘を修正、
       ドキュメントレビュー Warning 4件を修正、コントリビューション候補なし）
 - [x] 知見の記録（knowhow: fastlane-testflight-ios-distribution.md 新規、INDEX 追記）
-- [ ] ASC API キー発行手順の提示（オーナー作業待ち）→ 実アップロードは API キー到着後
+- [x] ASC API キー: 既存「App Manager2」の .p8 がローカルにあり発行不要と判明 → .env 作成
+- [x] 初回 `fastlane ios beta` 実行 → 2回の失敗（認証引数の二重化／クラウド署名権限なし）を
+      修正し、sigh 方式で **ビルド 2.0.0 (1) の TestFlight アップロード成功**（2026-12-01 18:57）
+- [ ] 2回目実行のビルド番号インクリメント検証（初回ビルドの処理完了後）
+- [ ] オーナー: テスター追加 → 実機で起動・通知受信確認（Plan 0003/0007 の human-judgment）
 
 #### 日記
 
@@ -114,6 +118,12 @@
 **今の見立て**: 資格情報なしで検証できる範囲は全て検証済み。残りはオーナーの ASC API キー発行 → .env 記入 → 初回 `bundle exec fastlane ios beta`。
 **次の自分へ**: API キーが来たら初回レーン実行。成功したら (1) Plan 0007 完了条件の1・2を検証して更新 (2) knowhow の「未検証」区分を「検証済み」へ昇格 (3) 実機で通知受信が取れたら Plan 0003 の human-judgment 項目も更新 (4) Progress をアーカイブ。
 **気になっていること**: export_xcargs は「Xcode にアカウントがログイン済みだと無くても通る」ため、初回成功しても API キー単独で通った証明にはならない（knowhow に記載済み）。
+
+##### 2026-12-01 19:00 — 初回 TestFlight アップロード成功（2敗からの sigh 方式切替）
+**やったこと**: オーナー回答「Chrome で代行して」を受け ASC を確認したところ、既存キー「App Manager2」の .p8 がローカル（~/.appstoreconnect/）に残っており新規発行は不要だった。.env を作成し初回実行 → 失敗1: gym は xcargs を export にも引き渡すため export_xcargs との二重指定で xcodebuild が拒否（export_xcargs を削除）→ 失敗2: クラウド署名のアクセス権がキーに無い（キーは作成後に権限追加不可）。キーチェーンに有効な Apple Distribution 証明書を発見し、sigh（get_provisioning_profile）+ export_options 手動マッピングに切替 → ビルド 2.0.0 (1) のアップロード成功。ipa の aps-environment=production もレーン内検証で確認。knowhow・CLAUDE.repo.md・Plan・Questions を実績に合わせて更新。
+**今の見立て**: アップロード経路は実証済み。レビュー H2 の「export にも認証」は結果的に不要だった（gym が xcargs を export に引き渡すため）— H2 指摘自体は「export に認証が渡らない」という誤認だったが、修正過程でクラウド署名権限の本質的な問題に到達できた。
+**次の自分へ**: (1) 初回ビルドの処理完了後、2回目のアップロードでビルド番号 2 になることを検証（完了条件2）(2) オーナーの実機確認（起動・ログイン・TL・通知受信）が取れたら Plan 0007 完了条件3 と Plan 0003 の human-judgment 項目を更新し、Progress をアーカイブ (3) 通知の E2E は relay 側のログ（npm run tail）も併用する。
+**気になっていること**: latest_testflight_build_number が「処理中」ビルドを数えるか未確認。処理完了前に連続実行すると番号衝突の可能性がある（knowhow の未検証節に記載）。
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）

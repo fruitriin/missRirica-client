@@ -33,24 +33,37 @@ fastlane や Xcode のメジャーアップデートで無効になりうる（�
   ただし `.bundle/config` を gitignore している場合、この設定は新規クローンで再現しない —
   初回手順のコマンドに `bundle config set` を含めること（doc レビューで検出）
 
-### 設計根拠として採用（初回の実アップロードまで未検証）
+### 初回アップロード（2026-12-01、ビルド 2.0.0 (1) 成功）で実証済み
 
-- **increment_build_number（agvtool）は `VERSIONING_SYSTEM = apple-generic` が
-  pbxproj に無いと動かない**。代替は `build_app` の
-  `xcargs: "CURRENT_PROJECT_VERSION=#{n}"` 上書き。pbxproj を毎回書き換えない利点もある。
-  番号は `latest_testflight_build_number + 1`（version 無指定 = 全 train 横断の単調増加）
-- **ASC API キーによる自動署名は archive と export の両段階に認証が要る**。
-  `xcargs` は archive にしか効かないので、`export_xcargs` にも
-  `-allowProvisioningUpdates -authenticationKeyPath/-KeyID/-KeyIssuerID` を渡す。
-  Mac の Xcode にアカウントがログイン済みだと export_xcargs 無しでも通ってしまい、
-  「API キーだけで通る」の検証漏れに気づきにくい（コードレビュー H2）
+- **gym は `xcargs` を exportArchive にもそのまま引き渡す**。`export_xcargs` に同じ
+  認証引数を入れると二重になり `xcodebuild: error: option '-authenticationKeyPath' may
+  only be provided once` で export が落ちる。認証は xcargs 側にだけ書く
+- **クラウド署名（cloud-managed distribution certificate）は API キー側の権限が要る**。
+  アクセス権の無いキーだと exportArchive が
+  `Cloud signing permission error` + `No profiles for '<bundle id>' were found` で失敗する。
+  **キーは作成後に権限を追加できない**（ASC の仕様）ため、既存キーで通すには
+  sigh 方式に切り替える: キーチェーンの Apple Distribution 証明書を前提に
+  `get_provisioning_profile`（App Manager ロールのキーで作成可）→ `build_app` の
+  `export_options: { signingCertificate:, provisioningProfiles: {} }` で手動マッピング
+  （provisioningProfiles 指定で gym が signingStyle=manual を設定する）。
+  archive 段階は Automatic + xcargs の API キー認証のままでよい
+- **ビルド番号は `build_app` の `xcargs: "CURRENT_PROJECT_VERSION=#{n}"` 上書きで注入**。
+  increment_build_number（agvtool）は `VERSIONING_SYSTEM = apple-generic` が pbxproj に
+  無いと動かない（本プロジェクトは未設定）。xcargs 方式は pbxproj も汚さない。
+  番号は `latest_testflight_build_number + 1`（version 無指定）。なお旧 1.x 時代の
+  アップロードがあっても 0 が返った（期限切れビルドは数えられない模様）
 - **aps-environment は entitlements を development のままにする**。
-  app-store 向けエクスポート時に Xcode が production へ書き換える。
-  レーンに ipa の実エンタイトルメント検証（上記 codesign）を入れて、
-  書き換わらなかった場合はアップロード前に止める
+  app-store 向けエクスポート時に Xcode が production へ書き換える（ipa の実
+  エンタイトルメントで production を確認済み）。レーン内検証で切替失敗は
+  アップロード前に止まる
 - **既存ストアアプリのアップデートは MARKETING_VERSION を公開済み版より大きくする**。
-  公開済みの版（missRirica は 1.5.x）の train は新規ビルドの受け付けが閉じるため、
-  2.0 リブートでは 2.0.0 に引き上げてからアップロードする
+  missRirica は公開済み 1.5.x に対して 2.0.0 で受理された
+
+### 未検証
+
+- 2回目実行でのビルド番号インクリメント（初回ビルドの処理完了後に次のアップロードで検証）
+- `latest_testflight_build_number` が「処理中」のビルドを数えるか（数えない場合、
+  処理完了前の連続実行で番号が衝突しうる）
 
 ## プロジェクトへの適用
 
@@ -61,8 +74,9 @@ fastlane や Xcode のメジャーアップデートで無効になりうる（�
 
 ## 注意点・制約
 
-- 初回の実アップロードで「未検証」側の知見を検証したら、このファイルの区分を更新すること
-- 旧 1.x の TestFlight ビルド番号が大きい値だと採番がそこから跳ぶが、実害はない
+- sigh 方式の前提はキーチェーンの Apple Distribution 証明書。別マシンで実行する場合は
+  証明書+秘密鍵の移行か、クラウド署名アクセス付きキーの新規発行が必要になる
+- sigh のプロファイルは1年で失効するが、get_provisioning_profile が実行時に再生成する
 
 ## 参照
 

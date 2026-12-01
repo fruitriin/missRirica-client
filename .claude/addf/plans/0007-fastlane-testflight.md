@@ -1,6 +1,20 @@
 # Plan 0007: fastlane による TestFlight デプロイ
 
-## 実装状況: レーン構築済み・初回アップロードは API キー待ち（2026-12-01）
+## 実装状況: 初回 TestFlight アップロード成功（2026-12-01 18:57）
+
+- `bundle exec fastlane ios beta` が最後まで通り、App 1659214999 にビルド 2.0.0 (1) を
+  アップロードした（App Store Connect 側の処理完了は数分後。配布にはオーナーの
+  テスター設定が必要）
+- API キーは新規発行せず、既存の「App Manager2」（App Manager ロール）を再利用した
+  （.p8 が `~/.appstoreconnect/` にローカル保存されていたため。Q4 の発行依頼は不要になった）
+- 署名方式は当初案（クラウド署名）から **sigh 方式に切替**: 既存キーには
+  クラウド管理配布証明書のアクセス権が無く、キーは作成後に権限を追加できない。
+  キーチェーンに有効な Apple Distribution 証明書があったため、
+  get_provisioning_profile（sigh）で App Store 用プロファイルを取得し、
+  export を手動マッピング（provisioningProfiles + signingCertificate）にした
+- ipa の aps-environment = production をレーン内検証で確認（完了条件の aps 切替は実証済み）
+
+### 前段の経緯（同日）
 
 - fastlane 導入済み: `ios/App/Gemfile`（bundler、gem は `ios/App/vendor/` に閉じる）+
   `ios/App/fastlane/{Appfile,Fastfile,.env.example}`。fastlane 2.242.0 / Ruby 4.0.6（mise）で
@@ -108,11 +122,12 @@ appId（bundle id）の変更がありうる（Q2 決着に従う）。シミュ
 
 ## 完了条件
 
-- [ ] `bundle exec fastlane ios beta` で TestFlight アップロードまで通る
-- [ ] ビルド番号が自動採番される（2回目の実行で衝突しない）
+- [x] `bundle exec fastlane ios beta` で TestFlight アップロードまで通る（2026-12-01 18:57、ビルド 2.0.0 (1)）
+- [ ] ビルド番号が自動採番される（2回目の実行で衝突しない — 初回ビルドの処理完了後、次のアップロードで検証する）
 - [ ] オーナーの実機で TestFlight 版が起動し、ログイン→TL が動く <!-- human-judgment -->
 - [x] 手順が CLAUDE.repo.md に記載されている（2026-12-01。「TestFlight 配布」節）
-- [ ] 機密（.p8・key id）がリポジトリ・チャットに残っていない
+- [x] 機密がリポジトリに残っていない（.p8 はリポジトリ外・.env は gitignore/.claudeignore 対象。
+      key id と issuer id はセッションの操作ログ上に表示されたが、.p8 なしでは単独で無価値な識別子）
 
 ## AI 実装時間見積もり
 

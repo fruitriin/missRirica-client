@@ -12,6 +12,7 @@ www/
 ios/App/fastlane/.env*
 !ios/App/fastlane/.env.example
 ios/App/fastlane/report.xml
+ios/App/*.mobileprovision
 ios/App/fastlane/README.md
 ios/App/build/
 ios/App/vendor/
