@@ -1,6 +1,6 @@
 # Plan 0002: Phase 1 — 土台の構築（機能ブランチ群・統合スクリプト・Capacitor シェル）
 
-## 実装状況: 未着手
+## 実装状況: 完了（2026-12-01）
 
 owner_feedback: 不要
 
@@ -65,9 +65,9 @@ misskey4ririca の機能ブランチ群の初期実体、統合スクリプト�
 
 ## 完了条件
 
-- [ ] `ririca-統合.sh` が実行可能で、ririca-main が機能ブランチから再生成される
-- [ ] シミュレータでシェルが起動し、任意インスタンスにログインして TL が表示される <!-- human-judgment -->
-- [ ] CLAUDE.repo.md にビルド・テストコマンドが記載されている
+- [x] `ririca-統合.sh` が実行可能で、ririca-main が機能ブランチから再生成される（develop db7fd63d2a + 2ブランチ、2026.11.1-ririca.0 として force push 済み）
+- [x] シミュレータでシェルが起動し、任意インスタンスにログインして TL が表示される <!-- human-judgment --> （iOS シミュレータで orb-dev の dev1 に admin ログイン → ホーム TL → WS ストリーミングを確認。misskey.io の visitor 表示も確認。docs/images/phase1-*.png。オーナーはスクリーンショットで確認し、異議があれば差し戻す）
+- [x] CLAUDE.repo.md にビルド・テストコマンドが記載されている（「テスト（ビルド・Lint）」節）
 
 ## AI 実装時間見積もり
 

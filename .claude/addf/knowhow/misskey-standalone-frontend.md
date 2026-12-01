@@ -1,9 +1,9 @@
 ---
 title: Misskey frontend の standalone 配信とローカル検証環境
 created: 2026-07-21
-last_verified: 2026-07-21
+last_verified: 2026-12-01
 depends_on:
-  - repo: misskey-dev/misskey (develop, b51d5ba0a0 時点)
+  - repo: misskey-dev/misskey (develop, db7fd63d2a 時点で再検証)
 status: active
 ---
 
@@ -66,12 +66,40 @@ Plan 0001（Phase 0 検証スパイク）で確立した、本家 frontend を�
 - アカウント切替 = instance_url メタと `localStorage['account']` を書き換えてリロード、が
   シェル側の実装方針として実証済みになった
 
+## Phase 1 での再検証と更新（2026-12-01、develop db7fd63d2a）
+
+- **Capacitor WebView（iOS シミュレータ、`capacitor://localhost`）で実証済み**:
+  ランチャが instance_url メタ + 定数 + CSS + loader を動的に組み立てる方式で
+  frontend がブートし、visitor 表示（misskey.io）とトークンログイン → ホーム TL →
+  WS ストリーミングまで動いた（missRirica-client の `src/shell/launcher.js` が実装の正）
+- **locale 同梱は fork パッチ不要になった**: 現 develop は locale をビルド時にインライン化し、
+  言語別バンドル（`/vite/<lang>/...`）として配信オリジン相対で解決する。
+  `frontend-shared/js/locale.ts` の fetch は dev 専用（ビルドで置換される）
+- **SW 登録は fork ブランチ `ririca/standalone-frontend`（309247dd53）でガード済み**:
+  `initialize-sw.ts` で「配信オリジン ≠ `url`（メタ由来）なら登録しない」4行。メタ無しでは挙動不変
+- VERSION / CLIENT_ENTRY / LANGS はインライン定数でなくてもよい: boot.js 挿入前に
+  `window.VERSION = ...` と代入すれば bare 参照が解決される（ランチャ方式で確認）
+- **平文 HTTP のローカルインスタンスに繋ぐには ATS 例外が要る**
+  （[capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md) の ATS 節参照）
+
+### orb-dev-server 環境へシミュレータ内アプリからログインする手順
+
+MISTEMS の orb-dev-server スキル（mistems-main / claudeImplement worktree）で立てた
+dev 環境は、シミュレータ内アプリの検証先としてそのまま使える:
+
+1. `orb-dev.sh slots` で running の枠を探す（他セッションの環境は止めない）。無ければ `up --seed`
+2. インスタンス URL は `http://devN.localhost:3080`。**`*.localhost` は macOS の
+   システムリゾルバが 127.0.0.1 に解決する**ので、シミュレータの WKWebView からも届く
+   （ブラウザの特別扱いに依存しない。`python3 -c "import socket; socket.getaddrinfo(...)"` で確認できる）
+3. トークンは全環境で固定の `orbdevadmintoken`（admin）。`/api/i` に `{"i": "..."}` を
+   POST すれば事前検証できる
+4. 前提: アプリ側に ATS の localhost サブドメイン例外が入っていること（上記）
+
 ## 注意点・制約
 
-- `/sw.js` 登録（`utility/initialize-sw.ts`）だけが配信オリジンに漏れる（console error、実害なし）。
-  U2 で SW 登録をスキップする
 - `pages/auth.vue` / `pages/miauth.vue` は location 依存 — U3（ログイン導線）で要設計
-- Capacitor WebView（`capacitor://localhost`）の Secure Context 挙動は未検証（Phase 1 持ち越し）
+- `crypto.subtle` など Secure Context 起因の個別 API は網羅確認していない。
+  U3 以降で露見したらここに追記する
 
 ## 参照
 

@@ -46,17 +46,19 @@ v1.5 での該当差分:
 
 2.0 での実装方針: 上記の大半は**メタ注入方式で消滅**する。fork 側に残るのは
 `frontend-shared/js/config.ts` の apiUrl/wsOrigin の2行と、未ログイン時に stream/api を
-生成しない起動ガード。**upstream PR 候補**（フロントエンド分離配信の自然な延長）。
+生成しない起動ガード。upstream PR は出さず、fork 機能ブランチとして保持する
+（Questions.md Q1 のオーナー回答 (b)、2026-12-01）。
 
 Phase 0 で**実証済み**（本文書末尾の検証結果参照）: 2行パッチは
-`ririca/instance-origin-decouple` ブランチのコミット `4ed41b6420` として存在する。
+`ririca/instance-origin-decouple` ブランチのコミット `549eb2a606` として存在する
+（Phase 0 時点の `4ed41b6420` を最新 develop へ rebase・reword したもの。Phase 1）。
 なお「未ログイン時の起動ガード」は develop では不要になっていた（検証手順の STEP1 として
 未ログイン状態で別オリジン配信ページを開き、visitor UI が表示されることをスクリーンショットで
 実地確認。既存コードの `stream.ts` が `$i` の有無で接続オプションを分岐するため）。
 
 ### U2: standalone-frontend（シェルから読める静的ビルド）
 
-v1.5 での該当差分:
+v1.5 当時の該当差分:
 
 | 項目 | 変更内容 |
 |---|---|
@@ -65,8 +67,12 @@ v1.5 での該当差分:
 | `init.ts` | ServiceWorker 登録の解除、`vite/modulepreload-polyfill` 削除 |
 | `scripts/emoji-base.ts` | Twemoji/FluentEmoji を外部 URL に（要再検討: インスタンス相対でよいか） |
 
-2.0 での実装方針: vite の base/asset 設定、SW 登録スキップ、locale 同梱を1ブランチに。
-locale の Ririca 文言オーバレイ（ja/en/ko）は 1.x の `createLocal.sh` の仕組みを現代化して流用。
+2.0 での実装結果（Phase 1、`ririca/standalone-frontend` コミット `309247dd53`）:
+**SW 登録スキップのみ**（`frontend/src/utility/initialize-sw.ts` に「配信オリジン ≠ インスタンス
+なら登録しない」ガード約4行。メタ無しでは挙動不変）。
+locale 同梱は現 develop がビルド時インライン化（言語別バンドルを `/vite/` 相対で配信）する
+ため不要、vite の base/asset 変更も不要と判明した。Ririca 独自文言のオーバレイ（ja/en/ko）は
+`ririca.*` を使う文言が実際に生まれた時点で別ブランチとして検討する。
 
 ### U3: token-signin（ログイン導線）
 
@@ -164,10 +170,15 @@ v1.5 での該当差分（各々独立・小規模）:
      `/vite/` 配下から配信されるため漏れではない
    - `pages/auth.vue` / `pages/miauth.vue` のコールバック URL 系は location 依存だが、
      ログイン導線は U3 で置換予定のため Phase 0 では影響なし
-5. **Capacitor WebView（`capacitor://localhost`）の Secure Context — 未検証（残課題）**。
-   確認できたのは CORS 面のみ（公開インスタンスが `Origin: capacitor://localhost` を許可する
-   ことは項目1の実測に含まれる）。Secure Context 起因のブラウザ API 制約
-   （`crypto.subtle`、SW 登録等）が WebView 上でどう出るかは今回の構成では再現できず、
-   実機 WebView での確認を Phase 1（Capacitor シェル整備後）に持ち越し
+5. **Capacitor WebView（`capacitor://localhost`）の Secure Context — 基本線は Phase 1 で確認済み**。
+   Phase 0 時点では CORS 面のみの確認だったが、Phase 1（2026-12-01）で iOS シミュレータの
+   Capacitor WebView から以下を実地確認した（Progress 2026-12-01 の記録と
+   docs/images/phase1-*.png 参照）:
+   - misskey.io への visitor 接続で frontend がブート・描画
+   - ローカル開発インスタンス（orb-dev-server の dev1）へのトークンログイン →
+     ホーム TL 表示 → WS ストリーミング（API 投稿のリロードなし反映）
+   - 平文 HTTP のローカルインスタンスには Info.plist の ATS 例外（localhost +
+     サブドメイン）が必要
+   `crypto.subtle` 等の個別 API の挙動は網羅しておらず、露見したら U3（ログイン導線）以降で扱う
 
 検証手順の再現物（配信サーバー・Playwright スクリプト）は Plan 0001 の検証記録を参照。

@@ -15,16 +15,17 @@ MissRirica 2.0 は2つのリポジトリで構成されます。
 misskey4ririca（standalone リポジトリ）
 ├── ririca/instance-origin-decouple   ← rebase 前提の機能ブランチ群（資産）
 ├── ririca/standalone-frontend
-├── ririca/token-signin
-├── ririca/native-hooks
-├── ririca/push-hooks
-├── ririca/mobile-ui
+├── ririca/token-signin               （予定: U3）
+├── ririca/native-hooks               （予定: U5）
+├── ririca/push-hooks                 （予定: U5）
+├── ririca/mobile-ui                  （予定: U6）
 └── ririca-main                       ← 統合スクリプトで misskey/develop から再生成（使い捨て）
 
 missRirica-client（このリポジトリ）
-├── src/            ← 薄い Capacitor シェル（ランチャ・ネイティブブリッジ）
+├── src/shell/      ← ランチャ（ネイティブブリッジは Phase 3 で追加予定）
+├── ios/ android/   ← Capacitor 7 の各プラットフォームプロジェクト（iOS は SPM 構成）
 ├── misskey/        ← submodule → misskey4ririca @ ririca-main
-└── script/ririca-統合.sh
+└── script/         ← ririca-統合.sh、build-shell.mjs（www/ の組み立て）
 ```
 
 ### 設計原則
@@ -38,7 +39,8 @@ missRirica-client（このリポジトリ）
    fork 側は `window.__ririca` ブリッジ規約のような小さなフックだけを持ち、rebase で守る面積を最小にする。
 3. **本家の origin=インスタンス前提を最小差分で外す。**
    本家は既に `<meta property="instance_url">` から接続先を導出する仕組みを持つ
-   （`packages/frontend-shared/js/config.ts`）。残る固定点は `apiUrl` / `wsOrigin` の2行のみで、
+   （`packages/frontend-shared/js/config.ts`）。現状の fork 差分は `apiUrl` / `wsOrigin` の2行と、
+   別オリジン配信時に ServiceWorker 登録をスキップするガード（約4行）のみ。
    シェルが起動時にメタタグを注入すれば、本家コードはほぼ無改造で任意インスタンスを向く。
    アカウント／インスタンス切替はリロード方式（1.x と同じ）。
 
@@ -63,7 +65,7 @@ missRirica-client（このリポジトリ）
 | Phase | 内容 | 状態 |
 |---|---|---|
 | 0 | 検証スパイク: メタ注入+2行パッチでクロスオリジンログインが通るか（CORS/WS/認証） | **完了（Go 判定）** |
-| 1 | 土台: 機能ブランチ群・統合スクリプト・Capacitor 7 シェル | 進行中（このスキャフォールド） |
+| 1 | 土台: 機能ブランチ2本・統合スクリプト・Capacitor 7 シェル | 進行中（実装済み。残りはログイン→TL の実地確認） |
 | 2 | コア: standalone-frontend / token-signin / マルチアカウント | 未着手 |
 | 3 | ネイティブ統合: native-hooks / push（riin-service 連携） | 未着手 |
 | 4 | 磨き: mobile-ui / i18n / 実機確認 | 未着手 |

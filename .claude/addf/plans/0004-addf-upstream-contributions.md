@@ -43,6 +43,13 @@ AutomatonDevDriveFramework リポジトリへアップストリームする。
   ADDF 本体の PlanTemplate.md への文例追記 PR を検討
 - Plan 0001 のクローズ手順（human-judgment 項目の Questions.md 投下 + 定型ヘッダ文言）を明文化
 
+### 項目3: 「最初に /addf-knowhow-index を実行」指示の Skill ツール非依存化（2026-12-01 追記）
+
+- **対象**: ADDF 本体の Progress.md / ProgressTemplate.md「エージェント起動時の共通ルール」節（`.addf.md` 版との同期も確認）
+- サブエージェント（Agent ツール起動）は Skill ツールを持たないことがあり、`/addf-knowhow-index` を実行できない。「Skill ツールが無ければ `.claude/addf/knowhow/INDEX.md` を直接読む」という代替手順を一文追記する
+- 出典: Plan 0002 の品質ゲートで knowhow / レビュー / コントリビューションの各エージェントが実際にこの状況に遭遇した（呼び出し側プロンプトでの都度フォールバック指示で回避した）
+- ADDF 本体に既に同じ記述が無いか、PR 前に確認する
+
 ## 影響範囲
 
 ADDF 本体リポジトリと、その配布を受ける全ダウンストリームプロジェクト。
@@ -65,6 +72,7 @@ ADDF 本体リポジトリと、その配布を受ける全ダウンストリー
 
 - [ ] generate-dashboard.py の修正 + 回帰テストが ADDF 本体に PR され、マージまたはレビュー待ち状態になる
 - [ ] Go/No-Go クローズ作法の knowhow が起票され、INDEX に登録される
+- [ ] 項目3: knowhow-index 指示のフォールバック追記が ADDF 本体に PR される（既存記述があれば不要と判断してクローズ）
 
 ## AI 実装時間見積もり
 

@@ -37,18 +37,20 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 領域の例: `[docs]` `[shell]` `[script]` `[fork]`（misskey4ririca 側作業の記録）`[addf]`
 
-## テスト
+## テスト（ビルド・Lint）
 
-シェル（このリポジトリ）のコマンド:
+テストコードはまだ無い。シェル（このリポジトリ）のコマンド:
 
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
-- `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正
+- `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
+  **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
+- `npm run build` — build:frontend + build:shell の合成
 - `npm run lint` — ESLint（`script/` と `src/`）
-- iOS ビルド: `ios/App/App.xcodeproj` の `App` スキーム（SPM 構成。CocoaPods は不要）
+- iOS ビルド: `xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'platform=iOS Simulator,name=<機種名>' build`（SPM 構成。CocoaPods は不要）
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
 
-品質ゲート Stage 1 は「lint + build:shell + iOS ビルド」の通過とする。
+品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド」の通過とする。
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 

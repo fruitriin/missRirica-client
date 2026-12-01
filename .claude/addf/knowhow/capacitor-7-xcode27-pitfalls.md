@@ -1,0 +1,81 @@
+---
+title: Capacitor 7 × Xcode 27 の罠（SPM・UIScene・ATS）
+created: 2026-12-01
+last_verified: 2026-12-01
+depends_on:
+  - package: "@capacitor/cli 7.6.11"
+  - tool: Xcode 27.1 (iOS 27 SDK)
+status: active
+---
+
+# Capacitor 7 × Xcode 27 の罠（SPM・UIScene・ATS）
+
+Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成で立ち上げたときに踏んだ罠。
+いずれも 2026-12-01 時点の @capacitor/cli 7.6.11 + Xcode 27.1 での実測。
+
+## 発見した知見
+
+### 罠1: `cap add ios --packagemanager SPM` が CocoaPods チェックで止まる（CLI バグ）
+
+- `dist/index.js` の add コマンドは `getPackageManager(config, packagemanager?.toLowerCase())` と
+  **小文字化してから** `=== 'SPM'` と比較するため絶対に一致せず、packageManager は常に
+  'Cocoapods' になり、pod の存在チェックで失敗する。一方テンプレート選択（`ios-spm-template.tar.gz`）
+  は元の大文字 `'SPM'` で判定するので、チェックさえ通れば SPM テンプレートが展開される
+- **回避**: `exit 0` するだけの `pod` シムを PATH 先頭に置いて `cap add ios --packagemanager SPM` を
+  実行する。テンプレート展開後の pod install は失敗するが、展開自体は済んでいる。
+  以後は `ios/App/CapApp-SPM` の存在から SPM モードが正しく判定されるので、`cap sync` で完結する
+
+### 罠2: iOS 27 SDK は UIScene ライフサイクル必須（未対応アプリは起動時 SIGTRAP）
+
+- Capacitor 7 のテンプレートは AppDelegate のみで、起動直後に
+  `__UIApplicationEvaluateRuntimeIssueForNoSceneLifecycleAdoption` で EXC_BREAKPOINT になる
+  （ホーム画面に戻るだけでクラッシュに見えない。クラッシュログは ~/Library/Logs/DiagnosticReports/）
+- **対応**: SceneDelegate を追加し、Info.plist に `UIApplicationSceneManifest`
+  （`UISceneStoryboardFile: Main` + `UISceneDelegateClassName`）を書く。
+  URL / Universal Link は Scene 側に届くため、`openURLContexts` / `continue` と、
+  コールドスタート用に `willConnectTo` の `connectionOptions` から
+  `ApplicationDelegateProxy.shared` へ転送する（missRirica-client の SceneDelegate.swift が実例）
+- あわせて Xcode 27 は deployment target 15.0 未満を拒否する（テンプレートは 14.0）
+
+### 罠3: `cap sync` が矛盾した Package.swift を毎回再生成する
+
+- deployment target を 18.x にすると、sync は `platforms: [.iOS(.v18)]` を書くのに
+  ヘッダは `// swift-tools-version: 5.9` のまま → `.v18` は tools 6.0 以降の語彙なので
+  SPM 解決が「'v18' is unavailable」で失敗する。手で直しても **sync のたびに 5.9 に戻る**
+- **対応**: sync 直後に tools version を 6.0 へ書き換える後処理を npm script に連結する
+  （`script/fix-capapp-spm.mjs`。素の `npx cap sync` を使わず `npm run sync` を使う運用）
+
+### ATS: `*.localhost` への平文 HTTP はデフォルトで遮断される
+
+- ATS は `localhost` 単体や 127.0.0.1 は免除するが、`dev1.localhost` のような
+  **サブドメインは対象外**で、WKWebView の fetch が TypeError（Load failed）になる
+- **対応**: Info.plist の `NSAppTransportSecurity` → `NSExceptionDomains` に `localhost` を
+  `NSIncludesSubdomains: true` + `NSExceptionAllowsInsecureHTTPLoads: true` で登録する。
+  https のインスタンスには影響しない
+
+### その他の小ネタ
+
+- iOS シミュレータのビルドは、このセッションのビルドツールが「ビルド中のファイル編集」で
+  ビルドを打ち切る。編集を終えてからビルドする
+- iPhone Duo（二画面シミュレータ）は閉じた状態（外側画面）だとアプリが表示されない。
+  `set_posture open` してから検証する
+
+## プロジェクトへの適用
+
+- missRirica-client の iOS プロジェクトは SPM 構成で、ここに書いた対応がすべて入っている。
+  `cap add` をやり直すとき・Capacitor を更新するときに再発しうるので、この罠一覧と突き合わせる
+- Capacitor CLI の更新で罠1・罠3が直ったら、pod シムの手順と fix-capapp-spm.mjs は不要になる。
+  更新時に `npm run sync` の出力（「修正しました」が出なくなるか）で確認できる
+
+## 注意点・制約
+
+- いずれも @capacitor/cli 7.6.11 の実装を読んで特定した挙動で、パッチバージョンで変わりうる
+- deployment target 18.2 は frontend のビルドターゲット（safari18.2）に合わせた判断。
+  ストア提出時にサポート下限を再考する余地がある（Progress 2026-12-01 の日記参照）
+
+## 参照
+
+- missRirica-client: `script/fix-capapp-spm.mjs`、`ios/App/App/SceneDelegate.swift`、
+  `ios/App/App/Info.plist`
+- Capacitor CLI の該当コード: `node_modules/@capacitor/cli/dist/index.js`（getPackageManager）、
+  `dist/ios/common.js`（checkCocoaPods）、`dist/config.js`（determinePackageManager）
