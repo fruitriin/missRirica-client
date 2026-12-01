@@ -18,11 +18,18 @@ for flavor in $argv
     end
     # pnpm 11 は ignored build scripts の警告で非ゼロ終了することがあるため、
     # install の成否は pnpm build に委ねる
-    pnpm install --frozen-lockfile; or pnpm install --no-frozen-lockfile; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
+    # pnpm 11 対策:
+    # - verify-deps-before-run を .npmrc で無効化（env 名が版で揺れるため）
+    # - 依存のビルドスクリプトは で許可
+    #   （旧タグは onlyBuiltDependencies 未整備で tsgo 等の postinstall が飛ばされる）
+    printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
+    pnpm install --frozen-lockfile; or pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
     pnpm build; or begin
+        rm -f .npmrc
         set -a failed $flavor
         continue
     end
+    rm -f .npmrc
     cd $root
     rm -rf frontends/$flavor
     mkdir -p frontends/$flavor

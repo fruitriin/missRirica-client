@@ -26,9 +26,10 @@ const MIME = {
 };
 
 createServer(async (req, res) => {
+	let pathname = '';
 	try {
 		const url = new URL(req.url, 'http://localhost');
-		let pathname = decodeURIComponent(url.pathname);
+		pathname = decodeURIComponent(url.pathname);
 		if (pathname.endsWith('/')) pathname += 'index.html';
 		const filePath = normalize(join(wwwDir, pathname));
 		if (!filePath.startsWith(wwwDir)) {
@@ -43,6 +44,16 @@ createServer(async (req, res) => {
 		});
 		res.end(body);
 	} catch {
+		// 拡張子なしのパスは SPA のルート（frontend の history ルーティング）として
+		// index.html にフォールバックする（/settings/... の直接リロード用）
+		if (extname(pathname) === '') {
+			try {
+				const index = await readFile(join(wwwDir, 'index.html'));
+				res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+				res.end(index);
+				return;
+			} catch { /* index.html が無ければ 404 へ */ }
+		}
 		res.writeHead(404).end('not found');
 	}
 }).listen(port, () => {

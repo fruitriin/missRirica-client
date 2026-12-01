@@ -1,7 +1,7 @@
 ---
 title: Misskey frontend の standalone 配信とローカル検証環境
 created: 2026-07-21
-last_verified: 2026-12-01
+last_verified: 2026-12-02
 depends_on:
   - repo: misskey-dev/misskey (develop, db7fd63d2a 時点で再検証)
 status: active
@@ -122,6 +122,15 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
 - `pages/auth.vue` / `pages/miauth.vue` は location 依存 — U3（ログイン導線）で要設計
 - `crypto.subtle` など Secure Context 起因の個別 API は網羅確認していない。
   U3 以降で露見したらここに追記する
+- **シェルのアセット参照は絶対パス必須**（2026-12-02 に実害で確認）: frontend は history
+  ルーティングなので、アプリ内で `/settings/...` 等へ遷移した状態から `location.reload()`
+  （`__ririca.openLauncher` / `openNotificationSettings` が使う）すると、**深いパスで
+  index.html が読み直される**。index.html の `./launcher.js` / `./launcher.css` や
+  launcher.js の `./ririca-assets.json` のような相対参照は `/settings/launcher.js` に
+  解決されて 404 になり、ランチャ自体が出ない・boot できないという壊れ方をする。
+  シェルの静的参照はすべて `/` 始まりにすること（修正済み。新規参照を足すときも同様）。
+  `script/dev-server.mjs` は拡張子なしパスを index.html にフォールバックして
+  この構成を再現できる（SPA フォールバック、2026-12-02 追加）
 
 ## 参照
 

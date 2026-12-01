@@ -78,5 +78,20 @@ elif mode == 'token-signin':
 else:
     raise SystemExit(f'unknown mode: {mode}')
 
+# 既知パターン以外のファイルにコンフリクトが残っていると、add -A がマーカー付きのまま
+# ステージしてビルドまで気づけない（2026-12-02 の mistems × token-signin で実害）。
+# 全コンフリクトファイルを対象にマーカー残を検査して、残っていれば失敗させる
+unmerged = subprocess.run(['git', 'diff', '--name-only', '--diff-filter=U'],
+                          capture_output=True, text=True, check=True).stdout.split()
+leftover = []
+for f in unmerged:
+    try:
+        if '<<<<<<<' in open(f, encoding='utf-8', errors='replace').read():
+            leftover.append(f)
+    except OSError:
+        pass
+if leftover:
+    raise SystemExit('コンフリクトマーカーが残っています（手動解決してください）: ' + ', '.join(leftover))
+
 subprocess.run(['git', 'add', '-A'], check=True)
 print(f'resolved: {mode}')

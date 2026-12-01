@@ -501,7 +501,7 @@ async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
 
 async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
-		const assets = await (await fetch('./ririca-assets.json')).json();
+		const assets = await (await fetch('/ririca-assets.json')).json();
 		// variant 解決: 台帳の指定 → 既定（アセットの default）。
 		// 指定が同梱に無い（アップデートで消えた等）ときも既定へ倒す
 		const variantName = (preferredVariant && assets.variants[preferredVariant] != null)
@@ -918,7 +918,7 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	entry.tokenKind = tokenKind;
 	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
 	try {
-		const assets = await (await fetch('./ririca-assets.json')).json();
+		const assets = await (await fetch('/ririca-assets.json')).json();
 		const recommended = await detectVariant(instanceUrl, assets.variants);
 		if (recommended != null) entry.frontendVariant = recommended;
 	} catch { /* 推奨に失敗しても接続は続行する */ }
@@ -1230,7 +1230,7 @@ if (forceLauncher || signedOutInApp) {
 		// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
 		(async () => {
 			try {
-				const assets = await (await fetch('./ririca-assets.json')).json();
+				const assets = await (await fetch('/ririca-assets.json')).json();
 				const recommended = await detectVariant(activeEntry.instanceUrl, assets.variants);
 				if (recommended != null) {
 					activeEntry.frontendVariant = recommended;
@@ -1247,7 +1247,7 @@ if (forceLauncher || signedOutInApp) {
 	(async () => {
 		let variant = null;
 		try {
-			const assets = await (await fetch('./ririca-assets.json')).json();
+			const assets = await (await fetch('/ririca-assets.json')).json();
 			variant = await detectVariant(visitorInstance, assets.variants);
 		} catch { /* 既定で起動 */ }
 		bootApp(visitorInstance, null, variant ?? undefined);
