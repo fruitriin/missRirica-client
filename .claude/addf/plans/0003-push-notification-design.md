@@ -144,7 +144,7 @@ Claude in Chrome（オーナーのブラウザセッション）で進める**:
    プロジェクトを流用。鍵は wrangler secret のみに保管）
 3. ~~APNs Auth Key (.p8) の発行~~ → **解決済み**（2026-12-01）: Firebase の既存 APNs キー
    `SQVPH5G2MM` が dev/prod とも有効登録済みと確認でき、そのまま流用した。Chrome で新規発行した
-   `XY3SD42596`（~/Downloads/AuthKey_XY3SD42596.p8）は未使用の予備。
+   `XY3SD42596` は未使用のまま revoke・ローカルの .p8 も削除済み（2026-12-01、オーナー指示）。
    なお Q2 も実質決着: 既存 iOS App ID は小文字の `space.riinswork.missririca` で 2.0 の設定と一致
 4. ~~通知の初期スコープ~~ → **決着**: 全種別を流し、主要8種別（メンション・返信・引用・リノート・
    リアクション・フォロー系）は整形、それ以外は汎用文言で表示する

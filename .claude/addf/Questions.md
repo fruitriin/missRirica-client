@@ -21,15 +21,6 @@ Answer が書かれたら、エージェントは次のセッション開始時�
 
 ## 未回答
 
-### Q2: アプリ ID・署名まわり（既存ストアアプリの継続 or 新規）
-- 投下日時: 2026-12-01 15:40
-- 投下者: Claude（Plan 0002 実施中）
-- 状況: Plan 0002 の「要オーナー確認」。appId は暫定で 1.x Android と同じ `space.riinswork.missririca` にして進めた（シミュレータ検証には影響しない）
-- 質問: 2.0 を (a) 既存ストアアプリのアップデートとして出す（iOS: id1659214999 の bundle id に合わせる）か、(b) 新規アプリとして出すか。iOS の既存 bundle id が `space.riinswork.missririca` と異なる場合は教えてください
-- 仮の判断: 暫定 `space.riinswork.missririca` のまま Phase 2 以降も進め、リリース準備（Phase 5）までに確定すればよい
-- 状況追記（2026-12-01、Plan 0003 iOS 配線時）: Apple Developer ポータルで既存 iOS App ID が小文字の `space.riinswork.missririca` と確認でき、2.0 の設定と完全一致。bundle id の変更は不要で、残る判断は (a)/(b) のストア上の出し方のみ
-- Answer: （オーナーがここに書く）
-
 ### Q3: デフォルトブランチを 2.0 に切り替えるタイミング
 - 投下日時: 2026-12-01 15:40
 - 投下者: Claude（Plan 0002 実施中）
@@ -39,6 +30,15 @@ Answer が書かれたら、エージェントは次のセッション開始時�
 - Answer: （オーナーがここに書く）
 
 ## 回答済み（アーカイブ）
+
+### Q2: アプリ ID・署名まわり（既存ストアアプリの継続 or 新規）
+- 投下日時: 2026-12-01 15:40
+- 投下者: Claude（Plan 0002 実施中）
+- 状況: Plan 0002 の「要オーナー確認」。appId は暫定で 1.x Android と同じ `space.riinswork.missririca` にして進めた（シミュレータ検証には影響しない）
+- 質問: 2.0 を (a) 既存ストアアプリのアップデートとして出す（iOS: id1659214999 の bundle id に合わせる）か、(b) 新規アプリとして出すか。iOS の既存 bundle id が `space.riinswork.missririca` と異なる場合は教えてください
+- 仮の判断: 暫定 `space.riinswork.missririca` のまま Phase 2 以降も進め、リリース準備（Phase 5）までに確定すればよい
+- 状況追記（2026-12-01、Plan 0003 iOS 配線時）: Apple Developer ポータルで既存 iOS App ID が小文字の `space.riinswork.missririca` と確認でき、2.0 の設定と完全一致。bundle id の変更は不要で、残る判断は (a)/(b) のストア上の出し方のみ
+- Answer: (a) 既存ストアアプリのアップデートとして出す（2026-12-01、オーナー回答）。bundle id は既存と一致しているため変更不要
 
 ### Q1: instance-origin-decouple の実装方針（upstream PR 化するか）
 - 投下日時: 2026-07-21 14:40

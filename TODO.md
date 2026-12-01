@@ -11,7 +11,7 @@
 |---|---|---|---|
 | 高 | 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 未着手（オーナーの必須要項リスト6項目。項目A-2 のみ要オーナー回答、他は着手可能） |
 | 中 | 3 | [0003-push-notification-design.md](.claude/addf/plans/0003-push-notification-design.md) | 計画済み（FCM 中心の中継構成に再設計 2026-12-01。ホスティング先など要オーナー確認4点あり） |
-| 中 | 4-5 | [0007-fastlane-testflight.md](.claude/addf/plans/0007-fastlane-testflight.md) | 計画済み（2026-12-01 起案。着手前に Q2 の bundle id 決着が必要） |
+| 中 | 4-5 | [0007-fastlane-testflight.md](.claude/addf/plans/0007-fastlane-testflight.md) | 計画済み（Q2 決着済み: 既存アプリのアップデートとして配布・bundle id 変更不要。着手可能。残るオーナー作業は ASC API キー発行のみ） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
 
 オーナーリクエスト:

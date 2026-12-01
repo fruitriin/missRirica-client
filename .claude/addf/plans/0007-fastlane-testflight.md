@@ -1,18 +1,15 @@
 # Plan 0007: fastlane による TestFlight デプロイ
 
-## 実装状況: 未着手
-
-owner_feedback: 待ち
-feedback_ask: 既存 iOS アプリ（id1659214999）の bundle id の確認と、App Store Connect API キーの発行可否（Q2 と連動）
-feedback_since: 2026-12-01
+## 実装状況: 未着手（前提は解消済み — Q2 決着: 既存アプリのアップデートとして配布、bundle id 変更不要。残るオーナー作業は App Store Connect API キーの発行のみ）
 
 > 出典: オーナー指示（2026-12-01、「fastlane で testflight デプロイする計画立てて」）
 
 ## 関連 Plan
 
 - [Plan 0002: Phase 1 — 土台の構築](0002-phase1-foundation.md) — iOS プロジェクト（SPM 構成・deployment target 18.2）の前提
-- Questions.md Q2（アプリ ID・署名）— **本 Plan の着手前に要決着**。既存ストアアプリの
-  アップデートとして出すなら、既存の bundle id・App ID に合わせる必要がある
+- Questions.md Q2（アプリ ID・署名）— **決着済み**（2026-12-01 オーナー回答）:
+  **(a) 既存ストアアプリのアップデートとして出す**。既存 iOS App ID は小文字の
+  `space.riinswork.missririca` で 2.0 の設定と一致しており、bundle id の変更は不要
 
 ## 目的
 
@@ -24,10 +21,8 @@ TestFlight に上げられるようにする（`bundle exec fastlane ios beta`�
 
 - iOS ビルドはシミュレータ向け（Debug）のみ。Archive・署名・アップロードの経路が無い
 - 署名まわりは未設定（開発チームの選択も未実施。シミュレータビルドでは不要だった）
-- appId は暫定 `space.riinswork.missririca`。**既存 iOS アプリ（id1659214999）の bundle id が
-  これと一致するかは未確認**（1.x Android は小文字 `space.riinswork.missririca` と確認済み。
-  iOS は Firebase の旧登録が大文字 R だが、Firebase 登録と実 bundle id は食い違う例を
-  Android で確認済みなので、App Store Connect で実物を確認するのが正）
+- appId は `space.riinswork.missririca` で確定（2026-12-01: Apple Developer ポータルの
+  既存 App ID と一致確認済み。Q2 も (a) 既存アプリのアップデートで決着し、変更の余地なし）
 
 ## 変更内容（項目）
 
@@ -36,8 +31,8 @@ TestFlight に上げられるようにする（`bundle exec fastlane ios beta`�
 - **App Store Connect API キー**の発行（App Store Connect → ユーザとアクセス → 統合。
   公開 API が無いため **Claude in Chrome で実施**。キーは一度しか DL できないので保管先を
   決めてから発行。fastlane には key id / issuer id / .p8 パスを渡す）
-- 既存アプリ（id1659214999）の bundle id を App Store Connect で確認し、
-  2.0 の appId（capacitor.config.json / Xcode）をそれに合わせる（Q2 の決着）
+- ~~既存アプリ（id1659214999）の bundle id の確認~~ → **済み**: 既存 App ID は
+  `space.riinswork.missririca` で 2.0 と一致。appId の変更作業は発生しない
 - 配布用証明書・プロビジョニング: 個人開発なので fastlane match は使わず、
   **App Store Connect API キー + `xcodebuild -allowProvisioningUpdates`（自動署名）** を
   第一候補にする（match のリポジトリ運用は過剰。だめなら cert/sigh に切り替え）
@@ -88,7 +83,7 @@ appId（bundle id）の変更がありうる（Q2 決着に従う）。シミュ
 
 ## 要オーナー確認
 
-1. 既存 iOS アプリ（id1659214999）の bundle id（App Store Connect で確認 — Claude in Chrome で代行可能）
+1. ~~既存 iOS アプリ（id1659214999）の bundle id~~ → **解消済み**（`space.riinswork.missririca` で一致。Q2 は (a) 既存アプリのアップデートで決着）
 2. App Store Connect API キーの発行（Claude in Chrome で代行。Apple Developer Program が有効であること）
 3. TestFlight の配布対象（内部テスターのみ = オーナーの Apple ID だけで開始、で良いか）
 
