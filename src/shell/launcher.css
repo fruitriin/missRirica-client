@@ -66,8 +66,10 @@
 	position: fixed;
 	inset: 0;
 	display: flex;
-	align-items: center;
-	justify-content: center;
+	/* 中央寄せは .launcher-card の margin: auto が行う（align-items: center だと
+	   コンテンツが画面より高いとき上端が切れ、スクロールもできなくなる） */
+	overflow-y: auto;
+	-webkit-overflow-scrolling: touch;
 	padding: 24px;
 	padding-top: calc(24px + env(safe-area-inset-top));
 	padding-bottom: calc(24px + env(safe-area-inset-bottom));
@@ -91,6 +93,7 @@
 .launcher-card {
 	width: 100%;
 	max-width: 420px;
+	margin: auto;
 	position: relative;
 	z-index: 1;
 }
@@ -328,7 +331,7 @@
 }
 
 .launcher-error {
-	margin-top: 16px;
+	margin: 12px 0;
 	padding: 12px;
 	border-radius: 8px;
 	background: #3a2326;

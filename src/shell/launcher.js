@@ -39,9 +39,13 @@ const signinOtpRow = document.getElementById('signin-otp-row');
 const signinOtpInput = document.getElementById('signin-otp');
 const signinButton = document.getElementById('signin-button');
 
-function showError(message) {
+function showError(message, anchorEl) {
 	errorEl.textContent = message;
 	errorEl.hidden = false;
+	// フォーム末尾に固定だと発火元のボタンから遠く、画面外で気づけないことがある。
+	// 発火元が分かるときはその直後へ移動し、見える位置までスクロールする
+	if (anchorEl != null) anchorEl.insertAdjacentElement('afterend', errorEl);
+	errorEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
 // ---- 台帳 ----------------------------------------------------------------
@@ -652,7 +656,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		localStorage.removeItem(ACTIVE_KEY);
 		sessionStorage.removeItem(VISITOR_KEY);
 		showLauncher();
-		showError(`起動に失敗しました: ${String(error?.message ?? error)}`);
+		showError(`起動に失敗しました: ${String(error?.message ?? error)}`, accountsEl);
 	}
 }
 
@@ -855,7 +859,7 @@ async function handlePasswordSignin() {
 	} catch (error) {
 		showError(error instanceof TypeError
 			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
-			: String(error?.message ?? error));
+			: String(error?.message ?? error), signinButton);
 	} finally {
 		signinButton.disabled = false;
 	}
@@ -925,7 +929,7 @@ async function handleMiauth() {
 		if (raw === '') throw new Error('インスタンス URL を入力してください。');
 		instanceUrl = normalizeInstanceUrl(raw);
 	} catch (error) {
-		showError(String(error?.message ?? error));
+		showError(String(error?.message ?? error), miauthButton);
 		return;
 	}
 
@@ -951,7 +955,7 @@ async function handleMiauth() {
 	} catch (error) {
 		showError(error instanceof TypeError
 			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
-			: String(error?.message ?? error));
+			: String(error?.message ?? error), miauthButton);
 	} finally {
 		setMiauthStatus(null);
 		miauthButton.dataset.waiting = '';
@@ -972,7 +976,7 @@ function handleVisitor() {
 		sessionStorage.setItem(VISITOR_KEY, instanceUrl);
 		location.reload();
 	} catch (error) {
-		showError(String(error?.message ?? error));
+		showError(String(error?.message ?? error), visitorButton);
 	}
 }
 
@@ -982,22 +986,23 @@ async function handleSubmit(event) {
 	connectButton.disabled = true;
 
 	try {
-		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
 		const token = tokenInput.value.trim();
 
 		if (token === '') {
 			// フォームの既定 submit（インスタンス URL 欄での Enter 等）はプライマリの
-			// パスワードログインに流す（Plan 0008 項目3: パスワードが主、トークンは手動の従）
+			// パスワードログインに流す（Plan 0008 項目3: パスワードが主、トークンは手動の従）。
+			// URL の検証は handlePasswordSignin 側で行い、エラーもそちらのボタン脇に出す
 			connectButton.disabled = false;
 			await handlePasswordSignin();
 			return;
 		}
+		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
 		await loginWithToken(instanceUrl, token, 'manual');
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
 			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
-			: String(error?.message ?? error));
+			: String(error?.message ?? error), connectButton);
 		connectButton.disabled = false;
 	}
 }
