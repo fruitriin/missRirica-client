@@ -119,6 +119,26 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
   `xcrun simctl get_app_container <udid> <bundle> groups` のパスから読めるが、
   **cfprefsd のフラッシュ前はディスクの plist が空に見える**ことがある（アプリからは見える）
 
+## WKWebView の2つの罠（2026-12-02、設定永続化バナー調査で確定）
+
+- **StorageManager（navigator.storage）は JS からシムできない**。インスタンスへの
+  `persist = fn` 代入も `Object.defineProperty(Object.getPrototypeOf(navigator.storage), ...)`
+  も黙って無効化され、ネイティブ実装のままになる（probe で `fn=[native code]` を実測）。
+  Chromium（Android WebView / Playwright）では代入が効くので、iOS だけ別経路
+  （fork 側で UI を出さない等）が必要
+- **カスタムスキーム（capacitor://）でもシェルの JS/CSS がキャッシュされ、
+  アプリを再ビルド・再インストールしても古いコードが動き続けることがある**。
+  「成果物には入っているのに挙動が変わらない」ときはまずこれを疑い、
+  `xcrun simctl uninstall` で確かめる。恒久対策として build-shell が index.html の
+  launcher.js / launcher.css 参照にビルドごとの `?v=` クエリを付与する（2026-12-02 導入）。
+  検証テク: ファイル先頭に無条件 `window.alert('PROBE: ...')` を置くと
+  「どのファイルが実行されているか」を確実に切り分けられる（トーストは
+  起動トーストに上書きされて見えないことがある）
+- **シミュレータへの合成タッチでは WebKit のエッジスワイプ（back-forward gesture）を
+  再現できない**。Safari（対照実験）でも synthetic edge swipe で戻れなかったため、
+  「allowsBackForwardNavigationGestures が SPA で発火しない」という結論は
+  シミュレータでは検証不能。実機でのみ判定できる
+
 ## プロジェクトへの適用
 
 - missRirica-client の iOS プロジェクトは SPM 構成で、ここに書いた対応がすべて入っている。

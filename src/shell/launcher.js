@@ -661,10 +661,18 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// 常に永続化済みとして応答する（バナー自体も出なくなる）
 		try {
 			if (navigator.storage != null) {
-				navigator.storage.persist = async () => true;
-				navigator.storage.persisted = async () => true;
+				const alwaysPersisted = async () => true;
+				try {
+					navigator.storage.persist = alwaysPersisted;
+					navigator.storage.persisted = alwaysPersisted;
+				} catch { /* WebKit はインスタンスへの代入を拒否することがある */ }
+				if (navigator.storage.persist !== alwaysPersisted) {
+					const proto = Object.getPrototypeOf(navigator.storage);
+					Object.defineProperty(proto, 'persist', { value: alwaysPersisted, configurable: true, writable: true });
+					Object.defineProperty(proto, 'persisted', { value: alwaysPersisted, configurable: true, writable: true });
+				}
 			}
-		} catch { /* 代入できない環境では従来挙動のまま */ }
+		} catch { /* それでも駄目な環境では従来挙動のまま */ }
 
 		// URL プレビュー（OGP カード）と YouTube プレーヤーの救済:
 		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）を叩くが、

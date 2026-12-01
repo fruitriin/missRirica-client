@@ -84,6 +84,17 @@ rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
 cpSync(shellSrc, wwwDir, { recursive: true });
 
+// WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
+// （2026-12-02 にシミュレータで実害を確認）。参照にビルドごとのクエリを付けて無効化する
+{
+	const indexPath = join(wwwDir, 'index.html');
+	const stamp = `${shellVersion}-${Date.now().toString(36)}`;
+	const html = readFileSync(indexPath, 'utf-8')
+		.replace('href="/launcher.css"', `href="/launcher.css?v=${stamp}"`)
+		.replace('src="/launcher.js"', `src="/launcher.js?v=${stamp}"`);
+	writeFileSync(indexPath, html);
+}
+
 const variants = {};
 for (const flavor of flavorNames) {
 	const viteBuilt = join(frontendsDir, flavor, '_frontend_vite_');
