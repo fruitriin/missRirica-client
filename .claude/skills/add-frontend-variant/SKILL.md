@@ -1,0 +1,92 @@
+---
+name: add-frontend-variant
+description: 同梱 frontend variant（upstream タグ / fork）を1本追加する手順。新しい fork やバージョンを MissRirica に同梱したいとき、「variant を足して」「○○ fork に対応して」と言われたときに使う。統合（cherry-pick）→ ビルド → 判定テーブル → push → 検証までを、既知の pnpm / git の罠の回避込みで実施する。
+---
+
+# frontend variant の追加（Plan 0009 の運用手順）
+
+12 variant 構築（2026-12-01〜02）で確立した手順。1本あたり、コンフリクトが素直なら 10〜20 分。
+
+## 手順
+
+### 1. リモート追加と形式確認（misskey submodule 内）
+
+```bash
+cd misskey
+git remote add <name> <repo-url>
+git fetch <name> --no-tags
+git remote show <name> | grep "HEAD branch"   # 既定ブランチを確認
+git show <base-ref>:package.json | grep -E '"version"|"packageManager"'
+```
+
+- **version のサフィックスで自動判定できるか**をここで決める（例: `-tempura`、`-vrtl`、`-io`/`-mhq`、`MISTEMS`）。
+  素の upstream 形式（例: taiyme は `2026.3.2`）だと /api/meta から判別不能 — 同梱はできるが
+  選択は手動上書き UI 頼みになる。README や instance の実応答も確認すると確実
+- packageManager の pnpm 版も控える（10 系はあとで罠がある）
+
+### 2. 統合
+
+```bash
+fish script/integrate-tag-flavor.sh <flavor> <base-ref>   # タグなら <flavor> のみ
+```
+
+- 既知コンフリクト（store-compliance の visitor 2〜4 ファイル、token-signin の MkVisitorDashboard）は
+  `script/resolve-flavor.py` が自動解決する
+- **未知のコンフリクトが出たら手動**。意図は常に同じ:
+  - `url` を `@@/js/config.js` の import に足す
+  - `const isStandaloneServing = url !== window.location.origin && '__ririca' in window;` を定義
+  - signup / explore / donation 系の要素に `v-if="!isStandaloneServing"` を足す。
+    **fork が独自の v-if を既に持つ場合は `!isStandaloneServing && 既存条件` に合成する**（tempura の entranceShow* が例）
+  - signin 系は関数冒頭に `if (openRiricaLauncher()) return;` + import 追加
+- 解決後は `git add <paths>` → コミット →「`git cherry-pick --quit`」。
+  **`git add -A` は使わない**（untracked の `fluent-emojis/` を gitlink として拾った前科あり。
+  恒久対策は `.git/modules/misskey/info/exclude` に `/fluent-emojis` を書く — misskey/.git はファイルなので注意）
+
+### 3. ビルド
+
+```bash
+fish script/build-flavor-only.sh <flavor>
+```
+
+失敗したら `/tmp` のログを見て、以下の既知の罠に当てる:
+
+| 症状 | 原因と対処 |
+|---|---|
+| `ERR_PNPM_CONFIG_CONFLICT_BUILT_DEPENDENCIES` | pnpm 10 系が package.json の `pnpm.ignoredBuiltDependencies` と workspace の `onlyBuiltDependencies` の併存を拒否。**ブランチ上で package.json から ignoredBuiltDependencies を削除**し（ついでに workspace の `- re2` も外すと gyp ビルド失敗も回避）、fixup コミット |
+| `tsgo` / `tsx` の `spawn ENOENT` | install が完走しておらず `.bin` が未生成。上の衝突や下の NO_TTY を先に解消して **install を完走させる**（シムを手で張るのは筋が悪い） |
+| `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` | pnpm 版切替で modules 再作成の確認が出ている。`pnpm install --force`（ただし全ビルドスクリプトが走り re2 で死ぬことがある → 上の対処とセット） |
+| `Could not load ../../fluent-emojis/dist/*.png` | 旧タグ（〜2026.3）は fluent-emojis サブモジュールが必要: `git submodule update --init fluent-emojis` |
+| `Identifier 'openRiricaLauncher' has already been declared` | resolver と cherry-pick で import が二重。片方を削って fixup |
+
+- `.npmrc` の `verify-deps-before-run=false` / `strict-dep-builds=false` はスクリプトが面倒を見る
+- pnpm 11 系なら `--dangerously-allow-all-builds` が使えるが、**10 系では設定衝突で死ぬ**ので使わない
+
+### 4. シェル側の配線
+
+- `src/shell/launcher.js` の `recommendVariant` に判定を追加（サフィックス → flavor 名）。
+  判別不能 fork はコメントで明記する
+- `script/build-all-flavors.sh` の targets に `"<flavor>:<base-ref>"` を追記
+- `npm run build:shell` → variant 一覧に出ること・www サイズを確認
+
+### 5. 検証（webview-dev-mode でビルド不要）
+
+dev サーバ + Playwright で `http://localhost:4780/?launcher` を開き、その系統のインスタンスに
+visitor 接続 → コンソールの `Misskey v…` が期待 variant のパス（`/vite/<flavor>/…`）であること。
+実インスタンスが無い系統は、既定 variant 起動の無退行だけ確認する。
+
+### 6. push と記録
+
+```bash
+git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<flavor>
+```
+
+- base-* は GitHub の compare リンク用スナップショット
+  （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）
+- Plan 0009 の候補表と Progress を更新し、missRirica-client 側（launcher / scripts / Plan / submodule pointer）をコミット
+
+## 注意
+
+- 統合ブランチ `ririca-main-*` は使い捨て（reset --hard して作り直してよい）。ただし
+  手動解決した内容は push しておかないと消える
+- 同梱言語の間引き・`/vite/` ベース書き換えは build:shell が自動で行う（flavor 名に
+  `scripts` という文字列を含めないこと）
