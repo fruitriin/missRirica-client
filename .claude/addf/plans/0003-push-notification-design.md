@@ -13,7 +13,7 @@ feedback_since: 2026-12-01
 
 - [Plan 0002: Phase 1 — 土台の構築](0002-phase1-foundation.md) — 本 Plan の前提（シェルと `window.__ririca` 方針）。完了済み
 - docs/ririca-diff-spec.md の U5（native-hooks + push）— 本 Plan はその push 側の実装計画
-- [Plan 0005: クライアントの必須修正](0005-client-essential-fixes.md) — 本 Plan はこれの完了後に着手（オーナー指示 2026-12-01）
+- [Plan 0005: Phase 2 — ストア規約対応・ログイン導線・マルチアカウント](0005-phase2-store-compliance-login-multiaccount.md) — 本 Plan はこれの完了後に着手（オーナー指示 2026-12-01）
 
 ## 目的
 
