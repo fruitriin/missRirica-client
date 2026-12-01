@@ -23,6 +23,7 @@ interface Subscription {
 	auth: string; // base64url
 	deleteToken: string;
 	createdAt: string;
+	confirmed?: boolean;
 }
 
 // シェル（https://localhost / capacitor://localhost）からのクロスオリジン呼び出しを受けるための CORS。
@@ -57,11 +58,18 @@ export default {
 			const body = await request.json<{ fcmToken?: string; instanceUrl?: string }>().catch(() => null);
 			const fcmToken = body?.fcmToken;
 			const instanceUrl = body?.instanceUrl;
-			if (typeof fcmToken !== 'string' || fcmToken.length < 10 || typeof instanceUrl !== 'string') {
+			if (typeof fcmToken !== 'string' || fcmToken.length < 10 || fcmToken.length > 4096
+				|| typeof instanceUrl !== 'string' || instanceUrl.length > 2048) {
 				return json(400, { error: 'fcmToken and instanceUrl are required' });
 			}
 			try {
-				new URL(instanceUrl);
+				const u = new URL(instanceUrl);
+				const localDev = u.protocol === 'http:' && (u.hostname === 'localhost'
+					|| u.hostname === '127.0.0.1' || u.hostname.endsWith('.localhost')
+					|| u.hostname.endsWith('.test') || u.hostname.endsWith('.orb.local'));
+				if (u.protocol !== 'https:' && !localDev) {
+					return json(400, { error: 'instanceUrl must be https (or a local dev host)' });
+				}
 			} catch {
 				return json(400, { error: 'instanceUrl is not a valid URL' });
 			}
@@ -77,7 +85,9 @@ export default {
 				deleteToken,
 				createdAt: new Date().toISOString(),
 			};
-			await env.SUBS.put(`sub:${id}`, JSON.stringify(sub));
+			// Misskey に登録されないまま放置された購読が KV に溜まらないよう、
+			// 作成時は 7 日の TTL 付き。初回の push 成功で TTL なしに昇格する（confirmed）
+			await env.SUBS.put(`sub:${id}`, JSON.stringify(sub), { expirationTtl: 7 * 24 * 60 * 60 });
 			return json(201, {
 				id,
 				endpoint: `${url.origin}/push/${id}`,
@@ -121,16 +131,27 @@ export default {
 				return new Response(null, { status: 201 });
 			}
 
-			const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
-			const result = await sendToFcm(sa, sub.fcmToken, payload);
-			if (result.ok) return new Response(null, { status: 201 });
-			if (result.unregistered) {
-				await env.SUBS.delete(`sub:${id}`);
-				console.log(`sub ${id} unregistered, deleted: ${result.detail}`);
-				return new Response(null, { status: 410 });
+			try {
+				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
+				const result = await sendToFcm(sa, sub.fcmToken, payload);
+				if (result.ok) {
+					if (sub.confirmed !== true) {
+						// 実配送できた購読は TTL を外して確定にする
+						await env.SUBS.put(`sub:${id}`, JSON.stringify({ ...sub, confirmed: true }));
+					}
+					return new Response(null, { status: 201 });
+				}
+				if (result.unregistered) {
+					await env.SUBS.delete(`sub:${id}`);
+					console.log(`sub ${id} unregistered, deleted: ${result.detail}`);
+					return new Response(null, { status: 410 });
+				}
+				console.log(`fcm send failed for ${id}: ${result.detail}`);
+				return json(502, { error: 'fcm send failed' });
+			} catch (e) {
+				console.log(`fcm pipeline error for ${id}: ${String(e)}`);
+				return json(502, { error: 'fcm send failed' });
 			}
-			console.log(`fcm send failed for ${id}: ${result.detail}`);
-			return json(502, { error: 'fcm send failed' });
 		}
 
 		return json(404, { error: 'not found' });

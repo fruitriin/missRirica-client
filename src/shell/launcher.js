@@ -116,6 +116,28 @@ function toEntry(instanceUrl, account) {
 // ログイン成功時に FCM トークンを取り、中継に購読を作って Misskey の sw/register へ登録する。
 // 失敗しても接続自体は成立させる（通知なしで使える）。iOS は APNs キー設定後に解禁する
 
+// 購読が無ければ作り、FCM トークンが変わっていれば作り直す
+async function ensurePushSubscription(entry) {
+	try {
+		if (entry.push == null) {
+			await subscribePush(entry);
+			return;
+		}
+		const cap = window.Capacitor;
+		if (cap?.getPlatform == null || cap.getPlatform() !== 'android') return;
+		const messaging = cap.Plugins?.FirebaseMessaging;
+		if (messaging == null) return;
+		const { token } = await messaging.getToken();
+		if (typeof token === 'string' && token !== '' && token !== entry.push.fcmToken) {
+			await unsubscribePush(entry);
+			entry.push = null;
+			await subscribePush(entry);
+		}
+	} catch (error) {
+		console.log(`push 購読の確認に失敗しました: ${String(error)}`);
+	}
+}
+
 async function subscribePush(entry) {
 	try {
 		const cap = window.Capacitor;
@@ -140,48 +162,86 @@ async function subscribePush(entry) {
 		if (!subRes.ok) return;
 		const sub = await subRes.json();
 
-		const reg = await fetch(`${entry.instanceUrl}/api/sw/register`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({
-				i: entry.account.token,
-				endpoint: sub.endpoint,
-				auth: sub.keys.auth,
-				publickey: sub.keys.p256dh,
-				sendReadMessage: false,
-			}),
-			signal: AbortSignal.timeout(15_000),
-		});
-		if (!reg.ok) {
-			// インスタンス側に登録できなければ中継側の購読も残さない
-			await fetch(`${RELAY_URL}/subscriptions/${sub.id}`, {
-				method: 'DELETE',
-				headers: { 'X-Delete-Token': sub.deleteToken },
-			}).catch(() => {});
-			return;
+		let registered = false;
+		try {
+			const reg = await fetch(`${entry.instanceUrl}/api/sw/register`, {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({
+					i: entry.account.token,
+					endpoint: sub.endpoint,
+					auth: sub.keys.auth,
+					publickey: sub.keys.p256dh,
+					sendReadMessage: false,
+				}),
+				signal: AbortSignal.timeout(15_000),
+			});
+			registered = reg.ok;
+		} finally {
+			if (!registered) {
+				// インスタンス側に登録できなければ（失敗・タイムアウト問わず）中継側の購読も残さない
+				await fetch(`${RELAY_URL}/subscriptions/${sub.id}`, {
+					method: 'DELETE',
+					headers: { 'X-Delete-Token': sub.deleteToken },
+					signal: AbortSignal.timeout(10_000),
+				}).catch(() => {});
+			}
 		}
+		if (!registered) return;
 
-		entry.push = { id: sub.id, endpoint: sub.endpoint, deleteToken: sub.deleteToken };
+		entry.push = { id: sub.id, endpoint: sub.endpoint, deleteToken: sub.deleteToken, fcmToken };
 		upsertAccount(entry);
 	} catch (error) {
 		console.log(`push の購読に失敗しました（通知なしで続行）: ${String(error)}`);
 	}
 }
 
+const PENDING_UNSUB_KEY = 'ririca:pendingUnsubs';
+
 async function unsubscribePush(entry) {
 	if (entry?.push == null) return;
+	let ok = true;
 	try {
-		await fetch(`${entry.instanceUrl}/api/sw/unregister`, {
+		const un = await fetch(`${entry.instanceUrl}/api/sw/unregister`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ i: entry.account.token, endpoint: entry.push.endpoint }),
 			signal: AbortSignal.timeout(15_000),
-		}).catch(() => {});
-		await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
+		}).catch(() => null);
+		if (un == null || !un.ok) ok = false;
+		const del = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
 			method: 'DELETE',
 			headers: { 'X-Delete-Token': entry.push.deleteToken },
-		}).catch(() => {});
-	} catch { /* 後始末の失敗は握りつぶさずログも出さない価値がないので無視する */ }
+			signal: AbortSignal.timeout(10_000),
+		}).catch(() => null);
+		// 404 は既に消えている = 成功扱い
+		if (del == null || !(del.ok || del.status === 404)) ok = false;
+	} catch {
+		ok = false;
+	}
+	if (!ok) {
+		// オフライン等で後始末に失敗した購読は保留リストに残し、次回起動時に再試行する
+		try {
+			const pending = JSON.parse(localStorage.getItem(PENDING_UNSUB_KEY) ?? '[]');
+			pending.push({ instanceUrl: entry.instanceUrl, token: entry.account.token, push: entry.push });
+			localStorage.setItem(PENDING_UNSUB_KEY, JSON.stringify(pending.slice(-20)));
+		} catch { /* 保留リスト自体の破損は諦める */ }
+	}
+}
+
+// 前回失敗した購読解除の再試行（起動時に fire-and-forget で呼ぶ）
+async function retryPendingUnsubs() {
+	let pending;
+	try {
+		pending = JSON.parse(localStorage.getItem(PENDING_UNSUB_KEY) ?? '[]');
+	} catch {
+		pending = [];
+	}
+	if (!Array.isArray(pending) || pending.length === 0) return;
+	localStorage.removeItem(PENDING_UNSUB_KEY);
+	for (const item of pending) {
+		await unsubscribePush({ instanceUrl: item.instanceUrl, account: { token: item.token }, push: item.push });
+	}
 }
 
 // ---- ブート ----------------------------------------------------------------
@@ -309,6 +369,13 @@ async function bootApp(instanceUrl, account) {
 
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
+
+		// push の後始末と購読の追従（結果を待たない）
+		retryPendingUnsubs().catch(() => {});
+		if (account != null) {
+			const entry = loadAccounts().find((a) => a.id === localStorage.getItem(ACTIVE_KEY));
+			if (entry != null) ensurePushSubscription(entry).catch(() => {});
+		}
 	} catch (error) {
 		// ブートに失敗したらランチャへ戻し、保存済み設定での自動ブートループを防ぐ
 		localStorage.removeItem(ACTIVE_KEY);
@@ -424,11 +491,14 @@ async function handleSubmit(event) {
 				throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
 			}
 			const entry = toEntry(instanceUrl, { ...me, token });
+			// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）
+			const previous = loadAccounts().find((a) => a.id === entry.id);
+			if (previous?.push != null) entry.push = previous.push;
 			upsertAccount(entry);
 			localStorage.setItem(ACTIVE_KEY, entry.id);
 			sessionStorage.removeItem(VISITOR_KEY);
-			// 通知の購読（権限ダイアログが出るため、リロード前に待つ）
-			await subscribePush(entry);
+			// 通知の購読（権限ダイアログが出るため、リロード前に待つ）。購読済みならトークン確認のみ
+			await ensurePushSubscription(entry);
 		} else {
 			// visitor モード: アカウントを使わずに閲覧する。台帳は消さない。
 			// 再起動で消える sessionStorage にだけ保存する（リロードは越える）

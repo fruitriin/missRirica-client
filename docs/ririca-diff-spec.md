@@ -126,10 +126,14 @@ v1.5 での該当差分（**2.0 ではこの方式を採らない**）:
 | `scripts/theme.ts` | applyTheme 末尾で iOS StatusBar のスタイル連動 |
 | `pages/timeline.vue` | カメラ権限リクエスト |
 
-2.0 での実装方針: fork 側には `window.__ririca` ブリッジ規約の**汎用フックだけ**を追加
-（例: テーマ適用後フック、起動完了フック、push 購読フック）。Capacitor・OneSignal・
-権限まわりの実装はすべてシェル側。push の中継サーバーは riin-service に新設
-（v1.5 は heroku、v2 試作は Supabase Edge Function だった）。
+2.0 での実装結果（Phase 3 / Plan 0003、2026-12-01）:
+**push は fork 差分ゼロで実装完了**（`ririca/push-hooks` は不要と確定）。
+- 購読はシェルが Misskey API（`sw/register` / `sw/unregister`）を直接呼ぶ
+- 中継は Cloudflare Workers（`relay/`。WebPush の aes128gcm を復号し FCM HTTP v1 へ配送、
+  購読失効は 410 で Misskey 側の掃除に任せる）
+- `window.__ririca` ブリッジは U3 で導入済みの `openLauncher` のみ。native-hooks（U5 の残り）は
+  テーマ連動など別用途が生まれた時点で検討する
+- iOS への配送は APNs Auth Key の Firebase 登録待ち（シェル側は Android のみ有効化中）
 
 ### U6: store-compliance（規約系）+ mobile-ui（UI 小改修群）
 

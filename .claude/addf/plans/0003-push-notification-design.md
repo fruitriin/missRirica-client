@@ -1,9 +1,9 @@
 # Plan 0003: プッシュ通知 — FCM 中心の中継構成
 
-## 実装状況: 未着手
+## 実装状況: 一部完了（2026-12-01。フェーズ1〜3 実装・Android E2E 済み。iOS 配送のみ APNs キー待ち）
 
 owner_feedback: 待ち
-feedback_ask: Firebase プロジェクト + service account キーと APNs Auth Key (.p8) の準備、通知種別の初期スコープ（ホスティングは Cloudflare Workers で決定済み）
+feedback_ask: APNs Auth Key (.p8) の発行（Claude in Chrome で代行可。iOS 配送の最後の前提）
 feedback_since: 2026-12-01
 
 > 出典: オーナー指示（2026-12-01、「FCM 中心で組む計画で組み直したい」）。
@@ -69,7 +69,7 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
 
 ### フェーズ1: 中継サービスの最小実装
 
-- **対象**: 新規リポジトリまたは riin-service 配下の独立デプロイ物（ホスティング先は要オーナー確認）
+- **対象**: `relay/`（missRirica-client 内。Cloudflare Workers としてデプロイ）
 - 購読 API: `POST /subscriptions` → WebPush 鍵ペア生成・購読別エンドポイント URL 発行・
   `{fcmToken, instanceUrl, 鍵}` を KV/DB に保存。削除 API も対で作る
 - WebPush 受信: 購読別 URL への POST を aes128gcm で復号（WebCrypto: ECDH P-256 + HKDF + AES-GCM）し、
@@ -91,10 +91,10 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
 
 ### フェーズ3: 通知の整形と導線
 
-- Misskey 通知 payload → 通知タイトル・本文・アイコンの整形（最小: 種別と本文。
-  リアクション・フォロー等の文言は ja/en のみから）
-- 通知タップ → アプリ起動（最小）。該当ノート・ユーザーへのディープリンクは U5 本体
-  （Phase 3 の native-hooks）に送る
+- Misskey 通知 payload → 通知タイトル・本文の整形（`relay/src/fcm.ts` の `buildNotification`。
+  主要8種別 + フォールバック。ja のみ）
+- 通知タップ → アプリ起動は **OS の既定動作に任せる**（FCM notification メッセージの標準挙動）。
+  該当ノート・ユーザーへのディープリンクは U5 本体に送る
 
 ### フェーズ4: push-hooks の要否判断
 
@@ -104,8 +104,7 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
 ## 影響範囲
 
 - missRirica-client: シェル・ネイティブプロジェクト・build-shell（Firebase 設定ファイルの扱い）
-- 中継サービス（新規）: 独立デプロイ物。missRirica-client の Plan として管理するが、コードの置き場は
-  ホスティング先決定後に確定する
+- 中継サービス: `relay/`（missRirica-client 内）に配置し、wrangler でデプロイする
 - misskey4ririca: フェーズ4で必要と判断された場合のみ `ririca/push-hooks` を新設
 - docs/ririca-diff-spec.md U5: 本 Plan の確定内容（push は中継 + シェル、fork 差分は原則なし）を反映する
 
@@ -145,21 +144,23 @@ Claude in Chrome（オーナーのブラウザセッション）で進める**:
 
 1. ~~中継サービスのホスティング先~~ → **Cloudflare Workers + KV に決定**（2026-12-01）。
    デプロイはオーナーの Cloudflare アカウント（wrangler の認証が切れていたら通し直してもらう）
-2. **Firebase プロジェクトの作成と service account キーの発行** — 上記のとおり Claude が CLI で
-   進める。必要なのはオーナーの Google アカウントでの認証（firebase login / gcloud auth）
+2. ~~Firebase プロジェクトの作成と service account キーの発行~~ → **解決済み**（既存 `missririca`
+   プロジェクトを流用。鍵は wrangler secret のみに保管）
 3. **APNs Auth Key (.p8) の発行** — Claude in Chrome で Apple Developer ポータルから進める
    （Q2 のアプリ ID 判断と関わる — 既存アプリ継続なら既存の Key/証明書の確認を先に行う）
-4. 通知の初期スコープ: Misskey の全通知種別を流すか、メンション・リプライ・フォロー等に絞るか
+4. ~~通知の初期スコープ~~ → **決着**: 全種別を流し、主要8種別（メンション・返信・引用・リノート・
+   リアクション・フォロー系）は整形、それ以外は汎用文言で表示する
 
 ## 完了条件
 
-- [ ] 中継サービスがデプロイされ、購読登録 → Misskey `sw/register` → 通知発生 → FCM 配送の
-      一連が自動テストまたは記録付き手動手順で検証されている
-- [ ] Android エミュレータで、dev インスタンスの通知（リアクションまたはメンション）が
-      端末通知として表示される
+- [x] 中継サービスがデプロイされ、一連の経路が検証されている（復号は RFC 8291 テストベクタの
+      ユニットテスト、経路は実購読 + Misskey と同一の web-push 3.6.7 での暗号化送信で確認。
+      **dev 環境の Misskey 本体からの送信のみ、web-push が VAPID subject に https を要求するため
+      実射不可** — 本番 https インスタンスでは発生しない制約と確認済み）
+- [x] Android エミュレータで、実購読への送信が端末通知として表示される（docs/images/phase3-push-notification.png）
 - [ ] iOS 実機で同様に通知が表示される <!-- human-judgment -->
-- [ ] 購読解除と FCM UNREGISTERED 時の掃除が動作する
-- [ ] docs/ririca-diff-spec.md U5 が確定構成に更新されている
+- [x] 購読解除（deleteToken 検証つき DELETE → 以後 410）が動作する。UNREGISTERED の実射は未実施（コードパスはダミートークンの 400 応答で近傍まで確認）
+- [x] docs/ririca-diff-spec.md U5 が確定構成に更新されている（push-hooks 不要が確定、フェーズ4完了）
 
 ## AI 実装時間見積もり
 

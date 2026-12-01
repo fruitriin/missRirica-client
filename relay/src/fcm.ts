@@ -23,10 +23,22 @@ function pemToPkcs8(pem: string): Uint8Array {
 }
 
 let cachedToken: { token: string; expiresAt: number } | null = null;
+let inflightToken: Promise<string> | null = null;
+
+export function invalidateTokenCache(): void {
+	cachedToken = null;
+}
 
 export async function getAccessToken(sa: ServiceAccount): Promise<string> {
 	const now = Math.floor(Date.now() / 1000);
 	if (cachedToken != null && cachedToken.expiresAt - 60 > now) return cachedToken.token;
+	// 同時リクエストでの二重取得を防ぐ
+	if (inflightToken != null) return inflightToken;
+	inflightToken = fetchAccessToken(sa, now).finally(() => { inflightToken = null; });
+	return inflightToken;
+}
+
+async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string> {
 
 	const header = b64url(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
 	const claims = b64url(new TextEncoder().encode(JSON.stringify({
@@ -61,6 +73,59 @@ export async function getAccessToken(sa: ServiceAccount): Promise<string> {
 	return json.access_token;
 }
 
+/** Misskey の通知ペイロードから端末通知のタイトル・本文を組み立てる（フェーズ3の最小整形） */
+export function buildNotification(payloadJson: string): { title: string; body: string } {
+	let title = 'MissRirica';
+	let body = '新しい通知';
+	try {
+		const parsed = JSON.parse(payloadJson);
+		if (parsed?.type !== 'notification' || parsed.body == null) return { title, body };
+		const n = parsed.body;
+		const who: string = n.user?.name ?? (n.user?.username != null ? `@${n.user.username}` : '誰か');
+		// CW（内容注意）付きノートは本文を通知に出さず、CW の注記だけを使う
+		const rawText: string = n.note?.cw != null ? String(n.note.cw) : (n.note?.text ?? '');
+		const noteText: string = Array.from(String(rawText)).slice(0, 120).join('');
+		switch (n.type) {
+			case 'mention':
+				title = `${who}さんからのメンション`;
+				body = noteText || '（本文なし）';
+				break;
+			case 'reply':
+				title = `${who}さんからの返信`;
+				body = noteText || '（本文なし）';
+				break;
+			case 'quote':
+				title = `${who}さんが引用しました`;
+				body = noteText || '（本文なし）';
+				break;
+			case 'renote':
+				title = `${who}さんがリノートしました`;
+				body = noteText || '';
+				break;
+			case 'reaction':
+				title = `${who}さんからのリアクション ${typeof n.reaction === 'string' ? n.reaction : ''}`.trim();
+				body = noteText || '';
+				break;
+			case 'follow':
+				title = `${who}さんにフォローされました`;
+				body = '';
+				break;
+			case 'receiveFollowRequest':
+				title = `${who}さんからフォローリクエスト`;
+				body = '';
+				break;
+			case 'followRequestAccepted':
+				title = `${who}さんがフォローを承認しました`;
+				body = '';
+				break;
+			default:
+				title = 'MissRirica';
+				body = `通知: ${String(n.type ?? '不明')}`;
+		}
+	} catch { /* JSON でないペイロードは既定文言のまま */ }
+	return { title, body };
+}
+
 export interface FcmSendResult {
 	ok: boolean;
 	/** トークン失効（アプリ削除等）。購読を掃除すべき状態 */
@@ -70,16 +135,24 @@ export interface FcmSendResult {
 
 /**
  * Misskey の通知ペイロード（復号済み JSON 文字列）を FCM に送る。
- * フェーズ1では data メッセージ + 仮の notification（フェーズ3で整形する）。
+ * data に生ペイロードを載せ、notification には buildNotification で整形した
+ * タイトル・本文を付ける（通知タップ時の起動は OS の既定動作に任せる）。
  */
 export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
+	const { title, body } = buildNotification(payloadJson);
 
-	let summary = '新しい通知';
-	try {
-		const parsed = JSON.parse(payloadJson);
-		if (typeof parsed?.type === 'string') summary = `通知: ${parsed.type}`;
-	} catch { /* JSON でないペイロードはそのまま流す */ }
+	// FCM のメッセージ上限（4KB）を超えないよう、大きいペイロードは data を要約に落とす
+	// （通知表示は notification 側で成立し、アプリ内処理は再取得で補える）
+	let dataPayload = payloadJson;
+	if (new TextEncoder().encode(payloadJson).length > 3500) {
+		let summary: Record<string, string> = { truncated: '1' };
+		try {
+			const parsed = JSON.parse(payloadJson);
+			summary = { truncated: '1', type: String(parsed?.body?.type ?? parsed?.type ?? '') };
+		} catch { /* 生ペイロードが JSON でない場合は truncated のみ */ }
+		dataPayload = JSON.stringify(summary);
+	}
 
 	const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
 		method: 'POST',
@@ -87,8 +160,8 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 		body: JSON.stringify({
 			message: {
 				token: fcmToken,
-				notification: { title: 'MissRirica', body: summary },
-				data: { payload: payloadJson },
+				notification: { title, body },
+				data: { payload: dataPayload },
 				android: { priority: 'HIGH' },
 				apns: { headers: { 'apns-priority': '10' } },
 			},
@@ -96,8 +169,15 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 	});
 
 	if (res.ok) return { ok: true, unregistered: false };
+	if (res.status === 401) invalidateTokenCache();
 	const text = await res.text();
-	// UNREGISTERED（トークン失効）/ 対象なしは購読の掃除対象
-	const unregistered = res.status === 404 || text.includes('UNREGISTERED');
+	// 掃除対象は「トークン失効」だけに絞る（設定ミス等の NOT_FOUND で購読を道連れにしない）
+	let unregistered = false;
+	try {
+		const err = JSON.parse(text);
+		const details: Array<{ errorCode?: string }> = err?.error?.details ?? [];
+		unregistered = details.some((d) => d?.errorCode === 'UNREGISTERED')
+			|| err?.error?.status === 'UNREGISTERED';
+	} catch { /* JSON でないエラー本文は掃除対象にしない */ }
 	return { ok: false, unregistered, detail: `${res.status}: ${text.slice(0, 500)}` };
 }

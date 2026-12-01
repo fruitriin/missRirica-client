@@ -39,7 +39,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 ## テスト（ビルド・Lint）
 
-テストコードはまだ無い。シェル（このリポジトリ）のコマンド:
+シェル（このリポジトリ）のコマンド:
 
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
@@ -56,6 +56,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `127.0.0.1 dev1.localhost` を追記 → `adb reverse tcp:3080 tcp:3080`。
   平文 HTTP は `res/xml/network_security_config.xml`（localhost + サブドメイン）が許可する
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
+- push 中継（`relay/`、Cloudflare Workers。URL: https://missririca-push-relay.riinsworkspace.workers.dev）:
+  `cd relay && npm test`（RFC 8291 テストベクタ等）/ `npm run deploy` / `npm run tail`。
+  FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）
 - アセット再生成: `assets/logo.png`（1024px。`assets/icon.png` と同一で、ツールが読むのは logo.png）を
   差し替えて `npx @capacitor/assets generate --iconBackgroundColor '#1f2d23' --splashBackgroundColor '#1f2d23' --splashBackgroundColorDark '#16211a'`
   （2026-12-01 時点 @capacitor/assets 3.x。出力先は ios の Assets.xcassets と android の res。実行後に `npm run sync`）

@@ -17,14 +17,14 @@ misskey4ririca（standalone リポジトリ）
 ├── ririca/standalone-frontend
 ├── ririca/store-compliance
 ├── ririca/token-signin
-├── ririca/native-hooks               （予定: U5）
-├── ririca/push-hooks                 （予定: U5）
+├── ririca/native-hooks               （予定: U5。push-hooks は不要と確定 — Plan 0003）
 ├── ririca/mobile-ui                  （予定: U6）
 └── ririca-main                       ← 統合スクリプトで misskey/develop から再生成（使い捨て）
 
 missRirica-client（このリポジトリ）
 ├── src/shell/      ← ランチャ（ネイティブブリッジは Phase 3 で追加予定）
 ├── ios/ android/   ← Capacitor 7 の各プラットフォームプロジェクト（iOS は SPM 構成）
+├── relay/          ← push 中継（Cloudflare Workers。WebPush を復号し FCM HTTP v1 へ配送）
 ├── misskey/        ← submodule → misskey4ririca @ ririca-main
 └── script/         ← ririca-統合.sh、build-shell.mjs（www/ の組み立て）
 ```
@@ -68,7 +68,7 @@ missRirica-client（このリポジトリ）
 | 0 | 検証スパイク: メタ注入+2行パッチでクロスオリジンログインが通るか（CORS/WS/認証） | **完了（Go 判定）** |
 | 1 | 土台: 機能ブランチ・統合スクリプト・Capacitor 7 シェル | **完了**（ログイン→TL・WS まで実証） |
 | 2 | コア: ストア規約対応・ログイン導線・マルチアカウント | **完了**（必須要項6点。残課題は Plan 0005 末尾） |
-| 3 | ネイティブ統合: native-hooks / push（riin-service 連携） | 未着手 |
+| 3 | ネイティブ統合: push（Workers 中継 + FCM）/ native-hooks | push は実装済み（Android E2E 済み・iOS は APNs キー待ち）。native-hooks は未着手 |
 | 4 | 磨き: mobile-ui / i18n / 実機確認 | 未着手 |
 | 5 | リリース: CI・ストア審査 | 未着手 |
 
