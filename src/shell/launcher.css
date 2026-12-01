@@ -263,6 +263,10 @@
 	color: #8a9684;
 }
 
+#miauth-button {
+	margin-top: 10px;
+}
+
 .launcher-secondary {
 	width: 100%;
 	padding: 12px;

@@ -30,25 +30,22 @@
 					     JS 側の https:// 補完まで届かないため text にしている -->
 					<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="misskey.example.com" required>
 				</label>
-				<button id="miauth-button" type="button" class="launcher-primary">ログイン（ブラウザで承認）</button>
+				<label>
+					ユーザー名
+					<input id="signin-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" placeholder="例: ririca">
+				</label>
+				<label>
+					パスワード
+					<input id="signin-password" type="password" autocomplete="current-password">
+				</label>
+				<label id="signin-otp-row" hidden>
+					確認コード（2段階認証）
+					<input id="signin-otp" type="text" inputmode="numeric" autocomplete="one-time-code">
+				</label>
+				<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
+				<button id="miauth-button" type="button" class="launcher-secondary">ブラウザで承認してログイン（MiAuth）</button>
 				<p id="miauth-status" class="launcher-status" hidden></p>
-				<details class="launcher-alt" id="password-login">
-					<summary>パスワードでログイン（プッシュ通知対応）</summary>
-					<label>
-						ユーザー名
-						<input id="signin-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" placeholder="例: ririca">
-					</label>
-					<label>
-						パスワード
-						<input id="signin-password" type="password" autocomplete="current-password">
-					</label>
-					<label id="signin-otp-row" hidden>
-						確認コード（2段階認証）
-						<input id="signin-otp" type="text" inputmode="numeric" autocomplete="one-time-code">
-					</label>
-					<button id="signin-button" type="button" class="launcher-secondary">ログイン</button>
-					<p class="launcher-note">プッシュ通知を受け取れるのは、この方法でログインしたアカウントだけです（Misskey の仕様上、ほかの方法では通知の購読登録ができません）。パスキー必須のアカウントには未対応です。</p>
-				</details>
+				<p class="launcher-note">プッシュ通知を受け取れるのはパスワードログインだけです（Misskey の仕様）。パスキー必須のアカウントは MiAuth かアクセストークンでログインしてください（通知は使えません）。</p>
 				<details class="launcher-alt">
 					<summary>アクセストークンでログイン（手動）</summary>
 					<label>

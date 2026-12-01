@@ -14,7 +14,6 @@
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { statSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

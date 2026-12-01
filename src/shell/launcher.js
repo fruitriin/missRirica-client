@@ -870,7 +870,7 @@ async function handleMiauth() {
 	} finally {
 		setMiauthStatus(null);
 		miauthButton.dataset.waiting = '';
-		miauthButton.textContent = 'ログイン（ブラウザで承認）';
+		miauthButton.textContent = 'ブラウザで承認してログイン（MiAuth）';
 		connectButton.disabled = false;
 	}
 }
@@ -901,7 +901,11 @@ async function handleSubmit(event) {
 		const token = tokenInput.value.trim();
 
 		if (token === '') {
-			throw new Error('アクセストークンを入力してください（ログインせずに閲覧する場合は下のリンクから）。');
+			// フォームの既定 submit（インスタンス URL 欄での Enter 等）はプライマリの
+			// パスワードログインに流す（Plan 0008 項目3: パスワードが主、トークンは手動の従）
+			connectButton.disabled = false;
+			await handlePasswordSignin();
+			return;
 		}
 		await loginWithToken(instanceUrl, token, 'manual');
 		location.reload();
