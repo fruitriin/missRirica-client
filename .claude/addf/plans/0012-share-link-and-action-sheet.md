@@ -38,8 +38,11 @@
    追加し、intent extras を WebView へ渡す小さなネイティブコード（拡張ターゲット不要）
 3. **アカウント選択（シェル）**: pendingShare があるとき
    - アカウントが1つ → そのまま続行
-   - 複数 → ランチャのアカウントタブを「共有先を選ぶ」モードで表示（見出しと説明を差し替え、
-     行タップで選択。通知🔔・削除✕は非表示にして誤操作を防ぐ）
+   - 複数 → **@capacitor/action-sheet の `showActions()`** で選択肢を出す
+     （項目は「名前（@username）— ホスト」のテキスト。オーナー了承 2026-12-02。
+     自前 UI を作らず、ネイティブの見た目とキャンセル挙動を流用する。
+     Web プレビューはプラグインのフォールバック実装で動く。アバター付きの
+     リッチな選択 UI が欲しくなったらランチャ改造に切り替える）
    - `account=` 指定があり台帳に実在すればスキップ
 4. **着地**: 選択エントリへ `switchStorageProfile` → `history.replaceState` で
    `/share?text=...` に位置を合わせて boot。投稿完了/キャンセル後の挙動は share.vue の
@@ -71,7 +74,8 @@
 
 ## 影響範囲
 
-- `src/shell/launcher.js` / `index.html` / `launcher.css`（pendingShare・選択モード・着地）
+- `src/shell/launcher.js`（pendingShare・ActionSheet での選択・着地）、
+  `package.json`（@capacitor/action-sheet 追加 + `npm run sync`）
 - `ios/App/App/Info.plist`（スキーマ）、Phase B で Xcode プロジェクト + fastlane
 - `android/app/src/main/AndroidManifest.xml` + MainActivity（スキーマ・ACTION_SEND）
 - fork・relay: 変更なし（Phase C の画像対応まで）
@@ -91,7 +95,8 @@
 
 1. **Phase B（iOS Share Extension）をやるか、その時期**: App Group・署名・レーンに手が入るため、
    Q5 の NSE（通知画像）と同じタイミングでまとめて実施するのを推奨
-2. スキーマ名は `missririca://` でよいか（1.x に既存スキーマがあれば合わせる）
+2. ~~スキーマ名~~ → **`missririca://` で確定**（2026-12-02 オーナー回答。2.0 の Info.plist に
+   既存スキーマ定義は無いことを確認済み）
 3. 複数アカウント時、毎回選ぶ UI でよいか（「前回の共有先を既定にする」は Phase C）
 
 ## 完了条件
