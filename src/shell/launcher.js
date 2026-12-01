@@ -16,6 +16,7 @@ const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
 const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
+const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
 // push 中継（Plan 0003。relay/ 参照）
 const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
@@ -535,6 +536,13 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 				location.reload();
 			},
+			// Misskey 側の通知設定画面からの導線（fork の standalone 分岐が呼ぶ）。
+			// ランチャのアカウントタブを開き、使用中アカウントの通知パネルを展開する
+			openNotificationSettings() {
+				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
+				sessionStorage.setItem(OPEN_NOTIFY_KEY, '1');
+				location.reload();
+			},
 			listAccounts() {
 				const activeId = localStorage.getItem(ACTIVE_KEY);
 				return loadAccounts().map((a) => ({
@@ -684,6 +692,7 @@ const NOTIFY_FILTER_TYPES = [
 function buildNotifyPanel(entry) {
 	const panel = document.createElement('div');
 	panel.className = 'notify-panel';
+	panel.dataset.entryId = entry.id;
 	panel.hidden = true;
 
 	const current = entry.notifyFilters ?? {};
@@ -1202,6 +1211,19 @@ const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
 
 if (forceLauncher || signedOutInApp) {
 	showLauncher();
+	// 通知設定への直行導線（__ririca.openNotificationSettings）: 使用中アカウントの
+	// 通知パネルを開いて見える位置へスクロールする
+	if (sessionStorage.getItem(OPEN_NOTIFY_KEY) === '1') {
+		sessionStorage.removeItem(OPEN_NOTIFY_KEY);
+		selectTab('accounts');
+		const activeId = localStorage.getItem(ACTIVE_KEY);
+		const panel = (activeId != null ? accountsEl.querySelector(`.notify-panel[data-entry-id="${CSS.escape(activeId)}"]`) : null)
+			?? accountsEl.querySelector('.notify-panel');
+		if (panel != null) {
+			panel.hidden = false;
+			panel.scrollIntoView({ block: 'center' });
+		}
+	}
 } else if (activeEntry != null) {
 	if (activeEntry.frontendVariant == null) {
 		// variant 導入（Plan 0009）前にログインした台帳エントリは、初回ブート時に
