@@ -82,7 +82,7 @@
 	content: '';
 	position: fixed;
 	inset: 0;
-	background: url('./ririca-hero.png') no-repeat right -8vw bottom -4vh / auto min(68vh, 120vw);
+	background: url('./ririca-hero.png') no-repeat right -8vw top calc(env(safe-area-inset-top) - 2vh) / auto min(68vh, 120vw);
 	opacity: 0.16;
 	pointer-events: none;
 	z-index: 0;

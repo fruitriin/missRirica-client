@@ -553,7 +553,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
 		if (account != null) {
-			showSystemToast(`MissRirica ${assets.shellVersion ?? '?'}（frontend ${variantName}: ${variant.version}）として起動しました`);
+			showSystemToast(`frontend ${variant.version} として起動しました`);
 		}
 
 		// push の後始末と購読の追従（結果を待たない）
