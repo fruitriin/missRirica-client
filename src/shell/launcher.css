@@ -76,9 +76,23 @@
 	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
 
+/* 背景のリリカ全身絵（v1 スプラッシュ由来・透過 PNG）。右下に大きく、
+   フォームの可読性を保つため薄く敷く。操作は奪わない */
+#launcher::before {
+	content: '';
+	position: fixed;
+	inset: 0;
+	background: url('./ririca-hero.png') no-repeat right -8vw bottom -4vh / auto min(68vh, 120vw);
+	opacity: 0.16;
+	pointer-events: none;
+	z-index: 0;
+}
+
 .launcher-card {
 	width: 100%;
 	max-width: 420px;
+	position: relative;
+	z-index: 1;
 }
 
 .launcher-card h1 {
