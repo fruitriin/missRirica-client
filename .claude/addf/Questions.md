@@ -27,6 +27,7 @@ Answer が書かれたら、エージェントは次のセッション開始時�
 - 状況: Plan 0002 の「要オーナー確認」。appId は暫定で 1.x Android と同じ `space.riinswork.missririca` にして進めた（シミュレータ検証には影響しない）
 - 質問: 2.0 を (a) 既存ストアアプリのアップデートとして出す（iOS: id1659214999 の bundle id に合わせる）か、(b) 新規アプリとして出すか。iOS の既存 bundle id が `space.riinswork.missririca` と異なる場合は教えてください
 - 仮の判断: 暫定 `space.riinswork.missririca` のまま Phase 2 以降も進め、リリース準備（Phase 5）までに確定すればよい
+- 状況追記（2026-12-01、Plan 0003 iOS 配線時）: Apple Developer ポータルで既存 iOS App ID が小文字の `space.riinswork.missririca` と確認でき、2.0 の設定と完全一致。bundle id の変更は不要で、残る判断は (a)/(b) のストア上の出し方のみ
 - Answer: （オーナーがここに書く）
 
 ### Q3: デフォルトブランチを 2.0 に切り替えるタイミング

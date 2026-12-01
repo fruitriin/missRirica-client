@@ -1,10 +1,6 @@
 # Plan 0003: プッシュ通知 — FCM 中心の中継構成
 
-## 実装状況: 一部完了（2026-12-01。フェーズ1〜3 実装・Android E2E 済み。iOS 配送のみ APNs キー待ち）
-
-owner_feedback: 待ち
-feedback_ask: APNs Auth Key (.p8) の発行（Claude in Chrome で代行可。iOS 配送の最後の前提）
-feedback_since: 2026-12-01
+## 実装状況: 一部完了（2026-12-01。フェーズ1〜3 実装・Android E2E 済み・iOS 配線済み。残りは iOS 実機での配送確認のみ — Plan 0007 の TestFlight 配布と合流）
 
 > 出典: オーナー指示（2026-12-01、「FCM 中心で組む計画で組み直したい」）。
 > 旧版は検討スタブ（中継方式 a/b/c を併記）。方式は **(a) WebPush→FCM 変換中継** に確定した。
@@ -146,8 +142,10 @@ Claude in Chrome（オーナーのブラウザセッション）で進める**:
    デプロイはオーナーの Cloudflare アカウント（wrangler の認証が切れていたら通し直してもらう）
 2. ~~Firebase プロジェクトの作成と service account キーの発行~~ → **解決済み**（既存 `missririca`
    プロジェクトを流用。鍵は wrangler secret のみに保管）
-3. **APNs Auth Key (.p8) の発行** — Claude in Chrome で Apple Developer ポータルから進める
-   （Q2 のアプリ ID 判断と関わる — 既存アプリ継続なら既存の Key/証明書の確認を先に行う）
+3. ~~APNs Auth Key (.p8) の発行~~ → **解決済み**（2026-12-01）: Firebase の既存 APNs キー
+   `SQVPH5G2MM` が dev/prod とも有効登録済みと確認でき、そのまま流用した。Chrome で新規発行した
+   `XY3SD42596`（~/Downloads/AuthKey_XY3SD42596.p8）は未使用の予備。
+   なお Q2 も実質決着: 既存 iOS App ID は小文字の `space.riinswork.missririca` で 2.0 の設定と一致
 4. ~~通知の初期スコープ~~ → **決着**: 全種別を流し、主要8種別（メンション・返信・引用・リノート・
    リアクション・フォロー系）は整形、それ以外は汎用文言で表示する
 
@@ -159,6 +157,10 @@ Claude in Chrome（オーナーのブラウザセッション）で進める**:
       実射不可** — 本番 https インスタンスでは発生しない制約と確認済み）
 - [x] Android エミュレータで、実購読への送信が端末通知として表示される（docs/images/phase3-push-notification.png）
 - [ ] iOS 実機で同様に通知が表示される <!-- human-judgment -->
+      （2026-12-01 時点で iOS 側の配線は完了: Firebase SDK + GoogleService-Info.plist、
+      AppDelegate の APNs トークン転送、aps-environment entitlements、launcher の iOS 解禁。
+      シミュレータでは FCM トークンが取れないため通知なしで続行する設計を回帰確認済み。
+      実機確認は TestFlight 配布（Plan 0007）と合流して行う）
 - [x] 購読解除（deleteToken 検証つき DELETE → 以後 410）が動作する。UNREGISTERED の実射は未実施（コードパスはダミートークンの 400 応答で近傍まで確認）
 - [x] docs/ririca-diff-spec.md U5 が確定構成に更新されている（push-hooks 不要が確定、フェーズ4完了）
 
