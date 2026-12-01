@@ -9,13 +9,16 @@
    Android は WebView が元からステータスバーの下に置かれるため対処不要 */
 
 /* 起動時のシステムトースト（Misskey の通知ポップアップ風。シェルが body 直下に出す） */
+/* 本家の通知ポップアップ（common.vue .notifications の rightBottom 配置）と同じ枠に出す:
+   右下・ボトムナビの上（--MI-minBottomSpacing + --MI-margin）・パネル背景・右からスライドイン */
 .ririca-system-toast {
 	position: fixed;
-	top: calc(env(safe-area-inset-top, 0px) + 12px);
-	left: 0;
-	right: 0;
-	margin: 0 auto;
-	width: min(480px, calc(100% - 24px));
+	right: var(--MI-margin, 12px);
+	/* --MI-minBottomSpacing はモバイル時 72px + セーフエリア。変数が取れない場合の
+	   フォールバックは入れ子 calc/max を避けて固定値にする（WebKit がプロパティごと
+	   無効化して bottom が落ち、トーストが画面外に流れるため） */
+	bottom: calc(var(--MI-minBottomSpacing, 118px) + var(--MI-margin, 12px));
+	width: min(320px, calc(100vw - 24px));
 	box-sizing: border-box;
 	display: flex;
 	gap: 10px;
@@ -25,10 +28,10 @@
 	color: var(--MI_THEME-fg, #dfddcc);
 	border-radius: var(--MI-radius, 12px);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-	z-index: 2147483000;
+	z-index: 3900000;
 	opacity: 0;
-	transform: translateY(-16px);
-	transition: opacity 0.3s, transform 0.3s;
+	transform: translateX(250px);
+	transition: opacity 0.3s, transform 0.3s cubic-bezier(0, 0.5, 0.5, 1);
 	pointer-events: none;
 	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
 }
