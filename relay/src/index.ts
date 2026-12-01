@@ -1,0 +1,122 @@
+// MissRirica push 中継（Cloudflare Workers）。
+// Misskey の WebPush（暗号化）を購読別エンドポイントで受けて復号し、FCM HTTP v1 で配送する。
+//
+// 購読フロー:
+//   1. シェルが POST /subscriptions {fcmToken, instanceUrl}
+//   2. 応答の {endpoint, keys.p256dh, keys.auth} を Misskey の sw/register に登録
+//   3. Misskey が endpoint（POST /push/:id）へ暗号化ペイロードを送る → 復号 → FCM
+// 購読が消えた/失効したときは 410 を返し、Misskey 側の購読掃除に任せる。
+
+import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
+import { sendToFcm, type ServiceAccount } from './fcm';
+
+export interface Env {
+	SUBS: KVNamespace;
+	/** service account の JSON（wrangler secret put FCM_SERVICE_ACCOUNT）。未設定なら FCM 送信をスキップしてログのみ */
+	FCM_SERVICE_ACCOUNT?: string;
+}
+
+interface Subscription {
+	fcmToken: string;
+	instanceUrl: string;
+	privateJwk: JsonWebKey;
+	auth: string; // base64url
+	deleteToken: string;
+	createdAt: string;
+}
+
+const json = (status: number, body: unknown) =>
+	new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+export default {
+	async fetch(request: Request, env: Env): Promise<Response> {
+		const url = new URL(request.url);
+		const parts = url.pathname.split('/').filter((p) => p !== '');
+
+		if (request.method === 'GET' && url.pathname === '/health') {
+			return json(200, { ok: true });
+		}
+
+		if (request.method === 'POST' && url.pathname === '/subscriptions') {
+			const body = await request.json<{ fcmToken?: string; instanceUrl?: string }>().catch(() => null);
+			const fcmToken = body?.fcmToken;
+			const instanceUrl = body?.instanceUrl;
+			if (typeof fcmToken !== 'string' || fcmToken.length < 10 || typeof instanceUrl !== 'string') {
+				return json(400, { error: 'fcmToken and instanceUrl are required' });
+			}
+			try {
+				new URL(instanceUrl);
+			} catch {
+				return json(400, { error: 'instanceUrl is not a valid URL' });
+			}
+
+			const keys = await generateSubscriptionKeys();
+			const id = crypto.randomUUID();
+			const deleteToken = crypto.randomUUID();
+			const sub: Subscription = {
+				fcmToken,
+				instanceUrl,
+				privateJwk: keys.privateJwk,
+				auth: keys.auth,
+				deleteToken,
+				createdAt: new Date().toISOString(),
+			};
+			await env.SUBS.put(`sub:${id}`, JSON.stringify(sub));
+			return json(201, {
+				id,
+				endpoint: `${url.origin}/push/${id}`,
+				keys: { p256dh: keys.p256dh, auth: keys.auth },
+				deleteToken,
+			});
+		}
+
+		if (request.method === 'DELETE' && parts.length === 2 && parts[0] === 'subscriptions') {
+			const id = parts[1];
+			const raw = await env.SUBS.get(`sub:${id}`);
+			if (raw == null) return json(404, { error: 'not found' });
+			const sub = JSON.parse(raw) as Subscription;
+			if (request.headers.get('X-Delete-Token') !== sub.deleteToken) {
+				return json(403, { error: 'invalid delete token' });
+			}
+			await env.SUBS.delete(`sub:${id}`);
+			return json(200, { ok: true });
+		}
+
+		if (request.method === 'POST' && parts.length === 2 && parts[0] === 'push') {
+			const id = parts[1];
+			const raw = await env.SUBS.get(`sub:${id}`);
+			// 消えた購読には 410 を返し、送信元（Misskey）の購読掃除に任せる
+			if (raw == null) return new Response(null, { status: 410 });
+			const sub = JSON.parse(raw) as Subscription;
+
+			let payload: string;
+			try {
+				const body = new Uint8Array(await request.arrayBuffer());
+				const plain = await decryptWebPush(body, sub.privateJwk, b64urlDecode(sub.auth));
+				payload = new TextDecoder().decode(plain);
+			} catch (e) {
+				console.log(`decrypt failed for ${id}: ${String(e)}`);
+				return json(400, { error: 'decrypt failed' });
+			}
+
+			if (env.FCM_SERVICE_ACCOUNT == null) {
+				// Firebase 未設定の間の疎通確認用（wrangler tail で復号結果の種別だけ見える）
+				console.log(`decrypted push for ${id} (${payload.length} bytes, FCM not configured): ${payload.slice(0, 120)}`);
+				return new Response(null, { status: 201 });
+			}
+
+			const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
+			const result = await sendToFcm(sa, sub.fcmToken, payload);
+			if (result.ok) return new Response(null, { status: 201 });
+			if (result.unregistered) {
+				await env.SUBS.delete(`sub:${id}`);
+				console.log(`sub ${id} unregistered, deleted: ${result.detail}`);
+				return new Response(null, { status: 410 });
+			}
+			console.log(`fcm send failed for ${id}: ${result.detail}`);
+			return json(502, { error: 'fcm send failed' });
+		}
+
+		return json(404, { error: 'not found' });
+	},
+} satisfies ExportedHandler<Env>;

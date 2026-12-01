@@ -1,0 +1,10 @@
+{
+	// MissRirica push 中継（Plan 0003）。デプロイ: relay/ で `npm run deploy`
+	// FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（service account の JSON を貼る）
+	"name": "missririca-push-relay",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-01",
+	"kv_namespaces": [
+		{ "binding": "SUBS", "id": "4d8177d729694de983652dc0301adbac" }
+	]
+}

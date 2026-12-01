@@ -87,7 +87,40 @@
 
 ## タスク
 
-（現在タスクなし）
+### 現在のタスク: Plan 0003 — プッシュ通知（FCM 中心の中継構成）
+
+knowhow フィルタ: 省略（同セッションで全読み済み + 本 Plan 向けの新規知見は無いことを確認済み）。
+CLI 状況: wrangler 認証済み（Cloudflare アカウントあり）。firebase / gcloud 未導入 →
+フェーズ1（中継実装・テスト）を先行し、認証が要る作業はまとめてオーナーに依頼する。
+
+#### サブタスクチェックリスト
+
+- [x] フェーズ1: 中継サービス（`relay/`、デプロイ済み: https://missririca-push-relay.riinsworkspace.workers.dev、KV: SUBS）
+  - [x] 購読 API（POST /subscriptions、DELETE は deleteToken 必須）
+  - [x] WebPush 受信（RFC 8291 / aes128gcm 復号。購読消滅・失効時は 410）
+  - [x] FCM HTTP v1 送信（実装済み。secret 未設定時は復号ログのみのモード）
+  - [x] 復号のユニットテスト（RFC 8291 テストベクタ + 改ざん・誤 auth の失敗系、4件通過）
+  - [x] ラウンドトリップ検証: 購読発行 → 独立実装の送信側暗号化で POST → 復号 201 → 削除 403/200 → 削除後 410
+- [ ] Firebase プロジェクト作成・Android アプリ登録・service account 鍵 → wrangler secret（要オーナー認証）
+- [ ] デプロイと疎通確認（dev1 の sw/register → 通知発生 → FCM 配送）
+- [ ] フェーズ2: シェル統合（@capacitor-firebase/messaging、購読フロー）
+- [ ] E2E: Android エミュレータ（Play 版イメージが必要になる可能性に注意 — google_apis イメージは GMS あり）で通知受信
+- [ ] フェーズ3: 通知整形・タップ導線（最小）
+- [ ] 品質ゲート・knowhow・アーカイブ・コミット
+
+#### 日記
+
+##### 2026-12-01 17:45 — Plan 0003 着手（フェーズ1を認証なしで先行）
+**やったこと**: CLI 棚卸し。wrangler 4.167 認証済み、firebase/gcloud 未導入。
+**今の見立て**: 中継は missRirica-client リポジトリ内 `relay/` に置く（push 中継はクライアントの付属物で、Plan・統合と同じ場所で管理するのが追いやすい）。復号は WebCrypto（ECDH P-256 + HKDF + AES-128-GCM）で自前実装し、RFC 8291 付録のテストベクタで検証する。
+**次の自分へ**: FCM 送信前に Misskey が purge 用に見る応答コード（410 で購読削除）を尊重すること。service account の鍵はリポジトリにもチャットにも残さず `wrangler secret put` へ直接。
+**気になっていること**: Android の通知受信 E2E は google_apis イメージの GMS で FCM が動くか（Play 版でないと FCM トークンが取れない可能性）。フェーズ2で確認する。
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）
+
+##### 2026-12-01 18:00 — フェーズ1完了・オーナー依頼事項の整理
+**やったこと**: relay/ を実装・テスト・デプロイ。dev1 への VAPID 設定（admin/update-meta）は権限クラシファイアに止められたためオーナー判断へ。代替として送信側暗号化を自前実装したラウンドトリップで中継単体の E2E を完了。firebase-tools / gcloud の導入を開始（認証はオーナー）。
+**今の見立て**: 残りの前提は (1) firebase login (2) gcloud auth login (3) dev1 の VAPID 設定可否。(3) が通れば Misskey 実機からの経路確認ができる。
+**次の自分へ**: Firebase 認証後の手順: `firebase projects:create missririca`（ID 衝突時は接尾辞）→ `firebase apps:create android space.riinswork.missririca` → `firebase apps:sdkconfig android` → google-services.json を android/app/ へ（gitignore）。service account は `gcloud iam service-accounts keys create` → 即 `wrangler secret put FCM_SERVICE_ACCOUNT` → 鍵ファイル削除。
+**気になっていること**: FCM を使うには Firebase コンソール側で Cloud Messaging API (V1) が自動有効のはず。だめなら gcloud services enable fcm.googleapis.com。
