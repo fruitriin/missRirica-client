@@ -124,7 +124,7 @@ async function ensurePushSubscription(entry) {
 			return;
 		}
 		const cap = window.Capacitor;
-		if (cap?.getPlatform == null || cap.getPlatform() !== 'android') return;
+		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return;
 		const messaging = cap.Plugins?.FirebaseMessaging;
 		if (messaging == null) return;
 		const { token } = await messaging.getToken();
@@ -141,7 +141,9 @@ async function ensurePushSubscription(entry) {
 async function subscribePush(entry) {
 	try {
 		const cap = window.Capacitor;
-		if (cap?.getPlatform == null || cap.getPlatform() !== 'android') return;
+		// web（開発プレビュー等）では何もしない。iOS / Android はプラグインがあれば購読する
+		// （iOS シミュレータは APNs を受けられないため getToken が失敗し、通知なしで続行になる）
+		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return;
 		// バンドラ無し構成では、ネイティブ登録済みプラグインに Capacitor.Plugins でアクセスする
 		const messaging = cap.Plugins?.FirebaseMessaging ?? cap.registerPlugin?.('FirebaseMessaging');
 		if (messaging == null) {

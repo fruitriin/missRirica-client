@@ -37,6 +37,16 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         // Called when the application is about to terminate. Save data if appropriate. See also applicationDidEnterBackground:.
     }
 
+    // APNs デバイストークンを Capacitor 経由でプラグイン（FirebaseMessaging）へ渡す。
+    // これが無いと iOS で FCM トークンが確定しない
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        NotificationCenter.default.post(name: .capacitorDidRegisterForRemoteNotifications, object: deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        NotificationCenter.default.post(name: .capacitorDidFailToRegisterForRemoteNotifications, object: error)
+    }
+
     // NOTE: UIScene ライフサイクル採用後、以下2つの URL / Universal Link ハンドラは
     // 呼ばれない（SceneDelegate 側が受ける）。Capacitor テンプレート由来のまま残している
 
