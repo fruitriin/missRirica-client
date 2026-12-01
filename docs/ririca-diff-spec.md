@@ -84,9 +84,13 @@ v1.5 での該当差分:
 | `src/miauth.ts`（新規） | MiAuth フロー（authUrl / getToken）の独自実装 |
 | `pages/welcome.vue` ほか | エントランスを Ririca 用に置換（利用規約チェック・言語選択） |
 
-2.0 での実装方針: ログイン前 UI はシェル側（fork 外）に置けないか最初に検討する。
-1.7 が実証した「未ログイン時はランチャ画面だけ表示し、アプリ本体を起動しない」方式なら
-MkSignin の置換自体が不要になる可能性がある。MiAuth を第一候補、トークン直入力をフォールバックに。
+2.0 での実装結果（Phase 2、`ririca/token-signin` コミット `33e2d2f43c`）:
+**MkSignin の置換は不要と確定**。ログインはシェルのランチャ（アカウント台帳 + トークン入力）が担い、
+fork 側は signin の入口2つ（MkVisitorDashboard.signin / pleaseLogin）を standalone 時に
+`window.__ririca.openLauncher()` へ委譲するだけ（+33行。`utility/ririca-bridge.ts` を
+ブリッジのハブとして新設し、フック無しでは従来ダイアログにフォールバック = 挙動不変）。
+同一サーバーのアカウント追加用 MkSigninDialog（accounts.ts）は据え置き。
+MiAuth 導線は未実装（将来、ランチャ側の改善として検討する。fork 差分は不要の見込み）。
 
 ### U4: multi-account（インスタンス横断のアカウント管理）
 
@@ -99,12 +103,20 @@ v1.5 での該当差分:
 | `components/MkMenu.vue` | ユーザーメニューに host 表示 |
 | `theme-store.ts` / `pizzax.ts` | サーバーレジストリ同期を無効化（インスタンス間で共有できないため） |
 
-2.0 での実装方針: アカウント一覧（instanceUrl + token）の管理はシェル側で持ち、
-切替＝メタ注入し直してリロード。fork 側はレジストリ同期の無効化（または
-インスタンスごとの分離）のみ。v2-master に localStorage スキーマの叩き台あり
-（`usersStorage.users: Record<UserId,{url,accessToken}>` + `mainUserId`）。
+2.0 での実装結果（Phase 2、シェル側のみ・fork 差分ゼロ）:
+シェルの台帳 `ririca:accounts`（`{id, instanceUrl, username, name, avatarUrl, account}[]` +
+`ririca:activeAccountId`）で複数サーバー × 複数アカウントを管理し、ランチャがサーバー別に
+グルーピング表示。切替 = メタ + `localStorage['account']` 書き換え + リロード。
+接続先が変わるブートでは本家のインスタンスキャッシュ（`instance` / `instanceCachedAt`）を
+シェルが破棄して混線を防ぐ。frontend には現在のアカウントしか注入しないため、投稿画面の
+アカウントスイッチに他サーバーが現れない（**設計上**の帰結。必須要項6）。
+レジストリ同期（theme-store / pizzax）のインスタンス間の混線は未観測 — 発生したら
+キャッシュ破棄リストの拡張で対応する。
 
 ### U5: native-hooks + push（ネイティブ統合）
+
+> ブリッジの実体は U3 で新設した `frontend/src/utility/ririca-bridge.ts`（`ririca/token-signin`）に
+> ある。U5 のフックを増やすときはこのファイルに集約する。
 
 v1.5 での該当差分（**2.0 ではこの方式を採らない**）:
 
@@ -119,9 +131,19 @@ v1.5 での該当差分（**2.0 ではこの方式を採らない**）:
 権限まわりの実装はすべてシェル側。push の中継サーバーは riin-service に新設
 （v1.5 は heroku、v2 試作は Supabase Edge Function だった）。
 
-### U6: mobile-ui（UI 小改修群）
+### U6: store-compliance（規約系）+ mobile-ui（UI 小改修群）
 
-v1.5 での該当差分（各々独立・小規模）:
+**実装済み**（Phase 2、`ririca/store-compliance` コミット `108e7a8803`）:
+シェル実行時のみ（判定は「`url !== window.location.origin` かつ `'__ririca' in window`」—
+U2 のオリジン比較にシェルのブリッジ存在を重ねた条件。リバプロ等の通常 Web 配信を誤爆しない。
+裏返しに、シェル以外の standalone 静的配信では非表示は効かない）、
+寄付ダイアログ・AGPL§13 ソース通知ポップアップ（必須要項2。同等案内は about に常設）・
+about の寄付リンク・visitor の登録導線（MkVisitorDashboard / visitor.vue ヘッダ）を非表示にする。
+判定式は各ファイルに重複して書く方針（ブランチ間のコンフリクト回避を優先。5箇所）。
+
+**未実装**（`ririca/mobile-ui` として将来実装）:
+
+v1.5 での該当差分（各々独立・小規模、残りは `ririca/mobile-ui` として将来実装）:
 
 - `ui/_common_/common.vue`: StreamIndicator・ローディングバー抑制
 - `components/MkDonation.vue`: 寄付誘導 → MissRirica の使い方リンクに差替
@@ -129,7 +151,7 @@ v1.5 での該当差分（各々独立・小規模）:
 - `ui/visitor/b.vue`: GitHub リンクを Misskey/MissRirica の2択ポップアップに
 - 実績アイコン・バッジ色の変更、`$i?.policies?.` のオプショナル化 ほか
 
-2.0 での実装方針: 1本の `ririca/mobile-ui` ブランチにまとめる。個々は現物を見て取捨選択。
+2.0 での方針: 1本の `ririca/mobile-ui` ブランチにまとめる。個々は現物を見て取捨選択。
 
 ## v1.5 差分のうち捨てるもの
 

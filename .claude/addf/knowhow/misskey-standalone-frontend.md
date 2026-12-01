@@ -95,6 +95,18 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
    POST すれば事前検証できる
 4. 前提: アプリ側に ATS の localhost サブドメイン例外が入っていること（上記）
 
+## fork 機能ブランチの実装パターン（Phase 2 で確立）
+
+- **standalone 判定の最小パターン**: 各ファイルで
+  `import { url } from '@@/js/config.js';` + `const isStandaloneServing = url !== window.location.origin;`
+  （`<script setup>` 内でもテンプレートから参照できる）。config.ts に手を入れないので
+  ブランチ同士が衝突せず、メタ無し配信では自動的に false = 挙動不変。rebase 耐性 2行
+- **シェル委譲のハブ**: `packages/frontend/src/utility/ririca-bridge.ts`（`ririca/token-signin` で新設）に
+  `window.__ririca` の型と `openRiricaLauncher()` を集約。今後のシェル委譲フック
+  （push 購読・テーマ連動など）はこのファイルに足す
+- Vue ファイル編集時の罠: Read 表示上タブが半角スペースに見えて Edit の old_string 一致に失敗する
+  ことがある。`od -c` で生バイトを確認する
+
 ## 注意点・制約
 
 - `pages/auth.vue` / `pages/miauth.vue` は location 依存 — U3（ログイン導線）で要設計

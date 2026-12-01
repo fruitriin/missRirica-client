@@ -25,3 +25,4 @@
 |---|---|---|
 | 0 | [0001-phase0-cross-origin-spike.md](.claude/addf/plans/0001-phase0-cross-origin-spike.md) | 完了（**Go 判定**。Q1 は回答済み: fork 機能ブランチとして保持（b）） |
 | 1 | [0002-phase1-foundation.md](.claude/addf/plans/0002-phase1-foundation.md) | 完了（2026-12-01。機能ブランチ2本・統合スクリプト実働・Capacitor シェルでログイン→TL 実証） |
+| 2 | [0005-phase2-store-compliance-login-multiaccount.md](.claude/addf/plans/0005-phase2-store-compliance-login-multiaccount.md) | 完了（2026-12-01。必須要項6点を実装・E2E 済み。今後の課題は Plan 末尾） |

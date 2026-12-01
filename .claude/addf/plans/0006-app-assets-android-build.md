@@ -1,6 +1,6 @@
 # Plan 0006: アプリアセットの差し替えと Android ビルドの実働確認
 
-## 実装状況: 未着手
+## 実装状況: 一部完了（2026-12-01。項目1 完了。項目2 は Android SDK / Java 未導入でブロック — オーナー判断待ち）
 
 owner_feedback: 待ち
 feedback_ask: アイコン・スプラッシュは 1.x 資産の流用か 2.0 で新調か
@@ -52,9 +52,9 @@ Android はログイン→TL 表示まで一巡する。
 
 ## 完了条件
 
-- [ ] アイコン・スプラッシュ・表示名が MissRirica のものになっている <!-- human-judgment -->
+- [x] アイコン・スプラッシュ・表示名が MissRirica のものになっている <!-- human-judgment --> （1.x の 1024px アイコン流用。docs/images/phase2-app-icon.png）
 - [ ] Android ビルドが通り、エミュレータでログイン→TL 表示まで動く
-- [ ] CLAUDE.repo.md にアセット生成手順と Android ビルドコマンドが記載されている
+- [ ] CLAUDE.repo.md にアセット生成手順と Android ビルドコマンドが記載されている（アセット手順は記載予定・Android はブロック解除後）
 
 ## AI 実装時間見積もり
 

@@ -15,7 +15,8 @@ MissRirica 2.0 は2つのリポジトリで構成されます。
 misskey4ririca（standalone リポジトリ）
 ├── ririca/instance-origin-decouple   ← rebase 前提の機能ブランチ群（資産）
 ├── ririca/standalone-frontend
-├── ririca/token-signin               （予定: U3）
+├── ririca/store-compliance
+├── ririca/token-signin
 ├── ririca/native-hooks               （予定: U5）
 ├── ririca/push-hooks                 （予定: U5）
 ├── ririca/mobile-ui                  （予定: U6）
@@ -65,8 +66,8 @@ missRirica-client（このリポジトリ）
 | Phase | 内容 | 状態 |
 |---|---|---|
 | 0 | 検証スパイク: メタ注入+2行パッチでクロスオリジンログインが通るか（CORS/WS/認証） | **完了（Go 判定）** |
-| 1 | 土台: 機能ブランチ2本・統合スクリプト・Capacitor 7 シェル | 進行中（実装済み。残りはログイン→TL の実地確認） |
-| 2 | コア: standalone-frontend / token-signin / マルチアカウント | 未着手 |
+| 1 | 土台: 機能ブランチ・統合スクリプト・Capacitor 7 シェル | **完了**（ログイン→TL・WS まで実証） |
+| 2 | コア: ストア規約対応・ログイン導線・マルチアカウント | **完了**（必須要項6点。残課題は Plan 0005 末尾） |
 | 3 | ネイティブ統合: native-hooks / push（riin-service 連携） | 未着手 |
 | 4 | 磨き: mobile-ui / i18n / 実機確認 | 未着手 |
 | 5 | リリース: CI・ストア審査 | 未着手 |

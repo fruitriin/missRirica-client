@@ -17,6 +17,9 @@ const ACTIVE_KEY = 'ririca:activeAccountId';
 const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
+// 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
+// アプリ内でのサインアウト（またはトークン失効による自動サインアウト）とみなす
+const EXPECT_ACCOUNT_KEY = 'ririca:expectAccountId';
 
 const launcherEl = document.getElementById('launcher');
 const accountsEl = document.getElementById('account-list');
@@ -33,10 +36,23 @@ function showError(message) {
 
 // ---- 台帳 ----------------------------------------------------------------
 
+function isValidEntry(entry) {
+	if (entry == null || typeof entry !== 'object') return false;
+	if (typeof entry.id !== 'string' || typeof entry.instanceUrl !== 'string') return false;
+	if (entry.account == null || typeof entry.account !== 'object' || typeof entry.account.token !== 'string') return false;
+	try {
+		new URL(entry.instanceUrl);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 function loadAccounts() {
 	try {
 		const parsed = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? '[]');
-		return Array.isArray(parsed) ? parsed : [];
+		// 壊れた要素は捨てる（1件の破損で起動不能にならないように）
+		return Array.isArray(parsed) ? parsed.filter(isValidEntry) : [];
 	} catch {
 		return [];
 	}
@@ -58,6 +74,11 @@ function removeAccount(id) {
 	saveAccounts(loadAccounts().filter((a) => a.id !== id));
 	if (localStorage.getItem(ACTIVE_KEY) === id) {
 		localStorage.removeItem(ACTIVE_KEY);
+	}
+	// この口座でブート済みなら、frontend 側のログイン状態（トークン入り）も残さない
+	if (localStorage.getItem(EXPECT_ACCOUNT_KEY) === id) {
+		localStorage.removeItem('account');
+		localStorage.removeItem(EXPECT_ACCOUNT_KEY);
 	}
 }
 
@@ -123,8 +144,10 @@ async function bootApp(instanceUrl, account) {
 		// frontend がモジュール評価で読む前に揃える
 		if (account != null) {
 			localStorage.setItem('account', JSON.stringify(account));
+			localStorage.setItem(EXPECT_ACCOUNT_KEY, `${instanceUrl}#${account.id}`);
 		} else {
 			localStorage.removeItem('account');
+			localStorage.removeItem(EXPECT_ACCOUNT_KEY);
 		}
 
 		// 接続先が前回と違えば、本家のインスタンスキャッシュを破棄する（混線防止）
@@ -158,8 +181,15 @@ async function bootApp(instanceUrl, account) {
 		window.addEventListener('touchstart', (e) => {
 			if (e.touches.length === 2) {
 				cancelLongPress();
+				// 入力中（下書き等）の誤発火でリロードしないよう、編集中は無効にする
+				const active = document.activeElement;
+				if (active != null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
 				startTouches = [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
-				longPressTimer = window.setTimeout(() => window.__ririca.openLauncher(), 800);
+				longPressTimer = window.setTimeout(() => {
+					if (window.confirm('接続設定（ランチャ）を開きますか？ページを再読み込みします。')) {
+						window.__ririca.openLauncher();
+					}
+				}, 800);
 			} else if (e.touches.length > 2) {
 				cancelLongPress();
 			}
@@ -245,10 +275,15 @@ function renderAccountList() {
 			const openButton = document.createElement('button');
 			openButton.type = 'button';
 			openButton.className = 'account-open';
-			if (entry.avatarUrl) {
+			let safeAvatarUrl = null;
+			try {
+				const u = new URL(entry.avatarUrl ?? '');
+				if (u.protocol === 'https:' || u.protocol === 'http:') safeAvatarUrl = u.href;
+			} catch { /* avatar なし扱い */ }
+			if (safeAvatarUrl) {
 				const avatar = document.createElement('img');
 				avatar.className = 'account-avatar';
-				avatar.src = entry.avatarUrl;
+				avatar.src = safeAvatarUrl;
 				avatar.alt = '';
 				openButton.appendChild(avatar);
 			}
@@ -308,7 +343,10 @@ async function handleSubmit(event) {
 				const body = await res.json().catch(() => null);
 				throw new Error(body?.error?.message ?? `認証に失敗しました（HTTP ${res.status}）`);
 			}
-			const me = await res.json();
+			const me = await res.json().catch(() => null);
+			if (typeof me?.id !== 'string' || typeof me?.username !== 'string') {
+				throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
+			}
 			const entry = toEntry(instanceUrl, { ...me, token });
 			upsertAccount(entry);
 			localStorage.setItem(ACTIVE_KEY, entry.id);
@@ -347,11 +385,24 @@ migrateLegacy();
 const forceLauncher = new URLSearchParams(location.search).has('launcher')
 	|| sessionStorage.getItem(FORCE_LAUNCHER_KEY) === '1';
 sessionStorage.removeItem(FORCE_LAUNCHER_KEY);
+if (new URLSearchParams(location.search).has('launcher')) {
+	// クエリが残ると以後のリロードが常にランチャになるので消す
+	history.replaceState(null, '', location.pathname);
+}
+
+// アプリ内でサインアウトされていたら（account が消えている）、台帳からの自動復活はせず
+// ランチャに戻す。トークン失効 → frontend の自動サインアウトのループもここで止まる
+const expectedAccountId = localStorage.getItem(EXPECT_ACCOUNT_KEY);
+const signedOutInApp = expectedAccountId != null && localStorage.getItem('account') == null;
+if (signedOutInApp) {
+	localStorage.removeItem(ACTIVE_KEY);
+	localStorage.removeItem(EXPECT_ACCOUNT_KEY);
+}
 
 const activeEntry = loadAccounts().find((a) => a.id === localStorage.getItem(ACTIVE_KEY));
 const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
 
-if (forceLauncher) {
+if (forceLauncher || signedOutInApp) {
 	showLauncher();
 } else if (activeEntry != null) {
 	bootApp(activeEntry.instanceUrl, activeEntry.account);
