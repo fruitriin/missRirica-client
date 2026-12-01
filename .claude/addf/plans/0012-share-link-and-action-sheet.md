@@ -1,6 +1,8 @@
 # Plan 0012: シェアリンク対応（URL スキーマとアクションシートから投稿画面へ）
 
-## 実装状況: Phase A 完了（2026-12-02）— スキーマ・Android 共有シート・ActionSheet 選択・/share 着地を実装し、iOS シミュレータで E2E（単一・複数アカウント・dev1 への実投稿）済み。Android は assembleDebug 通過（実機/エミュレータの共有シート実操作は未実施）。Phase B（iOS Share Extension）は要オーナー確認1の判断待ち
+## 実装状況: Phase A + B + 画像共有 実装済み（2026-12-02）— Phase A（スキーマ・ActionSheet 選択・/share 着地）に加え、iOS Share Extension（App Group + RiricaShare ローカルプラグイン）と画像共有（拡張/Android から受領 → 選択アカウントのドライブへアップロード → fileIds で添付）を実装。シミュレータ E2E: 写真アプリ → 共有シートの MissRirica → アプリへ戻る（コールドスタート / resume の両経路）→ 選択 → 画像添付の投稿フォーム → dev1 へ実投稿まで確認。
+**既知の制限**: 拡張 → 本体の自動起動（responder chain openURL）はシミュレータで不発。拡張は「MissRirica を開くと投稿画面になります」と案内し、ユーザーがアプリを開くと着地する（実機での自動起動は TestFlight で要確認）。
+**残作業**: TestFlight 配布対応 — Apple Developer ポータルでの App Group 識別子（group.space.riinswork.missririca）と拡張 Bundle ID（space.riinswork.missririca.share）の登録、fastlane レーンの拡張署名（sigh）対応。Android の共有シート実操作検証（ビルドは通過）。
 
 > 出典: オーナー指示（2026-12-02、「任意のスキーマから投稿画面を開いて、目的のサーバーの
 > 目的のユーザーの投稿画面を開いて本文にペーストしたい。アクションシート対応も」）

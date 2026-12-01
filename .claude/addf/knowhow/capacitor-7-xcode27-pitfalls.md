@@ -96,6 +96,29 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
   参照するため、シェルオリジンでは 404 になる。img の error を capture で拾い接続先
   インスタンスの同パスへ1回だけ差し替える（launcher.js。`<img>` 表示に CORS 不要）
 
+## Share Extension とローカルプラグイン（Plan 0012 Phase B、2026-12-02）
+
+- **アプリ内ローカルプラグイン（CAPPlugin + CAPBridgedPlugin）は自動登録されない**。
+  `Capacitor.Plugins.X` が undefined のまま静かに失敗する。CAPBridgeViewController
+  サブクラスの `capacitorDidLoad` で `bridge?.registerPluginInstance(XPlugin())` を呼ぶ
+  （ViewController.swift に実装例）。npm 配布のプラグインと違い sync では配線されない
+- **@capacitor/app は Capacitor 3 以降コアではない**。appUrlOpen / getLaunchUrl には
+  npm install @capacitor/app + sync が必要（未導入だと URL イベントが一切来ない）
+- **Share Extension ターゲットの追加は xcodeproj gem（fastlane の bundle に同梱）で
+  スクリプト化できる**（ios/App/add_share_extension.rb、冪等）。罠: `new_target` は
+  `PRODUCT_NAME` を設定せず、空のまま `.appex` を生成して
+  「Multiple commands produce …/.appex」で落ちる → `PRODUCT_NAME = $(TARGET_NAME)` を明示する
+- **拡張 → 本体の起動（responder chain の openURL トリック）はシミュレータ（iOS 26）では
+  不発**だった。本体側の受け皿を3経路（起動時 / appUrlOpen / resume）に置いておけば、
+  ユーザーが手でアプリへ戻るだけで着地する。拡張の UI は「MissRirica を開くと投稿画面に
+  なります」の案内を出して completeRequest する
+- App Group（group.space.riinswork.missririca）はシミュレータでは追加作業なしで有効。
+  実機 / TestFlight では Apple Developer ポータルでの App Group 識別子の登録と
+  拡張用プロファイル（sigh）が必要になる（未実施 — Plan 0012 の残作業）
+- デバッグ: App Group の UserDefaults は
+  `xcrun simctl get_app_container <udid> <bundle> groups` のパスから読めるが、
+  **cfprefsd のフラッシュ前はディスクの plist が空に見える**ことがある（アプリからは見える）
+
 ## プロジェクトへの適用
 
 - missRirica-client の iOS プロジェクトは SPM 構成で、ここに書いた対応がすべて入っている。

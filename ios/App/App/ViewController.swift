@@ -38,6 +38,8 @@ class ViewController: CAPBridgeViewController {
 	// 最初に親が付いていたタイミングで一度だけ適用する
 	override func capacitorDidLoad() {
 		super.capacitorDidLoad()
+		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
+		bridge?.registerPluginInstance(RiricaSharePlugin())
 		constrainWebViewIfReady()
 	}
 

@@ -1234,32 +1234,86 @@ function parseShareUrl(urlStr) {
 	return share;
 }
 
-// コールドスタートの起動 URL と、起動中の appUrlOpen の両方を拾う
+// Share Extension（iOS）/ ネイティブ側（Android）が置いた共有ペイロードを取り込む。
+// 画像は base64 で受け、このページ内に限り保持する（sessionStorage のクォータに
+// 乗せない。/share への遷移前にアップロードして fileIds に変換するため、
+// ページを跨いで持ち越す必要がない）
+let pendingNativeImages = null;
+
+async function collectNativeShare() {
+	try {
+		const plugin = window.Capacitor?.Plugins?.RiricaShare;
+		if (plugin?.consumePendingShare == null) return null;
+		const { share } = await plugin.consumePendingShare();
+		if (share == null || typeof share !== 'object') return null;
+		return share;
+	} catch {
+		return null;
+	}
+}
+
+// スキーマ URL とネイティブ経由ペイロードを pendingShare に合流させる
+function stashShare(urlShare, nativeShare) {
+	if (urlShare == null && nativeShare == null) return false;
+	const share = { ...(urlShare ?? {}) };
+	if (nativeShare != null) {
+		for (const key of ['text', 'url', 'title']) {
+			if (typeof nativeShare[key] === 'string' && nativeShare[key] !== '') share[key] = nativeShare[key];
+		}
+		if (Array.isArray(nativeShare.images) && nativeShare.images.length > 0) {
+			pendingNativeImages = nativeShare.images;
+		}
+	}
+	if (share.text == null && share.url == null && share.title == null && pendingNativeImages == null) return false;
+	sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
+	return true;
+}
+
+// コールドスタートの起動 URL・起動中の appUrlOpen・Share Extension の置き土産を拾う
 async function setupNativeShare() {
 	try {
 		const cap = window.Capacitor;
 		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return;
 		const appPlugin = cap.Plugins?.App ?? cap.registerPlugin?.('App');
 		if (appPlugin == null) return;
-		appPlugin.addListener('appUrlOpen', ({ url }) => {
-			const share = parseShareUrl(url);
-			if (share == null) return;
+		appPlugin.addListener('appUrlOpen', async ({ url }) => {
 			// この URL は getLaunchUrl からも見えることがあるため、処理済みとして記録する
 			// （/share へ遷移したあとのリロードで選択をやり直させない）
 			sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, url);
-			sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
-			routeShare();
+			if (stashShare(parseShareUrl(url), await collectNativeShare())) routeShare();
+		});
+		// フォアグラウンド復帰時も App Group を確認する（拡張からの起動が
+		// 効かなかった環境で、手動でアプリに戻ったときの受け皿）
+		appPlugin.addListener('resume', async () => {
+			if (stashShare(null, await collectNativeShare())) routeShare();
 		});
 		const launch = await appPlugin.getLaunchUrl?.();
 		const launchUrl = launch?.url ?? '';
 		// getLaunchUrl は同じセッション中ずっと同じ URL を返すので、一度扱った
 		// 起動 URL はリロードを跨いで無視する（/share 遷移後の再発火を防ぐ）
-		if (launchUrl !== '' && sessionStorage.getItem(LAUNCH_SHARE_HANDLED_KEY) !== launchUrl) {
-			sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, launchUrl);
-			const share = parseShareUrl(launchUrl);
-			if (share != null) sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
-		}
+		const urlShare = (launchUrl !== '' && sessionStorage.getItem(LAUNCH_SHARE_HANDLED_KEY) !== launchUrl)
+			? (sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, launchUrl), parseShareUrl(launchUrl))
+			: null;
+		stashShare(urlShare, await collectNativeShare());
 	} catch { /* 共有が拾えなくても通常起動は続ける */ }
+}
+
+// 共有画像を選択アカウントのドライブへアップロードして fileId を返す
+async function uploadShareImage(entry, image) {
+	const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
+	const blob = new Blob([bytes], { type: image.type || 'application/octet-stream' });
+	const form = new FormData();
+	form.set('i', entry.account.token);
+	form.set('file', blob, image.name || 'share-image');
+	const res = await fetch(`${entry.instanceUrl}/api/drive/files/create`, {
+		method: 'POST',
+		body: form,
+		signal: AbortSignal.timeout(60_000),
+	});
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	const json = await res.json().catch(() => null);
+	if (typeof json?.id !== 'string') throw new Error('アップロード応答が不正です');
+	return json.id;
 }
 
 // 共有先アカウントを選ぶ。ネイティブは ActionSheet、プラグインが無い開発プレビューは
@@ -1295,8 +1349,16 @@ async function routeShare() {
 	}
 	const accounts = loadAccounts();
 	if (accounts.length === 0) {
-		// pendingShare は残したままにする: ログイン後の起動で投稿画面に着地する
-		showSystemToast('共有を受け取りました。ログインすると投稿画面が開きます');
+		// pendingShare（テキスト分）は残したままにする: ログイン後の起動で投稿画面に着地する。
+		// 画像はページを跨いで保持できないためここで手放す
+		showSystemToast(pendingNativeImages != null
+			? '共有を受け取りました。ログイン後に投稿画面が開きます（画像はもう一度共有してください）'
+			: '共有を受け取りました。ログインすると投稿画面が開きます');
+		pendingNativeImages = null;
+		// 画像しかない共有はテキスト分が空なので持ち越さない
+		if (share.text == null && share.url == null && share.title == null) {
+			sessionStorage.removeItem(PENDING_SHARE_KEY);
+		}
 		return false;
 	}
 	let target = share.account != null ? accounts.find((a) => a.id === share.account) : null;
@@ -1314,12 +1376,29 @@ async function routeShare() {
 		return false;
 	}
 	sessionStorage.removeItem(PENDING_SHARE_KEY);
-	localStorage.setItem(ACTIVE_KEY, target.id);
-	sessionStorage.removeItem(VISITOR_KEY);
 	const query = new URLSearchParams();
 	for (const key of ['text', 'url', 'title']) {
 		if (share[key] != null) query.set(key, share[key]);
 	}
+
+	// 画像は遷移前に（このページで）選択アカウントのドライブへ上げ、fileIds で渡す
+	const images = pendingNativeImages;
+	pendingNativeImages = null;
+	if (images != null && images.length > 0) {
+		showSystemToast(`画像をアップロードしています…（${images.length}件）`);
+		try {
+			const fileIds = [];
+			for (const image of images) {
+				fileIds.push(await uploadShareImage(target, image));
+			}
+			query.set('fileIds', fileIds.join(','));
+		} catch (error) {
+			showSystemToast(`画像のアップロードに失敗しました（${String(error?.message ?? error)}）。テキストのみで続行します`);
+		}
+	}
+
+	localStorage.setItem(ACTIVE_KEY, target.id);
+	sessionStorage.removeItem(VISITOR_KEY);
 	location.href = `/share?${query.toString()}`;
 	return true;
 }

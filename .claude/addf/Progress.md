@@ -191,6 +191,20 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 
 #### 日記
 
+##### 2026-12-02 01:45 — Phase B + 画像共有も完了（オーナー指示「PhaseBへ　あと画像も」）
+**やったこと**: Share Extension ターゲット（xcodeproj gem スクリプトで追加・冪等）、App Group、
+RiricaShare ローカルプラグイン（iOS/Android）、画像のドライブアップロード → fileIds 添付を実装。
+sim E2E: 写真 → 共有シート → アプリへ戻る（コールドスタート / resume 両経路）→ 選択 →
+画像添付フォーム → dev1 実投稿。踏んだ罠3つ（ローカルプラグイン要 registerPluginInstance /
+new_target の PRODUCT_NAME 欠落 / 拡張→本体 openURL 不発）は knowhow
+（capacitor-7-xcode27-pitfalls.md）に記録済み。
+**今の見立て**: 残りは TestFlight 配布対応（ポータルで App Group + 拡張 Bundle ID 登録、
+fastlane の拡張署名）と Android 実操作検証。自動起動の不発は実機で再確認の価値あり。
+**次の自分へ**: fastlane レーンは現状 App 単体の sigh/export 前提。拡張を含める改修前に
+ポータル登録（オーナー操作の可能性）を確認すること。sim の写真に検証用画像1枚を追加済み。
+**気になっていること**: 拡張の openURL トリックが実機でも不発なら、審査リスクも消えるので
+いっそ fallback 一本に割り切ってよいかもしれない。
+
 ##### 2026-12-02 01:20 — Phase A 完了
 **やったこと**: 上記チェックリストを一気通貫。アカウント追加（pushtest01、dev 公開値）も
 実機ランチャの新タブ UI で行い、タブ・URL 相互同期・背景の実機表示も同時に確認できた。
