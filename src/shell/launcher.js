@@ -406,6 +406,78 @@ async function detectVariant(instanceUrl, variants) {
 	}
 }
 
+// ---- インスタンス別ストレージ分離（オーナー指示 2026-12-01） ----------------
+// 全インスタンスが同一オリジンの WebView を共有するため、frontend が使う
+// localStorage のキー（ririca:* 以外すべて）を「プロファイル」としてインスタンスごとに
+// 退避・復元する。IndexedDB は中身のスナップショットが現実的でないため、
+// インスタンスが変わるときに削除する（同一インスタンス内のアカウント切替では保持。
+// 失うのは絵文字一覧などのキャッシュで、次回ブートで再取得される）
+
+const PROFILE_PREFIX = 'ririca:profile:';
+
+function listFrontendKeys() {
+	const keys = [];
+	for (let i = 0; i < localStorage.length; i++) {
+		const key = localStorage.key(i);
+		if (key != null && !key.startsWith('ririca:')) keys.push(key);
+	}
+	return keys;
+}
+
+function snapshotFrontendStorage(instanceUrl) {
+	const data = {};
+	for (const key of listFrontendKeys()) data[key] = localStorage.getItem(key);
+	const profileKey = PROFILE_PREFIX + instanceUrl;
+	try {
+		localStorage.setItem(profileKey, JSON.stringify(data));
+	} catch (error) {
+		// 容量超過時は他インスタンスのプロファイルを古いもの扱いで消して空ける
+		for (let i = localStorage.length - 1; i >= 0; i--) {
+			const key = localStorage.key(i);
+			if (key == null || !key.startsWith(PROFILE_PREFIX) || key === profileKey) continue;
+			localStorage.removeItem(key);
+			try {
+				localStorage.setItem(profileKey, JSON.stringify(data));
+				return;
+			} catch { /* まだ足りなければ次を消す */ }
+		}
+		console.warn('frontend プロファイルの退避に失敗しました（容量超過）', error);
+	}
+}
+
+function restoreFrontendStorage(instanceUrl) {
+	for (const key of listFrontendKeys()) localStorage.removeItem(key);
+	const raw = localStorage.getItem(PROFILE_PREFIX + instanceUrl);
+	if (raw == null) return;
+	try {
+		for (const [key, value] of Object.entries(JSON.parse(raw))) {
+			localStorage.setItem(key, value);
+		}
+	} catch {
+		// 壊れたプロファイルは捨てる（素の状態でブートさせる）
+		localStorage.removeItem(PROFILE_PREFIX + instanceUrl);
+	}
+}
+
+async function wipeIndexedDb() {
+	try {
+		// databases() が無い環境では idb-keyval の既定 DB 名だけを対象にする
+		const dbs = (await window.indexedDB.databases?.()) ?? [{ name: 'keyval-store' }];
+		await Promise.allSettled(dbs.filter((d) => d?.name).map((d) => new Promise((resolve) => {
+			const req = window.indexedDB.deleteDatabase(d.name);
+			req.onsuccess = req.onerror = req.onblocked = () => resolve();
+		})));
+	} catch { /* IndexedDB が使えない環境では何もしない */ }
+}
+
+// 接続先インスタンスが変わるときにストレージのプロファイルを入れ替える
+async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
+	if (prevInstanceUrl === nextInstanceUrl) return;
+	if (prevInstanceUrl != null) snapshotFrontendStorage(prevInstanceUrl);
+	restoreFrontendStorage(nextInstanceUrl);
+	await wipeIndexedDb();
+}
+
 async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
 		const assets = await (await fetch('./ririca-assets.json')).json();
@@ -417,8 +489,16 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		const variant = assets.variants[variantName];
 		if (variant == null) throw new Error(`frontend variant が見つかりません: ${variantName}`);
 
+		// 接続先が前回と違えば、frontend のストレージをインスタンス別プロファイルへ
+		// 入れ替える（localStorage の退避・復元 + IndexedDB の削除）。
+		// 以前の「instance / instanceCachedAt だけ消す」暫定対処はこれで置き換えた。
+		// account の書き込みより先に行うこと（プロファイル復元が上書きしないように）
+		await switchStorageProfile(localStorage.getItem(LAST_BOOT_KEY), instanceUrl);
+		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
+
 		// frontend のログイン状態（本家 accounts.ts の login() と同じ形式）。
-		// frontend がモジュール評価で読む前に揃える
+		// frontend がモジュール評価で読む前に揃える。復元されたプロファイルの
+		// account より台帳の最新を正とする
 		if (account != null) {
 			localStorage.setItem('account', JSON.stringify(account));
 			localStorage.setItem(EXPECT_ACCOUNT_KEY, `${instanceUrl}#${account.id}`);
@@ -426,13 +506,6 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			localStorage.removeItem('account');
 			localStorage.removeItem(EXPECT_ACCOUNT_KEY);
 		}
-
-		// 接続先が前回と違えば、本家のインスタンスキャッシュを破棄する（混線防止）
-		if (localStorage.getItem(LAST_BOOT_KEY) !== instanceUrl) {
-			localStorage.removeItem('instance');
-			localStorage.removeItem('instanceCachedAt');
-		}
-		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
 
 		// シェル連携ブリッジ。fork 側（ririca/token-signin 等）が参照するため boot.js より先に定義する。
 		// listAccounts / switchAccount はアカウントメニュー（本家 accounts.ts getAccountMenu の
