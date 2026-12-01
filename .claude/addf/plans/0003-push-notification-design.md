@@ -1,6 +1,10 @@
 # Plan 0003: プッシュ通知 — FCM 中心の中継構成
 
-## 実装状況: 一部完了（2026-12-01。フェーズ1〜3 実装・Android E2E 済み・iOS 配線済み。残りは iOS 実機での配送確認のみ — Plan 0007 の TestFlight 配布と合流）
+## 実装状況: 完了（2026-12-01。Android E2E・iOS 実機配送まで全フェーズ実証）
+
+最後まで残っていた iOS 実機での配送確認は、Plan 0007（TestFlight 配布）+
+Plan 0008（パスワードログインによるネイティブトークン取得）を経て 2026-12-01 21:53 に
+オーナー実機で受信確認済み。
 
 > 出典: オーナー指示（2026-12-01、「FCM 中心で組む計画で組み直したい」）。
 > 旧版は検討スタブ（中継方式 a/b/c を併記）。方式は **(a) WebPush→FCM 変換中継** に確定した。
@@ -156,7 +160,9 @@ Claude in Chrome（オーナーのブラウザセッション）で進める**:
       **dev 環境の Misskey 本体からの送信のみ、web-push が VAPID subject に https を要求するため
       実射不可** — 本番 https インスタンスでは発生しない制約と確認済み）
 - [x] Android エミュレータで、実購読への送信が端末通知として表示される（docs/images/phase3-push-notification.png）
-- [ ] iOS 実機で同様に通知が表示される <!-- human-judgment -->
+- [x] iOS 実機で同様に通知が表示される <!-- human-judgment -->
+      （2026-12-01 21:53、オーナー実機で受信確認。TestFlight ビルド 2.0.0 (5)・misskey.systems。
+      前提の購読登録は Plan 0008 のパスワードログイン（ネイティブトークン）で成立）
       （2026-12-01 時点で iOS 側の配線は完了: Firebase SDK + GoogleService-Info.plist、
       AppDelegate の APNs トークン転送、aps-environment entitlements、launcher の iOS 解禁。
       シミュレータでは FCM トークンが取れないため通知なしで続行する設計を回帰確認済み。

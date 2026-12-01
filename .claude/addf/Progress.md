@@ -91,15 +91,15 @@
 
 #### サブタスクチェックリスト
 
-- [ ] 項目1: ririca-統合.sh の flavor 対応（--base / --flavor、ririca-main-<flavor> 生成）
-- [ ] misskey submodule にリモート io / mistems を追加・fetch（upstream タグも取得）
-- [ ] flavor ビルドの導線: 統合 → pnpm build → frontends/<flavor>/ へ退避（新スクリプト）
-- [ ] mistems flavor の統合・ビルド（コンフリクト実測を兼ねる）
-- [ ] upstream 安定タグ flavor の統合・ビルド（まず最新 1 本。月次タグの量産はコマンド化して後続）
-- [ ] 項目2+3: build-shell.mjs の variant マップ化と言語間引き（ja-JP / ja-KS / en-US）
-- [ ] 項目4: ランチャの variant 選択（台帳 frontendVariant・/api/meta 自動推奨・手動上書き）
-- [ ] 退行ゲート: 現行相当 flavor で従来どおり起動すること
-- [ ] シミュレータ検証（レーン実行中は sync / xcodebuild を回さないこと）
+- [x] 項目1: ririca-統合.sh の flavor 対応（--base / --flavor、ririca-main-<flavor> 生成。別ベースへは squash merge でなく cherry-pick 方式）
+- [x] misskey submodule にリモート io（MisskeyIO/misskey）/ mistems（mistems/mistems）を追加・fetch。2026 年の月次 latest 安定タグは 7 本（3.2/5.4/6.0/7.0/9.1/10.1/11.1）
+- [x] flavor ビルドの導線: script/build-frontend-flavor.sh と build-all-flavors.sh（済み flavor スキップ・失敗スキップ・cherry-pick 後始末つき）
+- [x] mistems flavor の統合・ビルド成功（fork ブランチ ririca-main-mistems を push 済み）
+- [x] upstream 2026.11.1 flavor 成功（ririca-main-2026.11.1 push 済み）。**残: io と旧タグ 6 本はベース別コンフリクト（store-compliance / instance-origin-decouple）の手動解決が必要**
+- [x] 項目2+3: build-shell.mjs の variant マップ化・言語間引き・絶対パス /vite/ → /vite/<flavor>/ の書き換え（vite base 焼き込み対策。1 variant 200MB → 37MB）
+- [x] 項目4（自動分）: 台帳 frontendVariant・/api/meta からの自動推奨（MISTEMS/-io/近い版）・boot の variant 解決。**残: 手動上書き UI**
+- [x] 退行ゲート: 2026.11.1 variant（既定）で従来どおり起動
+- [x] 検証: ブラウザ E2E + iPhone 17 Pro で dev1 ログイン → mistems variant 自動選択 → MISTEMS frontend 起動を確認
 - [ ] lint・コミット・push・CLAUDE.repo.md 手順追記
 
 #### 日記
@@ -109,6 +109,12 @@
 **今の見立て**: 並行で Plan 0007 セッションが TestFlight レーン（ビルド5）を実行中。`npm run sync` と xcodebuild は共有 DerivedData / public を触って衝突するため、レーン完了通知までは統合・fetch・スクリプト編集・frontend ビルド（misskey/ 内で完結）だけを進める。
 **次の自分へ**: 今日の教訓: 同一チェックアウト並行時は sync↔xcodebuild の重なりが事故る（ハッシュ名ファイル消失）。build:frontend 中の www は触られても良いが、逆は駄目。
 **気になっていること**: io / mistems ベースへの ririca/* squash merge のコンフリクト量が未知。多ければ flavor 別ブランチ分岐（Plan 記載の許容）に切り替える。
+
+##### 2026-12-01 21:50 — 機構を縦に通した（mistems + 2026.11.1 の 2 variant）
+**やったこと**: チェックリスト前半を完遂。踏んだ罠2つ: (1) 別ベースへの squash merge は develop 差分全体を持ち込む → cherry-pick 方式へ転換。(2) vite の base '/vite/' が JS 内に絶対パスで焼き込まれ CSS preload が 404 → variant 配下の全テキストで '/vite/' → '/vite/<flavor>/' 書き換えで解決（fork 変更ゼロ）。
+**今の見立て**: 機構は完成。io と旧タグ 6 本は U ブランチのベース別コンフリクト解決который本質作業（rerere を効かせつつ 1 ベースずつ）。
+**次の自分へ**: 残作業は (a) io / 旧タグの統合コンフリクト解決 → build-all 再実行 (b) ランチャの手動上書き UI (c) 検証マトリクス (d) TestFlight 乗せ。コンフリクトは store-compliance と instance-origin-decouple に出る。
+**気になっていること**: 複数 variant で www が 75MB+（9 variant で ~340MB 見込み）。ストア上限は問題ないが CI/転送時間に効く。
 
 
 ### 現在のタスク: 実機フィードバック対応（セーフエリア・twemoji）— オーナー直接依頼 2026-12-01
@@ -144,58 +150,6 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 **今の見立て**: 重要な制約が判明: Misskey の sw/register は secure:true で、トークン直入力も MiAuth もサードパーティトークンのため**プッシュ購読には使えない**（Plan 0007 セッションが特定。1.x はネイティブトークン方式だったので通っていた）。回避はネイティブトークンの手動取り込み、恒久策は fork 側開放（ririca/push-hooks 復活）か他クライアント方式の調査結果待ち。
 **次の自分へ**: 帯色の theme-color 追従（KVO）はシミュレータで黒のままに見える — 発火条件を要観察。タップ検証時はキーボード出現でレイアウトが動き visitor リンクを誤タップしやすい（press_key return で submit する方が安全）。
 **気になっていること**: MiAuth 主体化とプッシュ不可の組み合わせは UX 上の矛盾になりうる（MiAuth でログイン→通知が来ない）。ランチャでの説明か、ログイン方式ごとの通知可否表示を検討。
-
-### 現在のタスク: Plan 0008 frontend 内ログイン（ネイティブセッション）対応
-
-> 並行: 上の「実機フィードバック対応」タスクは別セッション（Plan 0003 担当）のもの。
-> このタスクは Plan 0008 セッションが src/shell を担当する（ios/・www/ はビルド作業と競合しうるため注意）
-
-#### サブタスクチェックリスト
-
-- [x] 項目1 検証スパイク: クロスオリジン signin の可否
-      → **No-Go**（signin-flow は SigninApiService.ts:85 で ACAO を自オリジン固定。dev1 と misskey.systems の両方で実測確認）
-      → 代替: CapacitorHttp（core 同梱のネイティブ HTTP。CORS の外側）で signin-flow を呼ぶ方式に転換
-- [x] 項目2: パスワードログイン UI とネイティブ HTTP signin（2FA totp 対応・passkey は案内のみ）
-- [x] 項目2: tokenKind の記録（native/miauth/manual）と購読制御（miauth スキップ・403 で pushUnavailable 恒久スキップ）
-- [x] 項目3 最小: アカウント行の「通知オフ」表示（本格的な UI 並び替えはオーナー確認待ちのまま）
-- [x] script/dev-login.mjs（トークンを出力しない検証スクリプト。dev1 で全ステップ OK）
-- [x] 隣接バグ修正: ローカルホストの https 誤補完 / sw/unregister の必須3パラメータ欠落（常時 400）/ ランチャ配下の [hidden] 無効化
-- [x] lint・build:shell 通過
-- [x] シミュレータ E2E（2026-12-01 21:17）: dev1 へのパスワードログイン → TL ブート →
-      **sw/register 成功**（dev1 側に登録が残存することを show-registration で確認）。
-      FCM 配送はシミュレータのトークンを FCM が UNREGISTERED と返し中継が自動削除
-      （設計どおり。APNs 配送はシミュレータ制約 — 実機の human-judgment で確認）
-- [x] 品質ゲート: コードレビュー（Critical/High なし。Medium 3件 — 再ログイン時の
-      native 格下げ防止・CapacitorHttp 応答の JSON.parse 保護・dev-login の本番ガード — を修正、
-      Low も 2FA コードのリセット・FCM トーストの抑制等を反映）、doc レビュー
-      （Plan 本文の旧設計残り W1〜W4 を修正、knowhow へ CapacitorHttp 方式を記録）
-- [x] コミット（__ririca ブリッジ拡張ハンク含む — 親セッションとの合意どおり）
-
-#### 日記
-
-##### 2026-12-01 20:55 — 項目1 スパイク完了、設計転換
-**やったこと**: signin-flow の CORS を実測し、Misskey 本体が応答の ACAO を自オリジン固定にしていることを特定（プロキシではなく SigninApiService の明示実装）。Plan の当初案「visitor で frontend 内ログイン → 台帳取り込み」は現行 Misskey では成立しないと確定。CapacitorHttp（@capacitor/core 同梱、ネイティブ層の HTTP なので CORS 非適用）で signin-flow を直接呼び、シェル自前のパスワードログインフォームでネイティブトークンを得る方式に転換した。
-**今の見立て**: CapacitorHttp は core の iOS framework に同梱確認済み。`Capacitor.Plugins.CapacitorHttp` がブリッジ登録済みかはシミュレータ E2E で確認する（確信度85%）。
-**次の自分へ**: E2E は iOS シミュレータ + dev1.localhost:3080（ATS は localhost サブドメイン許可済み・VAPID 設定済み）。user01 のパスワードが不明なら dev 管理 API でテストユーザーを作る。
-**気になっていること**: パスキー必須アカウントと signin CAPTCHA 有効インスタンスは非対応のまま（エラー文言で案内）。項目3 の本格 UI はオーナー確認待ち。
-
-##### 2026-12-01 21:40 — dev-login スクリプト化と隣接バグ3件（フォークセッションで実施）
-**やったこと**: E2E 中にトークンファイルの読み出しがクラシファイアに止められた件を受け、オーナーと相談のうえ「signin → トークン → sw/register 検証」を script/dev-login.mjs に閉じ込めた（固定テストユーザー pushtest01 を招待コード経由で自動作成。値は出力しない。dev1 で全ステップ OK）。過程で3件の隣接バグを修正: (1) スキーム無しローカルホストが https に補完され SSL エラー（シミュレータ E2E の失敗の有力原因 — normalizeInstanceUrl を http に倒した）(2) sw/unregister は endpoint/auth/publickey の3点必須で、既存実装は endpoint のみ送信 → 常に 400 で保留リスト行き（entry.push に鍵を保存し3点送付に修正）(3) ランチャの label スタイルが [hidden] を打ち消し確認コード欄が常時表示（#launcher [hidden] で対処）。lint・build:shell 通過。
-**今の見立て**: シミュレータの前回の失敗（SOMETHING_HAPPENED_IN_PROMISE）は https 誤補完で dev1 に SSL 接続しようとしたのが有力原因。(1) の修正後に再試行すれば通る見込みが高い（確信度75%）。
-**次の自分へ**: npm run sync → シミュレータ再ビルド → クリーン再インストール → パスワードログイン E2E の再試行から。resubscribe 後は relay KV に dev1 の購読が残るので、終わったら掃除を忘れずに。トークンや dev パスワードの値はチャット・ツール入力に出さず、dev-login.mjs か page.evaluate 内で完結させる（my-environment.md の再発防止に準拠）。
-**気になっていること**: 未コミット差分が大きくなっている（私の Plan 0008 分 + 親セッションの __ririca ブリッジ拡張ハンク。コミット時は後者を含めてメッセージに明記する約束）。
-
-##### 2026-12-01 21:35 — シミュレータ E2E 成功、品質ゲート完了
-**やったこと**: 再ビルド後の E2E で dev1 へのパスワードログイン → TL ブートが成功（https 誤補完の修正が効いた）。「購読が作成直後に削除される」現象は、sw/register 成功後の初回配送で FCM がシミュレータのトークンを UNREGISTERED と返し中継が自動削除したもの（dev1 側に登録が残っていることを show-registration で確認 = クライアント経路は完動）。レビュー2種の指摘を反映: M1 native 格下げ防止、M2 JSON.parse 保護、M3 dev-login の本番ガード、L4/L7/L8、doc W1〜W4（Plan 本文の旧設計を実装に合わせて全面更新）、S1〜S3（knowhow に CapacitorHttp 方式・sw/unregister 3点必須・シミュレータ E2E の読み方を記録）。
-**今の見立て**: Plan 0008 の残りは「実機で通知受信」（human-judgment）と項目3 の UI 並び（オーナー確認）のみ。TestFlight 次回ビルドにこの差分が乗れば実機確認できる。
-**次の自分へ**: 実機確認の前に fastlane ios beta の再実行が要る（この差分は www 再組み立て済みだが TestFlight 未反映）。misskey.systems で実機確認する際は、オーナーに「パスワードでログイン」経路を使ってもらうこと（MiAuth では通知不可）。
-**気になっていること**: 2FA（totp）の実フローとパスキーアカウントの文言は実機未確認。CapacitorHttp の例外形（接続失敗時）が TypeError でない可能性（レビュー M2 後段）は E2E では未遭遇のため残置。
-
-##### 2026-12-01 21:33 — ビルド 5 を TestFlight にアップロード（元セッション）
-**やったこと**: オーナーの指示で 934420cb23（Plan 0008 差分 + ブリッジ拡張）を `fastlane ios beta` でアップロード。ビルド番号 5 に自動採番され、aps-environment=production のレーン内検証も通過。
-**今の見立て**: 実機確認の準備が整った。オーナーが TestFlight でビルド 5 に更新 →「パスワードでログイン」で misskey.systems に入り直す → アプリをバックグラウンドにして通知を発生させる、で human-judgment が取れる。
-**次の自分へ**: 通知受信の報告が来たら Plan 0008 完了条件と Plan 0003 の human-judgment を更新し、Progress をアーカイブする。来ない場合は relay のログ（npm run tail）で購読と配送のどこで止まるかを切り分ける。
-**気になっていること**: なし。
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）
