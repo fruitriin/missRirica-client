@@ -6,6 +6,15 @@
 	<string>$(CAPACITOR_DEBUG)</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<!-- WKWebView のファイル選択シート等のシステム UI はアプリの宣言言語に従う。
+	     宣言が無いと端末が日本語でも英語に落ちる（実機フィードバック 2026-12-01） -->
+	<key>CFBundleAllowMixedLocalizations</key>
+	<true/>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>ja</string>
+	</array>
 	<key>CFBundleDisplayName</key>
         <string>MissRirica</string>
 	<key>CFBundleExecutable</key>
