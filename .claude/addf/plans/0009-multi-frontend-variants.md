@@ -94,6 +94,29 @@
 - 検証マトリクス: 各 variant × { dev1（MISTEMS）, misskey.io（visitor 閲覧）, 本家系インスタンス } で
   起動 → TL 表示。E2E（ログイン・投稿・プッシュ）は MISTEMS 系を一次とする
 
+## 実態分布に基づく同梱候補（2026-12-01、servers.misskey.ink/stats 上位10）
+
+アクティブ 1,010 サーバーのソフトウェア分布（インスタンス数ベース）:
+
+| # | ソフトウェア | 台数 | share | 同梱判断 |
+|---|---|---|---|---|
+| 1 | misskey-dev/misskey | 786 | 77.8% | **対応済み**（月次 latest 群） |
+| 2 | lqvp/misskey-tempura | 10 | 1.0% | **追加候補 ①**（機能追加の大きい活発 fork。frontend 乖離が見込まれ専用 variant の価値が高い） |
+| 3 | anatawa12/misskey | 8 | 0.8% | 見送り（upstream 追従系 fork。近い upstream 版へのフォールバックで足りる見込み） |
+| 4 | taiyme/misskey | 6 | 0.6% | **追加候補 ②**（UI 改変が知られる fork） |
+| 5 | ZerglingGo/misskey | 5 | 0.5% | 見送り（upstream 追従系とみられる。まずフォールバックで様子見） |
+| 6 | syuilo/misskey | 4 | 0.4% | 対応不要（upstream の旧リポジトリ表記。version 数値で upstream 群へ自然にマッチ） |
+| 7 | Otaku-Social/maniakey | 3 | 0.3% | 見送り（ニッチ。要望が出たら） |
+| 8 | hideki0403/misskey.yukineko.me | 3 | 0.3% | 見送り（個人 fork） |
+| 9 | mistems/mistems | 3 | 0.3% | **対応済み** |
+| 10 | serafuku/misskey | 3 | 0.3% | 見送り（個人 fork） |
+
+- misskey.io（MisskeyIO fork）は台数上位には出ないがユーザー数では最大級のため**対応済み**のまま維持する
+- 見送り組は recommendVariant のフォールバック（版の近い upstream）で受ける。Plan 0010 の
+  報告収集で unknown_fork が多い fork が見えたら昇格を判断する
+- 追加候補の統合時は、各 fork の version サフィックス（tempura / taiyme が /api/meta で何を返すか）を
+  実測して判定テーブルに足すこと
+
 ## 影響範囲
 
 - `script/ririca-統合.sh`、`script/build-shell.mjs`、`package.json`（build:frontend の flavor 引数）
