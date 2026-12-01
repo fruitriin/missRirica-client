@@ -1,0 +1,112 @@
+# Plan 0011: 通知のアカウント別制御とリアクション絵文字の通知反映
+
+## 実装状況: 未着手（2026-12-01 起案、オーナー指示）
+
+> 出典: オーナー指示（2026-12-01、「アカウントごとの通知の有効無効、どの通知を受信するかを
+> 制御したい」「リアクションされたときに通知としてそのリアクションを通知のアイコンまたは
+> 添付画像として採用したい」）
+
+## 関連 Plan・ドキュメント
+
+- [Plan 0003](0003-push-notification-design.md) — WebPush→FCM 中継の設計（relay/ の成立経緯）
+- [Plan 0008](0008-native-session-login.md) — ネイティブセッションログインと push 購読の配線
+- [Plan 0010](0010-variant-telemetry-and-update-tickets.md) — relay への相乗り変更がある場合は干渉に注意
+
+## 目的
+
+1. **アカウントごとの通知制御**: アカウント（= relay 購読）単位で通知のオン/オフと、
+   受信する通知種別（メンション・返信・リノート・リアクション・フォロー等）を選べるようにする
+2. **リアクション絵文字の通知反映**: リアクション通知で、そのリアクション絵文字を
+   通知のアイコンまたは添付画像として表示する
+
+## 設計の要点
+
+### 項目1: relay の配送時フィルタ（②の本体）
+
+通知の抑制はクライアント側では成立しない（FCM の notification ペイロードは OS が直接表示し、
+iOS では Notification Service Extension なしに破棄できない）ため、**relay の配送時に行う**。
+
+- `Subscription` レコードに設定を追加: `filters?: { enabled: boolean; types?: string[] }`
+  （`types` 省略時は全種別。既存レコードは filters なし = 全部通す後方互換）
+- 設定 API を追加: `PATCH /subscriptions/:id`（認証は既存の `X-Delete-Token` を流用。
+  購読作成者だけが変更できる）
+- `/push/:id` の配送時: 復号済みペイロードの `body.type` を見て、`enabled: false` または
+  `types` に含まれない種別は **Misskey へは成功で応答しつつ FCM 送信をスキップ**する
+  （Misskey 側の購読を壊さない。通知オフでも購読は維持し、再オンで即復帰できる）
+- `readAllNotifications` 等の通知以外のイベント（`parsed.type !== 'notification'`）は
+  フィルタ対象外として従来どおり通す
+
+### 項目2: シェルの設定 UI（アカウント別）
+
+- ランチャのアカウント一覧の各行に通知設定の入口を置く（例: ベルアイコン →
+  種別チェックボックスのパネル）
+- 設定の正は relay 側（KV）。シェルは entry に保持済みの購読 id + deleteToken で
+  PATCH し、ローカルにも表示用のコピーを保存する
+- パスワードログイン以外（MiAuth・手動トークン）のアカウントは購読が無いので、
+  設定 UI は「通知は利用できません」の表示に倒す
+
+### 項目3: リアクション絵文字の画像解決（relay）
+
+- ペイロードの `body.reaction` は Unicode 絵文字（`👍`）またはカスタム絵文字（`:name@.:` /
+  `:name@host:`）形式
+- **カスタム絵文字**: 通知ペイロード自体に URL は入っていないため、relay が
+  `{instanceUrl}/api/emoji?name=<name>` で解決する（公開 API・認証不要。ホスト付きは
+  `name@host` のまま渡す）。失敗時は画像なしで従来表示に倒す
+- **Unicode 絵文字**: コードポイントから twemoji の公開 CDN URL（jsDelivr）を組み立てる
+- 解決した URL は KV に短期キャッシュ（例: `emoji:<instance>:<name>` を 1 日）して
+  通知のたびの往復を避ける
+
+### 項目4: FCM / OS 側の画像表示
+
+- **Android**: `message.android.notification.image` に URL を設定するだけで大きい画像として出る
+- **iOS**: 画像添付には **Notification Service Extension（NSE）の新規ターゲット追加**が必要。
+  relay は `apns.payload.aps.mutable-content: 1` と `fcm_options.image` を設定し、
+  NSE が画像をダウンロードして添付する（Swift 数十行）。
+  - NSE 追加は Xcode プロジェクト・署名（App Groups 不要、Bundle ID は `<app>.nse` 等）・
+    fastlane のプロファイル取得に影響するため、ビルドレーンの再検証を含める
+  - 「アイコンとして」は iOS では通知アイコン差し替え不可のため、**添付画像**として扱う
+    （Android は largeIcon 相当に image を使う）
+
+## 影響範囲
+
+- `relay/src/`（index.ts: PATCH ルートと配送時フィルタ、fcm.ts: image 対応、webpush.ts: 変更なし）
+- `relay/test/`（フィルタ判定・絵文字 URL 解決のユニットテスト追加）
+- `src/shell/launcher.js` / `index.html` / `launcher.css`（アカウント別の通知設定 UI）
+- `ios/App/`（NSE ターゲット追加、fastlane のプロファイル対応）
+- `android/`（変更なしの見込み。image 表示の実機確認のみ）
+
+## テスト方針
+
+- relay: `cd relay && npm test` にフィルタ・絵文字解決のケースを追加（配送スキップ時に
+  Misskey へ 201 を返すこと、未知種別・filters なしレコードの素通し、emoji API 失敗時の退避）
+- E2E: dev1（MISTEMS）で pushtest01 に対しリアクション → (a) 種別フィルタで落ちること、
+  (b) フィルタ解除で届き、カスタム絵文字画像が付くこと。Android エミュレータ →
+  iOS 実機（TestFlight）の順
+- iOS NSE は TestFlight ビルドでの実機確認が必須（human-judgment）
+
+## 破壊的変更の許容範囲
+
+- KV の Subscription レコードへのフィールド追加（後方互換・マイグレーション不要）
+- FCM メッセージ形式の変更（image / mutable-content 追加）。旧アプリは notification の
+  title/body だけを使うため影響なし
+
+## 要オーナー確認
+
+1. **既定値**: 新規ログイン時の通知はすべてオンで開始、で良いか
+2. **種別の粒度**: Misskey の通知種別のうち UI に出す区分（メンション / 返信 / 引用 /
+   リノート / リアクション / フォロー系 / その他、の 7 区分を想定）
+3. **iOS の NSE 追加**を本 Plan に含めて良いか（署名・配布レーンに手が入る。
+   含めない場合、iOS は画像なし・Android のみ画像ありで先行する）
+
+## 完了条件
+
+- [ ] relay で購読単位の通知オン/オフ・種別フィルタが効く（テスト含む）
+- [ ] シェルのアカウント一覧から設定を変更でき、relay に反映される
+- [ ] リアクション通知にカスタム絵文字 / Unicode 絵文字の画像が付く（Android 実機または
+  エミュレータで確認。iOS は NSE の扱いのオーナー回答に従う）
+- [ ] relay のテストが通り、デプロイ済み
+
+## AI 実装時間見積もり
+
+2 セッション（relay フィルタ + シェル UI で 1、絵文字画像 + OS 側確認で 1）。
+iOS NSE を含める場合は配布レーン検証で +1 セッション。

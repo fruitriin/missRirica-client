@@ -172,6 +172,37 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 **次の自分へ**: 帯色の theme-color 追従（KVO）はシミュレータで黒のままに見える — 発火条件を要観察。タップ検証時はキーボード出現でレイアウトが動き visitor リンクを誤タップしやすい（press_key return で submit する方が安全）。
 **気になっていること**: MiAuth 主体化とプッシュ不可の組み合わせは UX 上の矛盾になりうる（MiAuth でログイン→通知が来ない）。ランチャでの説明か、ログイン方式ごとの通知可否表示を検討。
 
+### 現在のタスク: ランチャのエラー表示・スクロール修正 + Plan 0011 起案（2026-12-02）
+
+> オーナー依頼3点のうち①を直接対応、②③は Plan 0011 に起案。
+> 依頼原文: (1) ログインエラーの警告がログインボタンから遠くて見えないことがある +
+> スクロールできない (2) アカウントごとの通知の有効無効・種別制御 (3) リアクション絵文字を
+> 通知のアイコン/添付画像に
+
+#### サブタスクチェックリスト
+
+- [x] 割り込み: variant 追加手順のスキル化（.claude/skills/add-frontend-variant、596a1c7360）
+- [x] ① 原因調査: #launcher が align-items: center の固定 flex で overflow 不能 +
+      #launcher-error がフォーム末尾固定
+- [x] ① 修正: overflow-y: auto + .launcher-card { margin: auto }、showError(message, anchorEl)
+      で発火元ボタン直後へ移動 + scrollIntoView（1a3be30dc5）。Playwright で検証済み
+      （375×550 でスクロール到達・各ボタン直下にエラー表示）
+- [x] ②③ Plan 0011 起案・TODO 登録（要オーナー確認3点: 既定値 / 種別の粒度 / iOS NSE の扱い）
+- [ ] コミット・報告
+
+#### 日記
+
+##### 2026-12-02 00:20 — ①修正と Plan 0011 起案
+**やったこと**: ランチャの flex 中央寄せを margin: auto 方式に変え overflow-y: auto に。
+showError に anchorEl を追加し7箇所の呼び出しに発火元を配線。handleSubmit の URL 検証は
+トークン分岐内へ移動（パスワード委譲時の検証を handlePasswordSignin に一本化）。
+②③は relay の実装（buildNotification / Subscription / KV TTL）を確認した上で Plan 0011 に起案。
+**今の見立て**: 通知抑制はクライアントでは成立しない（iOS は NSE なしに破棄不可）ので
+relay の配送時フィルタ一択。リアクション画像の iOS 表示には NSE ターゲット追加が要る。
+**次の自分へ**: Plan 0011 着手時は要オーナー確認3点（特に iOS NSE を含めるか）の回答を先に見る。
+www への反映は次の build:shell / TestFlight レーンで乗る（シェル3ファイルのみの変更）。
+**気になっていること**: なし
+
 ### 現在のタスク: ランチャ UI 改善 — オーナー依頼3点（2026-12-01）
 
 > Plan は起こさず直接対応（実機フィードバック対応と同型）。担当はこのセッション（Plan 0007/0008 系）。
