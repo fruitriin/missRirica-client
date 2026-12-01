@@ -1206,52 +1206,179 @@ if (signedOutInApp) {
 	localStorage.removeItem(EXPECT_ACCOUNT_KEY);
 }
 
-const activeEntry = loadAccounts().find((a) => a.id === localStorage.getItem(ACTIVE_KEY));
-const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
+// ---- 共有の受け取り（Plan 0012 Phase A） ------------------------------------
+// missririca://share?text=&url=&title=&account= を、スキーマ起動（iOS/Android）と
+// Android 共有シート（MainActivity が同スキーマに変換）から受け、選んだアカウントの
+// frontend を `/share?...`（本家の share ページ）で boot して投稿フォームに着地させる
 
-if (forceLauncher || signedOutInApp) {
-	showLauncher();
-	// 通知設定への直行導線（__ririca.openNotificationSettings）: 使用中アカウントの
-	// 通知パネルを開いて見える位置へスクロールする
-	if (sessionStorage.getItem(OPEN_NOTIFY_KEY) === '1') {
-		sessionStorage.removeItem(OPEN_NOTIFY_KEY);
-		selectTab('accounts');
-		const activeId = localStorage.getItem(ACTIVE_KEY);
-		const panel = (activeId != null ? accountsEl.querySelector(`.notify-panel[data-entry-id="${CSS.escape(activeId)}"]`) : null)
-			?? accountsEl.querySelector('.notify-panel');
-		if (panel != null) {
-			panel.hidden = false;
-			panel.scrollIntoView({ block: 'center' });
+const PENDING_SHARE_KEY = 'ririca:pendingShare';
+const LAUNCH_SHARE_HANDLED_KEY = 'ririca:launchShareHandled';
+
+function parseShareUrl(urlStr) {
+	if (typeof urlStr !== 'string' || urlStr === '') return null;
+	let u;
+	try {
+		u = new URL(urlStr);
+	} catch {
+		return null;
+	}
+	if (u.protocol !== 'missririca:') return null;
+	const route = u.host !== '' ? u.host : u.pathname.replace(/^\/+/, '');
+	if (route !== 'share') return null;
+	const share = {};
+	for (const key of ['text', 'url', 'title', 'account']) {
+		const value = u.searchParams.get(key);
+		if (value != null && value !== '') share[key] = value;
+	}
+	if (share.text == null && share.url == null && share.title == null) return null;
+	return share;
+}
+
+// コールドスタートの起動 URL と、起動中の appUrlOpen の両方を拾う
+async function setupNativeShare() {
+	try {
+		const cap = window.Capacitor;
+		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return;
+		const appPlugin = cap.Plugins?.App ?? cap.registerPlugin?.('App');
+		if (appPlugin == null) return;
+		appPlugin.addListener('appUrlOpen', ({ url }) => {
+			const share = parseShareUrl(url);
+			if (share == null) return;
+			// この URL は getLaunchUrl からも見えることがあるため、処理済みとして記録する
+			// （/share へ遷移したあとのリロードで選択をやり直させない）
+			sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, url);
+			sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
+			routeShare();
+		});
+		const launch = await appPlugin.getLaunchUrl?.();
+		const launchUrl = launch?.url ?? '';
+		// getLaunchUrl は同じセッション中ずっと同じ URL を返すので、一度扱った
+		// 起動 URL はリロードを跨いで無視する（/share 遷移後の再発火を防ぐ）
+		if (launchUrl !== '' && sessionStorage.getItem(LAUNCH_SHARE_HANDLED_KEY) !== launchUrl) {
+			sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, launchUrl);
+			const share = parseShareUrl(launchUrl);
+			if (share != null) sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
+		}
+	} catch { /* 共有が拾えなくても通常起動は続ける */ }
+}
+
+// 共有先アカウントを選ぶ。ネイティブは ActionSheet、プラグインが無い開発プレビューは
+// window.prompt の番号選択にフォールバックする
+async function pickShareAccount(accounts) {
+	const labels = accounts.map((a) => {
+		const host = new URL(a.instanceUrl).host;
+		return a.name ? `${a.name}（@${a.username}）— ${host}` : `@${a.username} — ${host}`;
+	});
+	const sheet = window.Capacitor?.Plugins?.ActionSheet;
+	if (sheet?.showActions != null) {
+		const { index } = await sheet.showActions({
+			title: '共有先のアカウント',
+			options: [...labels.map((title) => ({ title })), { title: 'キャンセル', style: 'CANCEL' }],
+		});
+		return index >= 0 && index < accounts.length ? accounts[index] : null;
+	}
+	const answer = window.prompt(`共有先のアカウント番号を入力:\n${labels.map((l, i) => `${i + 1}. ${l}`).join('\n')}`, '1');
+	const n = Number(answer);
+	return Number.isInteger(n) && n >= 1 && n <= accounts.length ? accounts[n - 1] : null;
+}
+
+// pendingShare があれば共有先を決めて /share へ遷移する。遷移を始めたら true
+async function routeShare() {
+	const raw = sessionStorage.getItem(PENDING_SHARE_KEY);
+	if (raw == null) return false;
+	let share;
+	try {
+		share = JSON.parse(raw);
+	} catch {
+		sessionStorage.removeItem(PENDING_SHARE_KEY);
+		return false;
+	}
+	const accounts = loadAccounts();
+	if (accounts.length === 0) {
+		// pendingShare は残したままにする: ログイン後の起動で投稿画面に着地する
+		showSystemToast('共有を受け取りました。ログインすると投稿画面が開きます');
+		return false;
+	}
+	let target = share.account != null ? accounts.find((a) => a.id === share.account) : null;
+	if (target == null && accounts.length === 1) target = accounts[0];
+	if (target == null) {
+		try {
+			target = await pickShareAccount(accounts);
+		} catch {
+			target = null; // シートの表示失敗はキャンセル扱い
 		}
 	}
-} else if (activeEntry != null) {
-	if (activeEntry.frontendVariant == null) {
-		// variant 導入（Plan 0009）前にログインした台帳エントリは、初回ブート時に
-		// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
+	if (target == null) {
+		// キャンセル: 共有を破棄して通常起動に戻る
+		sessionStorage.removeItem(PENDING_SHARE_KEY);
+		return false;
+	}
+	sessionStorage.removeItem(PENDING_SHARE_KEY);
+	localStorage.setItem(ACTIVE_KEY, target.id);
+	sessionStorage.removeItem(VISITOR_KEY);
+	const query = new URLSearchParams();
+	for (const key of ['text', 'url', 'title']) {
+		if (share[key] != null) query.set(key, share[key]);
+	}
+	location.href = `/share?${query.toString()}`;
+	return true;
+}
+
+function startShell() {
+	const activeEntry = loadAccounts().find((a) => a.id === localStorage.getItem(ACTIVE_KEY));
+	const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
+
+	if (forceLauncher || signedOutInApp) {
+		showLauncher();
+		// 通知設定への直行導線（__ririca.openNotificationSettings）: 使用中アカウントの
+		// 通知パネルを開いて見える位置へスクロールする
+		if (sessionStorage.getItem(OPEN_NOTIFY_KEY) === '1') {
+			sessionStorage.removeItem(OPEN_NOTIFY_KEY);
+			selectTab('accounts');
+			const activeId = localStorage.getItem(ACTIVE_KEY);
+			const panel = (activeId != null ? accountsEl.querySelector(`.notify-panel[data-entry-id="${window.CSS.escape(activeId)}"]`) : null)
+				?? accountsEl.querySelector('.notify-panel');
+			if (panel != null) {
+				panel.hidden = false;
+				panel.scrollIntoView({ block: 'center' });
+			}
+		}
+	} else if (activeEntry != null) {
+		if (activeEntry.frontendVariant == null) {
+			// variant 導入（Plan 0009）前にログインした台帳エントリは、初回ブート時に
+			// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
+			(async () => {
+				try {
+					const assets = await (await fetch('/ririca-assets.json')).json();
+					const recommended = await detectVariant(activeEntry.instanceUrl, assets.variants);
+					if (recommended != null) {
+						activeEntry.frontendVariant = recommended;
+						upsertAccount(activeEntry);
+					}
+				} catch { /* 判定失敗時は既定で起動する */ }
+				bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+			})();
+		} else {
+			bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+		}
+	} else if (visitorInstance != null) {
+		// visitor も接続先の版から判定する（失敗時は既定）
 		(async () => {
+			let variant = null;
 			try {
 				const assets = await (await fetch('/ririca-assets.json')).json();
-				const recommended = await detectVariant(activeEntry.instanceUrl, assets.variants);
-				if (recommended != null) {
-					activeEntry.frontendVariant = recommended;
-					upsertAccount(activeEntry);
-				}
-			} catch { /* 判定失敗時は既定で起動する */ }
-			bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+				variant = await detectVariant(visitorInstance, assets.variants);
+			} catch { /* 既定で起動 */ }
+			bootApp(visitorInstance, null, variant ?? undefined);
 		})();
 	} else {
-		bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+		showLauncher();
 	}
-} else if (visitorInstance != null) {
-	// visitor も接続先の版から判定する（失敗時は既定）
-	(async () => {
-		let variant = null;
-		try {
-			const assets = await (await fetch('/ririca-assets.json')).json();
-			variant = await detectVariant(visitorInstance, assets.variants);
-		} catch { /* 既定で起動 */ }
-		bootApp(visitorInstance, null, variant ?? undefined);
-	})();
-} else {
-	showLauncher();
 }
+
+(async () => {
+	await setupNativeShare();
+	// 共有の着地（/share への遷移）を始めたら、このページでの通常起動はしない
+	if (await routeShare()) return;
+	startShell();
+})();

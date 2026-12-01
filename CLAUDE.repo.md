@@ -106,6 +106,18 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 暗号化申告: Info.plist に `ITSAppUsesNonExemptEncryption = NO` を設定済み（根拠は「標準の
   HTTPS/TLS のみで独自暗号の実装なし」。ATS の平文例外は localhost 系の開発用に限る）
 
+## URL スキーマ（Plan 0012 Phase A）
+
+- `missririca://share?text=<本文>&url=<URL>&title=<題>&account=<entryId>` — 投稿画面を開く。
+  text / url / title は Misskey 本家の `/share` ページへそのまま渡す（本文に連結表示される）。
+  `account` は台帳 entry の id（省略時: 1アカウントなら直行、複数なら ActionSheet で選択、
+  ゼロならトースト表示後に通常起動し、ログイン後に着地）
+- Android は共有シート（ACTION_SEND, text/plain）にも出る。MainActivity が同スキーマの
+  ACTION_VIEW に変換して Capacitor の appUrlOpen / launchUrl に乗せる
+- シミュレータでの手動テスト: `xcrun simctl openurl booted 'missririca://share?text=hello'`、
+  Android は `adb shell am start -a android.intent.action.VIEW -d 'missririca://share?text=hello'`
+- iOS の共有シート掲載（Share Extension）は Phase B（未実装。Plan 0012 参照）
+
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
 - fork 側の重い操作（rebase・統合）は submodule `misskey/` または worktree で行う

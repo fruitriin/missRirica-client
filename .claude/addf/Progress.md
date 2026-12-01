@@ -172,6 +172,35 @@ TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件�
 **次の自分へ**: 帯色の theme-color 追従（KVO）はシミュレータで黒のままに見える — 発火条件を要観察。タップ検証時はキーボード出現でレイアウトが動き visitor リンクを誤タップしやすい（press_key return で submit する方が安全）。
 **気になっていること**: MiAuth 主体化とプッシュ不可の組み合わせは UX 上の矛盾になりうる（MiAuth でログイン→通知が来ない）。ランチャでの説明か、ログイン方式ごとの通知可否表示を検討。
 
+### 現在のタスク: Plan 0012 Phase A — シェアリンク対応（2026-12-02）
+
+#### サブタスクチェックリスト
+
+- [x] @capacitor/action-sheet@7 + @capacitor/app@7 導入（**App プラグインは Capacitor 3 以降
+      コアではない** — appUrlOpen/getLaunchUrl に必須。未導入だとイベントが一切来ない）
+- [x] iOS: Info.plist に missririca スキーマ / Android: VIEW + ACTION_SEND intent-filter と
+      MainActivity での missririca://share への変換（独自ブリッジ不要の構成）
+- [x] シェル: parseShareUrl / setupNativeShare / pickShareAccount（ActionSheet、Web は
+      prompt フォールバック）/ routeShare（選択 → ACTIVE 切替 → /share?text=... へ遷移）
+- [x] 罠: appUrlOpen で処理した URL が遷移後のリロードで getLaunchUrl から再生され
+      選択シートがループ → 処理済み URL を sessionStorage でデデュープ（両経路で記録）
+- [x] 検証: Web（単一アカウント→/share 本文入り）、iOS sim（スキーマ起動→単一直行 /
+      2アカウントで ActionSheet 選択→ pushtest01 の /share → 実投稿まで）。
+      Android は assembleDebug 通過（共有シート実操作は未実施 — 次の Android 検証で）
+- [x] CLAUDE.repo.md にスキーマ仕様、Plan 0012 更新、コミット
+
+#### 日記
+
+##### 2026-12-02 01:20 — Phase A 完了
+**やったこと**: 上記チェックリストを一気通貫。アカウント追加（pushtest01、dev 公開値）も
+実機ランチャの新タブ UI で行い、タブ・URL 相互同期・背景の実機表示も同時に確認できた。
+**今の見立て**: 残りは Android エミュレータでの共有シート実操作と、Phase B（iOS Share
+Extension。Q5 の NSE と抱き合わせ推奨）。次の TestFlight にはこの Phase A が乗る。
+**次の自分へ**: sim の台帳に pushtest01 が残っている（E2E 用。消すなら launcher から）。
+選択シート表示中に launcher が背後に見えた事象を1回観測（実害なし・再現条件未特定。
+再発したら bootApp との競合を疑う）。
+**気になっていること**: 上記の背後 launcher の件のみ。
+
 ### 現在のタスク: Plan 0011 — 通知のアカウント別制御とリアクション絵文字の通知反映
 
 > 2026-12-02 着手（オーナー指示「着手して」）。要オーナー確認3点は未回答のため、
