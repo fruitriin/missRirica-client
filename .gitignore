@@ -5,6 +5,9 @@ dist/
 .env.local
 .idea/
 
+# シェルの組み立て成果物（script/build-shell.mjs が www/ を生成する）
+www/
+
 # --- ADDF Framework (do not remove) ---
 .claude/commands/*.exp.md
 .claude/.turn-count

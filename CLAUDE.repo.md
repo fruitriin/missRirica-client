@@ -39,8 +39,16 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 ## テスト
 
-シェルのビルドチェーンは Phase 1 で整備予定。整備後にここへビルド・Lint・テストコマンドを記載する。
-それまでの品質ゲート Stage 1 は「変更したドキュメント・スクリプトの整合確認」で代替する。
+シェル（このリポジトリ）のコマンド:
+
+- `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
+- `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
+- `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正
+- `npm run lint` — ESLint（`script/` と `src/`）
+- iOS ビルド: `ios/App/App.xcodeproj` の `App` スキーム（SPM 構成。CocoaPods は不要）
+- 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
+
+品質ゲート Stage 1 は「lint + build:shell + iOS ビルド」の通過とする。
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 

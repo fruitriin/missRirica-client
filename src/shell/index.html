@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+	<meta charset="UTF-8">
+	<meta name="application-name" content="MissRirica">
+	<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+	<meta name="format-detection" content="telephone=no,date=no,address=no,email=no,url=no">
+	<meta name="theme-color" content="#86b300">
+	<title>MissRirica</title>
+	<link rel="stylesheet" href="./launcher.css">
+</head>
+<body>
+	<noscript>
+		<p>
+			JavaScriptを有効にしてください<br>
+			Please turn on your JavaScript
+		</p>
+	</noscript>
+	<div id="launcher" hidden>
+		<main class="launcher-card">
+			<h1>MissRirica</h1>
+			<p class="launcher-desc">接続する Misskey インスタンスを設定してください。</p>
+			<form id="launcher-form">
+				<label>
+					インスタンス URL
+					<!-- type="url" にするとスキーム無し入力（misskey.io）がネイティブ検証で弾かれ、
+					     JS 側の https:// 補完まで届かないため text にしている -->
+					<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="misskey.example.com" required>
+				</label>
+				<label>
+					アクセストークン（省略するとログインせずに閲覧）
+					<input id="access-token" type="password" autocapitalize="off" autocorrect="off" placeholder="設定 → API から発行">
+				</label>
+				<button id="connect-button" type="submit">接続</button>
+			</form>
+			<p id="launcher-error" class="launcher-error" hidden></p>
+		</main>
+	</div>
+	<script type="module" src="./launcher.js"></script>
+</body>
+</html>

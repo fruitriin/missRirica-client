@@ -1,0 +1,77 @@
+/* ランチャ画面（アプリ本体のブート後は DOM ごと消える）だけのスタイル */
+
+#launcher {
+	position: fixed;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 24px;
+	padding-top: calc(24px + env(safe-area-inset-top));
+	padding-bottom: calc(24px + env(safe-area-inset-bottom));
+	background: #1f2d23;
+	color: #dfddcc;
+	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+.launcher-card {
+	width: 100%;
+	max-width: 420px;
+}
+
+.launcher-card h1 {
+	margin: 0 0 4px;
+	font-size: 1.6em;
+	color: #a6d442;
+}
+
+.launcher-desc {
+	margin: 0 0 24px;
+	font-size: 0.9em;
+	opacity: 0.8;
+}
+
+#launcher-form label {
+	display: block;
+	margin-bottom: 16px;
+	font-size: 0.85em;
+}
+
+#launcher-form input {
+	display: block;
+	width: 100%;
+	margin-top: 6px;
+	padding: 12px;
+	box-sizing: border-box;
+	border: 1px solid #4a5a4e;
+	border-radius: 8px;
+	background: #16211a;
+	color: inherit;
+	font-size: 16px; /* iOS のフォーカス時ズームを防ぐ */
+}
+
+#connect-button {
+	width: 100%;
+	margin-top: 8px;
+	padding: 12px;
+	border: none;
+	border-radius: 999px;
+	background: linear-gradient(90deg, rgb(134, 179, 0), rgb(74, 179, 0));
+	color: #1a2214;
+	font-size: 1em;
+	font-weight: bold;
+}
+
+#connect-button:disabled {
+	opacity: 0.6;
+}
+
+.launcher-error {
+	margin-top: 16px;
+	padding: 12px;
+	border-radius: 8px;
+	background: #3a2326;
+	color: #f2b8bd;
+	font-size: 0.85em;
+	word-break: break-all;
+}
