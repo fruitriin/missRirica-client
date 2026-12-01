@@ -72,6 +72,30 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
 - iPhone Duo（二画面シミュレータ）は閉じた状態（外側画面）だとアプリが表示されない。
   `set_posture open` してから検証する
 
+### xcodebuild の「成功に見える失敗」（2026-12-01 追記）
+
+- **`xcodebuild ... | tail` はパイプ先の終了コードしか見えない**。destination 解決失敗などで
+  xcodebuild が即死していても exit 0 に見え、`BUILD SUCCEEDED` の無い出力に気づかない限り
+  **古い成果物（App.app）を掴んで検証し続ける**。ログはファイルへリダイレクトし、
+  `echo "exit=$?"` で本体の終了コードを確かめること
+- destination はシミュレータ名（`name=iPhone 17 Pro`）だと、同名デバイスや複数ランタイムが
+  あるとき解決に失敗することがある。**UDID 指定（`id=<UDID>`）が確実**
+- Debug-iphonesimulator の成果物ディレクトリは**全シミュレータ機種で共有**される。
+  「別の機種向けにビルドしたはずなのに内容が古い」ときは、直前のビルドが実は失敗していて
+  前機種のビルド結果を見ている可能性を疑う（成果物内のファイルの mtime を見ると分かる）
+- WebView 側だけの反復にはそもそも xcodebuild を回さない: `server.url` の開発モード
+  （webview-dev-mode スキル、`script/dev-server.mjs`）なら `npm run build:shell` → アプリ再起動で済む
+
+### standalone 配信で Misskey frontend に足りないもの（シェル側で補ったもの）
+
+- **上側セーフエリア**: frontend は `safe-area-inset-bottom` しか扱わない（上はブラウザ UI が
+  占める前提）。シェルは `html #misskey_app { position: fixed; inset: env(safe-area-inset-top) 0 0 0; transform: translate(0) }`
+  で containing block を作り、アプリ内の fixed/sticky を全部この要素基準にして解決した
+  （launcher.css。ハッシュ付きクラスへの上書きが要らず、1.x 方式より壊れにくい）
+- **Unicode 絵文字画像**: emoji-base.ts がルート相対 `/twemoji/*.svg`・`/fluent-emoji/*.png` を
+  参照するため、シェルオリジンでは 404 になる。img の error を capture で拾い接続先
+  インスタンスの同パスへ1回だけ差し替える（launcher.js。`<img>` 表示に CORS 不要）
+
 ## プロジェクトへの適用
 
 - missRirica-client の iOS プロジェクトは SPM 構成で、ここに書いた対応がすべて入っている。

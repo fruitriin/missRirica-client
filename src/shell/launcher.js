@@ -272,6 +272,32 @@ function normalizeInstanceUrl(input) {
 	return url.origin;
 }
 
+// Misskey の通知ポップアップ風のシステムトースト。タイトルは固定で System Message、
+// アイコンは Ririca アイコン。アプリ本体には触れず、シェルが body 直下に描画する
+function showSystemToast(body) {
+	const el = document.createElement('div');
+	el.className = 'ririca-system-toast';
+	const icon = document.createElement('img');
+	icon.src = './ririca-icon.png';
+	icon.alt = '';
+	const textBox = document.createElement('div');
+	textBox.className = 'toast-text';
+	const header = document.createElement('div');
+	header.className = 'toast-header';
+	header.textContent = 'System Message';
+	const bodyEl = document.createElement('div');
+	bodyEl.className = 'toast-body';
+	bodyEl.textContent = body;
+	textBox.append(header, bodyEl);
+	el.append(icon, textBox);
+	document.body.appendChild(el);
+	window.requestAnimationFrame(() => el.classList.add('visible'));
+	window.setTimeout(() => {
+		el.classList.remove('visible');
+		window.setTimeout(() => el.remove(), 400);
+	}, 6000);
+}
+
 async function bootApp(instanceUrl, account) {
 	try {
 		const assets = await (await fetch('./ririca-assets.json')).json();
@@ -342,6 +368,21 @@ async function bootApp(instanceUrl, account) {
 			window.addEventListener(type, cancelLongPress, { passive: true, capture: true });
 		}
 
+		// Unicode 絵文字画像の救済: frontend はルート相対 /twemoji/*.svg・/fluent-emoji/*.png を
+		// 参照するが（frontend-shared/js/emoji-base.ts）、standalone 配信ではシェルのオリジンに
+		// これらのアセットが無く 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
+		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）
+		window.addEventListener('error', (e) => {
+			const img = e.target;
+			if (img == null || img.tagName !== 'IMG') return;
+			const raw = img.getAttribute('src') ?? '';
+			const path = raw.startsWith(location.origin) ? raw.slice(location.origin.length) : raw;
+			if (!path.startsWith('/twemoji/') && !path.startsWith('/fluent-emoji/')) return;
+			if (img.dataset.riricaEmojiFallback === '1') return;
+			img.dataset.riricaEmojiFallback = '1';
+			img.src = new URL(path, instanceUrl).href;
+		}, true);
+
 		// config.ts（frontend-shared）がモジュール評価時に読むメタ。boot.js より先に置く
 		const meta = document.createElement('meta');
 		meta.setAttribute('property', 'instance_url');
@@ -371,6 +412,11 @@ async function bootApp(instanceUrl, account) {
 
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
+
+		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
+		if (account != null) {
+			showSystemToast(`MissRirica ${assets.shellVersion ?? '?'}（frontend ${assets.version}）として起動しました`);
+		}
 
 		// push の後始末と購読の追従（結果を待たない）
 		retryPendingUnsubs().catch(() => {});

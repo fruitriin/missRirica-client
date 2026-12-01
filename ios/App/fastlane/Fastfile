@@ -4,6 +4,7 @@
 # fastlane は frontend のフルビルドを呼ばない（役割分担 — Plan 0007 項目3）。
 # 機密は fastlane/.env に置く（書式は .env.example。fastlane が自動で読み込む）。
 
+require "json"
 require "shellwords"
 require "tmpdir"
 
@@ -17,6 +18,7 @@ platform :ios do
     app_identifier = CredentialsManager::AppfileConfig.try_fetch_value(:app_identifier)
 
     ensure_www_built
+    ensure_no_dev_server_url
 
     # 認証と採番を ios/ 配下の書き換え（sync）より先に済ませる。
     # .env の記入ミスや API 失敗のとき、副作用なしで止められる
@@ -100,6 +102,20 @@ platform :ios do
 
     UI.user_error!(
       "www/ が組み立てられていません。リポジトリルートで `npm run build` を実行してから再実行してください",
+    )
+  end
+
+  # 開発モード（capacitor.config.json の server.url — WebView が外部 URL を読む
+  # live-reload 設定。webview-dev-mode スキル参照）が残ったままリリースしないためのガード。
+  # 残っていると ipa が dev サーバを読みに行き、起動不能のビルドが配布される
+  def ensure_no_dev_server_url
+    config = File.join(REPO_ROOT, "capacitor.config.json")
+    url = JSON.parse(File.read(config)).dig("server", "url")
+    return if url.nil?
+
+    UI.user_error!(
+      "capacitor.config.json に開発用の server.url（#{url}）が残っています。" \
+      "server ブロックを外して `npm run sync` してから再実行してください（webview-dev-mode スキル参照）",
     )
   end
 

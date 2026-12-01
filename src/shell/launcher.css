@@ -1,4 +1,77 @@
-/* ランチャ画面（アプリ本体のブート後は DOM ごと消える）だけのスタイル */
+/* ランチャ画面（アプリ本体のブート後は DOM ごと消える）のスタイルと、
+   アプリ本体（#misskey_app）への standalone 固有の補正 */
+
+/* 上側セーフエリア対応: Misskey frontend は safe-area-inset-bottom しか扱わず、
+   上側はブラウザの UI が占める前提のため、全画面 WebView ではヘッダーが
+   ステータスバー / Dynamic Island の下に潜る。アプリのルート要素ごと
+   セーフエリアの下に配置し、transform で containing block を作って
+   アプリ内の position: fixed / sticky をすべてこの要素基準にする
+   （= ブラウザで上部をタブバーが占めるのと同じ座標系を再現する）。
+   html への指定より後勝ちになるよう、セレクタは html #misskey_app にしている
+   （本家 style.scss の `html, body, #misskey_app` と同宣言順衝突を避ける） */
+html #misskey_app {
+	position: fixed;
+	inset: env(safe-area-inset-top, 0px) 0 0 0;
+	width: auto;
+	height: auto;
+	transform: translate(0);
+}
+
+/* ステータスバー帯の背景はテーマ背景色に合わせる（ブート前はブランド色） */
+html:has(#misskey_app) {
+	background: var(--MI_THEME-navBg, var(--MI_THEME-bg, #1f2d23));
+}
+
+/* 起動時のシステムトースト（Misskey の通知ポップアップ風。シェルが body 直下に出す） */
+.ririca-system-toast {
+	position: fixed;
+	top: calc(env(safe-area-inset-top, 0px) + 12px);
+	left: 0;
+	right: 0;
+	margin: 0 auto;
+	width: min(480px, calc(100% - 24px));
+	box-sizing: border-box;
+	display: flex;
+	gap: 10px;
+	align-items: center;
+	padding: 12px 14px;
+	background: var(--MI_THEME-panel, #2b3830);
+	color: var(--MI_THEME-fg, #dfddcc);
+	border-radius: var(--MI-radius, 12px);
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
+	z-index: 2147483000;
+	opacity: 0;
+	transform: translateY(-16px);
+	transition: opacity 0.3s, transform 0.3s;
+	pointer-events: none;
+	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+}
+
+.ririca-system-toast.visible {
+	opacity: 1;
+	transform: none;
+}
+
+.ririca-system-toast img {
+	width: 42px;
+	height: 42px;
+	border-radius: 8px;
+	flex-shrink: 0;
+}
+
+.ririca-system-toast .toast-text {
+	min-width: 0;
+}
+
+.ririca-system-toast .toast-header {
+	font-weight: 700;
+	font-size: 0.9em;
+}
+
+.ririca-system-toast .toast-body {
+	font-size: 0.85em;
+	opacity: 0.9;
+}
 
 #launcher {
 	position: fixed;

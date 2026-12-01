@@ -87,7 +87,33 @@
 
 ## タスク
 
-（現在タスクなし）
+### 現在のタスク: 実機フィードバック対応（セーフエリア・twemoji）— オーナー直接依頼 2026-12-01
+
+TestFlight 実機確認（ビルド 2.0.0 (1)）でオーナーから出た2件の指摘への対応。Plan は起こさず直接対応する。
+
+#### サブタスクチェックリスト
+
+- [x] 原因調査: セーフエリア = Misskey frontend は safe-area-inset-bottom しか扱わない（上側対応ゼロ、Safari ではブラウザ UI が上を占めるため顕在化しない）。twemoji = emoji-base.ts がルート相対 /twemoji/*.svg を参照し standalone ではシェルオリジンの 404（既定 emojiStyle は 'twemoji'）
+- [x] twemoji 救済を launcher.js に実装（img の error を capture で拾い、接続先インスタンスの同パスへ1回だけ差し替え。/fluent-emoji/ も対象）
+- [x] セーフエリア対応を launcher.css に実装（html #misskey_app を position: fixed; inset: env(safe-area-inset-top) 0 0 0 + transform で containing block 化。アプリ内の fixed/sticky 全部をこの要素基準にして「ブラウザの上部 UI」を擬似再現。fork 差分ゼロ）
+- [x] 追加依頼: 起動バージョンのシステムトースト（タイトル System Message・Ririca アイコン・Misskey 通知ポップアップ風。launcher.js/css + build-shell に shellVersion 埋め込み）
+- [x] 追加依頼: WebView 開発モード（capacitor.config.json の server.url + script/dev-server.mjs。webview-dev-mode スキル化、Fastfile に ensure_no_dev_server_url ガード、CLAUDE.repo.md 手順化）
+- [x] iPhone 17 Pro シミュレータで検証（TL 上部・絵文字・トースト・ドロワー・投稿ダイアログ、全て OK）
+- [x] lint・ビルド・コミット・push、スクショをオーナーへ
+
+#### 日記
+
+##### 2026-12-01 18:40 — 実機フィードバック2件の対応に着手
+**やったこと**: 両方の原因を特定し、シェル側のみで修正（上記チェックリスト）。1.x の対処（index.html でハッシュ付きクラスに !important 上書き）は壊れやすいので採らず、containing block 方式にした。
+**今の見立て**: containing block 方式の既知のリスクは svh/dvh 基準のモーダル高さが env 分だけ過大になること（軽微の見込み）。Android でも同じコードパスが走るが env()=0 で幾何は不変。
+**次の自分へ**: 検証は iPhone 17 Pro（Dynamic Island 機）。dev1 に絵文字テストノート投稿済み（user01）。TL ヘッダー・ドロワー・投稿ダイアログ・モーダルの上端を見る。問題なければ build:shell → sync 済みの状態でコミット。TestFlight への反映は再アップロードが必要（Plan 0007 のレーンで）。
+**気になっていること**: Plan 0007 セッションが並行で2回目のレーン検証中（同じチェックアウトの ios/ ビルドディレクトリを触る可能性。コンフリクトしたら時間をずらす）。
+
+##### 2026-12-01 19:35 — 検証完了。xcodebuild の「成功に見える失敗」を踏んだ
+**やったこと**: iPhone 17 Pro で3点とも検証 OK（セーフエリア・twemoji・トースト）。ドロワー・投稿ダイアログも島の下に収まる。途中、`xcodebuild ... | tail` のパイプが終了コードを握り潰し、destination の名前解決失敗（重複デバイス名）で実は何もビルドされていないのに成果物（18:30 の旧物）を掴まされ続けた。UDID 指定 + パイプなしで解決。knowhow（capacitor-7-xcode27-pitfalls.md）に追記済み。
+**今の見立て**: 修正はコミット済みで、TestFlight への反映は `bundle exec fastlane ios beta` の再実行だけ。dev サーバ（port 4780）はシミュレータ検証用に起動したままにしてある（config は内蔵モードへ復帰済みなので、次のネイティブビルドから dev サーバ不要）。
+**次の自分へ**: 実機で見るには TestFlight 再アップロードが要る（オーナーに確認してから）。containing block 方式の既知の弱点（svh 基準のモーダル高さが env 分過大）は主要画面では顕在化しなかったが、全画面プレビュー系で崩れたらまずそこを疑う。
+**気になっていること**: なし
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）

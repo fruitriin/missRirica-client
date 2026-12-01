@@ -47,6 +47,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
 - `npm run lint` — ESLint（`script/` と `src/`）
+- シェルの見た目調整など web 側だけの反復は **webview-dev-mode スキル**を使う
+  （`node script/dev-server.mjs 4780` + capacitor.config.json の `server.url`。
+  ネイティブ再ビルド不要になる。リリース前の解除は fastlane がガードする）
 - iOS ビルド: `xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'platform=iOS Simulator,name=<機種名>' build`（SPM 構成。CocoaPods は不要）
 - Android ビルド: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleDebug`
   （SDK は `~/Library/Android/sdk`（android/local.properties が参照）。avdmanager / sdkmanager も
@@ -74,7 +77,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `fastlane/.env.example` を `.env` にコピーして App Store Connect API キー
   （key id / issuer id / .p8 パス）を記入する。`.env` と `.p8` はコミット禁止（.gitignore / .claudeignore 対象）
 - 実行: `npm run build` 済みの状態で `cd ios/App && bundle exec fastlane ios beta`
-  - レーンの処理順: www/ の存在チェック → ASC 認証と TestFlight 最新ビルド番号 +1 の採番 →
+  - **リリース前チェック**: `capacitor.config.json` に開発用の `server` ブロック
+    （webview-dev-mode スキル参照）が残っていないこと。残っているとレーンが
+    `ensure_no_dev_server_url` ガードで中断する（解除手順もスキルに記載）
+  - レーンの処理順: www/ の存在チェック → server.url ガード → ASC 認証と TestFlight 最新ビルド番号 +1 の採番 →
     `npm run sync` → sigh で App Store 用プロファイル取得 → Release を Archive し、
     キーチェーンの Apple Distribution 証明書 + sigh のプロファイルで export（match 不使用。
     クラウド署名は API キーにアクセス権が無く使わない）→

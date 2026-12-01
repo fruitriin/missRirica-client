@@ -52,6 +52,7 @@ function collectViteAssetFiles(manifest) {
 }
 
 const version = JSON.parse(readFileSync(metaJsonPath, 'utf-8')).version;
+const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 const manifest = JSON.parse(readFileSync(join(viteBuilt, 'manifest.json'), 'utf-8'));
 const { entryJs, css } = collectViteAssetFiles(manifest);
 
@@ -72,6 +73,7 @@ cpSync(viteBuilt, join(wwwDir, 'vite'), { recursive: true });
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	version,
+	shellVersion,
 	clientEntry: entryJs,
 	css,
 	langs,
