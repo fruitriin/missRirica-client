@@ -652,6 +652,38 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			},
 		};
 
+		// URL プレビュー（OGP カード）と YouTube プレーヤーの救済:
+		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）を叩くが、
+		// standalone 配信ではシェルのオリジンに行って 404 =「プレビューできません」になる。
+		// fetch を包んで接続先インスタンスの /url へ付け替える。/url は CORS ヘッダを
+		// 返さないため、ネイティブでは CapacitorHttp（CORS の外側）で取得して Response に
+		// 包み直す（Web プレビューでは直接 fetch に任せる）
+		const nativeFetch = window.fetch.bind(window);
+		window.fetch = function (input, init) {
+			try {
+				const raw = typeof input === 'string' ? input
+					: (input instanceof Request ? input.url : String(input));
+				const parsed = new URL(raw, window.location.href);
+				if (parsed.origin === window.location.origin && parsed.pathname === '/url') {
+					const target = new URL(`/url${parsed.search}`, instanceUrl).href;
+					const http = window.Capacitor?.Plugins?.CapacitorHttp;
+					if (http != null && window.Capacitor?.getPlatform?.() !== 'web') {
+						return http.request({
+							url: target,
+							method: 'GET',
+							connectTimeout: 15_000,
+							readTimeout: 15_000,
+						}).then((res) => {
+							const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
+							return new Response(body, { status: res.status, headers: { 'Content-Type': 'application/json' } });
+						});
+					}
+					return nativeFetch(target, init);
+				}
+			} catch { /* 解釈できない引数は素通しする */ }
+			return nativeFetch(input, init);
+		};
+
 		// ログイン済み状態からランチャへ戻る暫定導線: 2本指で 800ms 長押し。
 		// 恒久的な UI（アカウントメニュー内の導線等）は Plan 0005 の要オーナー確認事項。
 		// アプリ側のハンドラが stopPropagation してもバブリングに依存しないよう capture で拾い、
