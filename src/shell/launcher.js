@@ -771,16 +771,18 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}
 		}, { passive: true, capture: true });
 
-		// Unicode 絵文字画像の救済: frontend はルート相対 /twemoji/*.svg・/fluent-emoji/*.png を
-		// 参照するが（frontend-shared/js/emoji-base.ts）、standalone 配信ではシェルのオリジンに
-		// これらのアセットが無く 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
+		// 絵文字画像の救済: frontend はルート相対の /twemoji/*.svg・/fluent-emoji/*.png
+		// （frontend-shared/js/emoji-base.ts）と、リモートカスタム絵文字の
+		// /emoji/<name>@<host>.webp（frontend-shared/js/emoji-name.ts。リアクションの
+		// チップとプレビューの両方が使う）を参照するが、standalone 配信ではシェルの
+		// オリジンに行って 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
 		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）
 		window.addEventListener('error', (e) => {
 			const img = e.target;
 			if (img == null || img.tagName !== 'IMG') return;
 			const raw = img.getAttribute('src') ?? '';
 			const path = raw.startsWith(location.origin) ? raw.slice(location.origin.length) : raw;
-			if (!path.startsWith('/twemoji/') && !path.startsWith('/fluent-emoji/')) return;
+			if (!path.startsWith('/twemoji/') && !path.startsWith('/fluent-emoji/') && !path.startsWith('/emoji/')) return;
 			if (img.dataset.riricaEmojiFallback === '1') return;
 			img.dataset.riricaEmojiFallback = '1';
 			img.src = new URL(path, instanceUrl).href;
