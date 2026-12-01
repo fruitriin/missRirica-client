@@ -101,9 +101,9 @@
 | # | ソフトウェア | 台数 | share | 同梱判断 |
 |---|---|---|---|---|
 | 1 | misskey-dev/misskey | 786 | 77.8% | **対応済み**（月次 latest 群） |
-| 2 | lqvp/misskey-tempura | 10 | 1.0% | **追加候補 ①**（機能追加の大きい活発 fork。frontend 乖離が見込まれ専用 variant の価値が高い） |
-| 3 | anatawa12/misskey | 8 | 0.8% | 見送り（upstream 追従系 fork。近い upstream 版へのフォールバックで足りる見込み） |
-| 4 | taiyme/misskey | 6 | 0.6% | **追加候補 ②**（UI 改変が知られる fork） |
+| 2 | lqvp/misskey-tempura | 10 | 1.0% | **対応済み**（2026-12-02 統合。version は `-tempura` で判別） |
+| 3 | anatawa12/misskey | 8 | 0.8% | **対応済み**（2026-12-02 統合。独自版番 `-vrtl` で判別 — オーナー指摘により見送りから昇格） |
+| 4 | taiyme/misskey | 6 | 0.6% | **対応済み**（2026-12-02 統合。ただし version が素の upstream 形式（2026.3.2）のため自動判別不能 — 選択には手動上書き UI が必要） |
 | 5 | ZerglingGo/misskey | 5 | 0.5% | 見送り（upstream 追従系とみられる。まずフォールバックで様子見） |
 | 6 | syuilo/misskey | 4 | 0.4% | 対応不要（upstream の旧リポジトリ表記。version 数値で upstream 群へ自然にマッチ） |
 | 7 | Otaku-Social/maniakey | 3 | 0.3% | 見送り（ニッチ。要望が出たら） |

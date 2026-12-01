@@ -8,6 +8,9 @@
 set -l targets \
     "mistems:mistems/mistems-main" \
     "io:io/main" \
+    "tempura:tempura/develop" \
+    "taiyme:taiyme/develop" \
+    "anatawa12:anatawa12/vmimi-relay-timeline/releases" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \
     "2026.9.1:2026.9.1" \

@@ -110,6 +110,11 @@
 **次の自分へ**: 今日の教訓: 同一チェックアウト並行時は sync↔xcodebuild の重なりが事故る（ハッシュ名ファイル消失）。build:frontend 中の www は触られても良いが、逆は駄目。
 **気になっていること**: io / mistems ベースへの ririca/* squash merge のコンフリクト量が未知。多ければ flavor 別ブランチ分岐（Plan 記載の許容）に切り替える。
 
+##### 2026-12-02 01:00 — fork 3本追加で 12/12 variant・www 380MB
+**やったこと**: オーナー指示で tempura / taiyme / anatawa12 を統合・ビルド（anatawa12 は「upstream 追従だろう」という当方の見送り判断をオーナーが根拠付きで覆した — 実際 `-vrtl` の独自版番を持つ別物で、統合は全自動で通った）。判定テーブルに `-tempura` / `-vrtl` を追加。taiyme は素の upstream 版文字列を名乗るため version では判別不能（手動上書き UI の実装動機）。tempura は entrance 設定の独自 v-if に standalone 条件を合成。taiyme は 3.2 と同じ pnpm 10 系衝突 → 確立済み対処で解決。www は 12 variant で 380MB。スモーク: dev1 → mistems 自動選択 OK。
+**次の自分へ**: 統合中の `git add -A`（resolve-flavor.py 内も）は untracked の fluent-emojis/ を gitlink として拾う。submodule の exclude は `.git/modules/misskey/info/exclude` に書くこと（misskey/.git はファイル）。tempura 統合ブランチの中間コミットに gitlink が1つ残っている（最終ツリーはクリーン、使い捨てブランチなので許容）。
+**気になっていること**: www 380MB / ipa 推定 ~120MB。まだ許容内だが、variant がさらに増えるなら Plan 0010 の実需データで取捨選択を。
+
 ##### 2026-12-02 00:10 — Plan 0009: 9/9 variant ビルド完了・www 286MB
 **やったこと**: 全9 flavor のビルドを完遂し build:shell で www 展開（286MB、1 variant 平均 ~32MB）。visitor/ログインとも dev1 → mistems variant 自動選択で起動することを再確認。io の実バージョンが `-mhq` サフィックスだったため判定正規表現を拡張。ビルドで踏んだ pnpm の罠: (1) pnpm 11 の ERR_PNPM_IGNORED_BUILDS は非ゼロ終了し、build 前の依存再検証（verify-deps-before-run）が内部 install で同じ理由で死ぬ → .npmrc で無効化。(2) pnpm 10.32 は package.json の ignoredBuiltDependencies と workspace の onlyBuiltDependencies の併存を衝突扱い → 3.2 ブランチで前者を削除。(3) 旧タグは fluent-emojis サブモジュールが必要（git submodule update --init fluent-emojis）。(4) tsgo/tsx の ENOENT は install 不完走による .bin 欠落のシグナル。
 **次の自分へ**: 残: ランチャの手動上書き UI（select）、検証マトリクス（io/旧タグ variant の実起動）、TestFlight 乗せ（www 286MB で Archive 時間が伸びる）。fixup は ririca-main-2026.10.1 / -2026.3.2 に push 済み。

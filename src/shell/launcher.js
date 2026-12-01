@@ -372,6 +372,17 @@ function recommendVariant(versionString, variants) {
 	if (/-(io|mhq)[.\d-]/.test(versionString) || /-(io|mhq)$/.test(versionString)) {
 		return names.includes('io') ? 'io' : latestUpstream;
 	}
+	// lqvp/misskey-tempura（例: 2026.11.1-tempura-2.0.27-dev）
+	if (versionString.includes('-tempura')) {
+		return names.includes('tempura') ? 'tempura' : latestUpstream;
+	}
+	// anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）
+	if (versionString.includes('-vrtl')) {
+		return names.includes('anatawa12') ? 'anatawa12' : latestUpstream;
+	}
+	// NOTE: taiyme/misskey は素の upstream 版文字列（例: 2026.3.2）を名乗るため
+	// version からは判別できない。近い upstream 版へ倒れる（taiyme variant の選択は
+	// 手動上書き UI の実装後に可能になる）
 	// upstream 系: バージョンの数値列で一番近い同梱版を選ぶ
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	const target = parse(versionString);

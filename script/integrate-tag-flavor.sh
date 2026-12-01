@@ -1,20 +1,23 @@
 #!/usr/bin/env fish
-# Plan 0009: 旧タグベース 1 本の統合（既知コンフリクトはパターン解決）。
-# 使い方: fish script/integrate-tag-flavor.sh <tag>
+# Plan 0009: ベース 1 本の統合（既知コンフリクトはパターン解決）。
+# 使い方: fish script/integrate-tag-flavor.sh <flavor> [<base-ref>]
+#   base-ref 省略時は flavor をタグ名として使う（旧タグ用）。
 # 未知のコンフリクトが出たらその場で exit 1（手動解決して続きは手で）。
 
 set -l tag $argv[1]
+set -l base $argv[2]
 test -n "$tag"; or begin
-    echo "使い方: fish script/integrate-tag-flavor.sh <tag>" >&2
+    echo "使い方: fish script/integrate-tag-flavor.sh <flavor> [<base-ref>]" >&2
     exit 1
 end
+test -n "$base"; or set base "$tag^{commit}"
 
 cd misskey; or exit 1
 git cherry-pick --abort 2>/dev/null
 git reset --hard >/dev/null 2>&1
 
 git switch ririca-main-$tag 2>/dev/null; or git switch -c ririca-main-$tag; or exit 1
-git reset --hard $tag^{commit}; or exit 1
+git reset --hard $base; or exit 1
 
 function pick
     set -l branch $argv[1]
@@ -44,4 +47,4 @@ pick store-compliance "standalone 配信時に寄付・アカウント作成導�
 pick token-signin "standalone 配信時のサインイン入口をシェルのランチャへ委譲" token-signin
 
 echo "==== ririca-main-$tag 完了 ===="
-git log --oneline $tag^{commit}..HEAD
+git log --oneline $base..HEAD
