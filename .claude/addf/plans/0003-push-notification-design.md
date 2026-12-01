@@ -122,13 +122,32 @@ MissRirica シェル ◀──(Android: FCM / iOS: FCM→APNs)── FCM HTTP v1
 なし（新機能。既存のシェル挙動・fork ブランチには触れない。フェーズ4で U5 の記述を変えるのは
 ドキュメント上の再解釈で、コードの後方互換には影響しない）
 
+## 準備作業の進め方（Firebase・APNs の鍵まわり）
+
+オーナーに丸投げせず、Claude が主導で進める。**CLI でできることは CLI で、CLI が無い操作は
+Claude in Chrome（オーナーのブラウザセッション）で進める**:
+
+- CLI でできるもの（firebase-tools / gcloud。認証が切れていたらオーナーに通し直してもらう）:
+  - Firebase プロジェクト作成（`firebase projects:create`）、iOS/Android アプリの登録
+    （`firebase apps:create`）、設定ファイルの取得（`firebase apps:sdkconfig` →
+    GoogleService-Info.plist / google-services.json）
+  - service account の作成と鍵の発行（`gcloud iam service-accounts ...`）。
+    発行した鍵は Cloudflare Workers の secret（`wrangler secret put`）に直接入れ、
+    リポジトリにもチャットにも残さない
+- CLI が無く Claude in Chrome で進めるもの:
+  - APNs Auth Key (.p8) の発行（Apple Developer ポータル。ダウンロードは一度きりなので
+    保管先をオーナーと決めてから発行する）
+  - Firebase コンソールへの APNs キーのアップロード（Cloud Messaging 設定。公開 API なし）
+- 課金・規約への同意など、アカウントの性質を変える操作はその都度オーナーに確認する
+
 ## 要オーナー確認
 
 1. ~~中継サービスのホスティング先~~ → **Cloudflare Workers + KV に決定**（2026-12-01）。
    デプロイはオーナーの Cloudflare アカウント（wrangler の認証が切れていたら通し直してもらう）
-2. **Firebase プロジェクトの作成**（オーナーの Google アカウント）と service account キーの発行
-3. **APNs Auth Key (.p8) の発行**（Apple Developer。Q2 のアプリ ID 判断と関わる —
-   既存アプリ継続なら既存の Key/証明書の確認）
+2. **Firebase プロジェクトの作成と service account キーの発行** — 上記のとおり Claude が CLI で
+   進める。必要なのはオーナーの Google アカウントでの認証（firebase login / gcloud auth）
+3. **APNs Auth Key (.p8) の発行** — Claude in Chrome で Apple Developer ポータルから進める
+   （Q2 のアプリ ID 判断と関わる — 既存アプリ継続なら既存の Key/証明書の確認を先に行う）
 4. 通知の初期スコープ: Misskey の全通知種別を流すか、メンション・リプライ・フォロー等に絞るか
 
 ## 完了条件
