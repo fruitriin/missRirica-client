@@ -52,6 +52,32 @@ Plan 0003 で実装した push 中継（`relay/`）で得た知見。
 - 通知の自動表示はアプリが**バックグラウンド**のときだけ（FCM notification メッセージの仕様）。
   フォアグラウンドでは表示されないので、確認時は HOME に退避してから送る
 
+### sw/register は 2023-12 以降サードパーティトークンで呼べない（実機不通の根本原因）
+
+- `sw/register` は GHSA-7pxq-6xx9-xpgm（2023-12-29、Critical）の修正で `secure: true` になった。
+  判定は `isSecure = user != null && token == null`（ApiCallService.ts）で、
+  **MiAuth・「設定→API」発行トークンはすべて AccessToken（token != null）なので 403**。
+  通るのは Web クライアントのネイティブセッショントークン（user.token）だけ
+- 実機 TestFlight 検証（2026-12-01）での症状: FCM トークン取得と中継への購読作成は成功し、
+  直後の sw/register が 403 → シェルのクリーンアップが中継購読を削除（KV に TTL 付き墓石が残る）。
+  シェルは「通知なしで続行」設計のため画面にエラーは出ない
+- 他クライアントの対応方式（2026-12-01 Web 調査）:
+  - Milktea（Android）・MissCat（iOS）: secure 追加**前**の時代に、サードパーティトークンで
+    sw/register を直接叩き自前中継へ流す方式。現行サーバーでは成立しないはず（両者とも更新停止）
+  - Kimis（iOS）: push 非対応。BGAppRefreshTask（最短15分）のポーリング + ローカル通知
+  - Aria（iOS/Android）: 現行で唯一の突破。**公式 Web の Scratchpad で `Mk:api('sw/register', …)` を
+    ユーザーに実行させる**（ネイティブセッションで呼ぶ）+ 作者ホストの web-push-proxy へ中継
+  - 本家に開放提案あり: issue misskey-dev/misskey#18122 / PR #18123
+    （`write:push-subscriptions` 権限新設で secure を外す。2026-12-01 時点未マージ）
+- **MissRirica 1.x はこの問題に当たらなかった**: 埋め込んだ frontend に通常ログイン
+  （username/password → signin）させており、$i.token がネイティブトークンだった
+  （origin/main の mypatch.patch で確認。OneSignal + 自前エンドポイントに $i.token を送信）
+- **2.0 での含意**: ランチャの「トークン直入力」「MiAuth」はどちらもサードパーティトークンに
+  なるため push 不可。選択肢は (1) ネイティブトークンの直入力（Web の
+  `JSON.parse(localStorage.account).token` を貼る。今すぐ可能）
+  (2) 1.x 同様に frontend 内ログインで得た 'account' を台帳へ取り込む経路の実装（本命）
+  (3) PR #18123 マージ後に MiAuth + write:push-subscriptions へ移行
+
 ## プロジェクトへの適用
 
 - 中継の URL・デプロイ・secret 投入手順は `relay/wrangler.jsonc` と CLAUDE.repo.md 参照
