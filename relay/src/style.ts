@@ -1,23 +1,35 @@
 // Plan 0011 項目6: 通知文面の組み立てスタイル。
-// タイトルの主役（user/server/app）× 本文の詳しさ（full/name/none）×
+// タイトルの主役（user/server/self/app）× 本文の詳しさ（full/name/none）×
 // 名前のカスタム絵文字除去（stripName）の3軸で、玉突きの対応表に従って組み立てる。
 // 対応表の正は Plan 0011 の項目6。
 
 export interface NotificationStyle {
-	/** タイトルに出すもの: 相手の名前 / サーバー名 / アプリ名のみ */
-	title: 'user' | 'server' | 'app';
+	/**
+	 * タイトルに出すもの: 相手の名前 / サーバー名 / 自分の名前とサーバー名 / アプリ名のみ。
+	 * self は複数アカウント運用で「どのアカウント宛てか」を見分ける用（オーナー要望 2026-12-02）
+	 */
+	title: 'user' | 'server' | 'self' | 'app';
 	/** 本文の詳しさ: 本文まで / 相手まで / 伏せる */
 	detail: 'full' | 'name' | 'none';
 	/** 表示名（とリアクションの `:code:`）からカスタム絵文字コードを除去する */
 	stripName: boolean;
-	/** title='server' のときに使う表示名。シェルが台帳の instanceName を送る */
+	/** サーバーの表示名。シェルが台帳の instanceName を送る */
 	serverName?: string;
+	/** サーバーの略称（/api/meta の shortName）。シェルが送る */
+	serverShortName?: string;
+	/** 略称が設定されていれば、サーバー名の代わりに使う */
+	preferShortName?: boolean;
+	/** 自分（通知を受け取るアカウント）の表示名。title='self' で使う。シェルが送る */
+	accountName?: string;
 }
 
 export const DEFAULT_STYLE: NotificationStyle = { title: 'user', detail: 'full', stripName: false };
 
-const TITLES = ['user', 'server', 'app'] as const;
+const TITLES = ['user', 'server', 'self', 'app'] as const;
 const DETAILS = ['full', 'name', 'none'] as const;
+
+const shortText = (v: unknown, max: number): string | undefined =>
+	typeof v === 'string' && v.length > 0 ? Array.from(v).slice(0, max).join('') : undefined;
 
 /** PATCH で受けた style を検証して正規化する。不正なら null */
 export function sanitizeStyle(input: unknown): NotificationStyle | null {
@@ -27,10 +39,20 @@ export function sanitizeStyle(input: unknown): NotificationStyle | null {
 	const detail = DETAILS.includes(o.detail as never) ? o.detail as NotificationStyle['detail'] : null;
 	if (title == null || detail == null || typeof o.stripName !== 'boolean') return null;
 	const style: NotificationStyle = { title, detail, stripName: o.stripName };
-	if (typeof o.serverName === 'string' && o.serverName.length > 0) {
-		style.serverName = Array.from(o.serverName).slice(0, 64).join('');
-	}
+	const serverName = shortText(o.serverName, 64);
+	if (serverName) style.serverName = serverName;
+	const serverShortName = shortText(o.serverShortName, 32);
+	if (serverShortName) style.serverShortName = serverShortName;
+	if (o.preferShortName === true) style.preferShortName = true;
+	const accountName = shortText(o.accountName, 64);
+	if (accountName) style.accountName = accountName;
 	return style;
+}
+
+/** タイトルなどに出すサーバーの名前（略称優先の指定があり、略称があれば略称） */
+export function serverLabel(style: NotificationStyle): string | undefined {
+	if (style.preferShortName && style.serverShortName) return style.serverShortName;
+	return style.serverName;
 }
 
 /** Misskey のカスタム絵文字コード（`:name:` / `:name@host:`）を取り除く */

@@ -1,7 +1,7 @@
 // FCM HTTP v1 への送信。service account の JSON 鍵（wrangler secret: FCM_SERVICE_ACCOUNT）で
 // OAuth2 アクセストークンを取り、/v1/projects/{id}/messages:send に投げる。
 
-import { DEFAULT_STYLE, stripEmojiCodes } from './style';
+import { DEFAULT_STYLE, serverLabel, stripEmojiCodes } from './style';
 import type { NotificationStyle } from './style';
 
 export interface ServiceAccount {
@@ -85,8 +85,11 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
  */
 export function buildNotification(payloadJson: string, styleInput?: NotificationStyle): { title: string; body: string } {
 	const s: NotificationStyle = { ...DEFAULT_STYLE, ...(styleInput ?? {}) };
-	const serverTitle = s.serverName ?? 'MissRirica';
-	const plainTitle = s.title === 'server' ? serverTitle : 'MissRirica';
+	const server = serverLabel(s);
+	const plainTitle = s.title === 'server' ? (server ?? 'MissRirica')
+		// 自分の名前とサーバー名を併記（どちらかが無ければある方だけ）
+		: s.title === 'self' ? ([s.accountName, server && `（${server}）`].filter(Boolean).join('') || 'MissRirica')
+		: 'MissRirica';
 	const fallback = { title: plainTitle, body: '新しい通知' };
 	try {
 		const parsed = JSON.parse(payloadJson);
@@ -98,7 +101,15 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 		}
 		// CW（内容注意）付きノートは本文を通知に出さず、CW の注記だけを使う
 		const rawText: string = n.note?.cw != null ? String(n.note.cw) : (n.note?.text ?? '');
-		const noteText: string = Array.from(String(rawText)).slice(0, 120).join('');
+		// 添付ファイルは件数を📎で添える（本文が無いノートでも何が届いたか分かるように）。
+		// 120 字の切り詰めで印が消えないよう、切ったあとに付ける
+		const fileCount = Array.isArray(n.note?.files) ? n.note.files.length
+			: Array.isArray(n.note?.fileIds) ? n.note.fileIds.length : 0;
+		const truncated = Array.from(String(rawText)).slice(0, 120).join('');
+		const fileMark = fileCount > 0 ? `📎${fileCount}` : '';
+		const noteText: string = truncated !== '' && fileMark !== '' ? `${truncated} ${fileMark}`
+			: truncated !== '' ? truncated
+			: fileCount > 0 ? `📎 ファイル ${fileCount} 件` : '';
 		// リアクションの `:code:` 形式は stripName のとき伏せる（Unicode 絵文字は残す）
 		let reaction = typeof n.reaction === 'string' ? n.reaction : '';
 		if (s.stripName && /^:.*:$/.test(reaction)) reaction = '';
@@ -133,7 +144,7 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 		const body =
 			s.detail === 'full' ? (text !== '' ? `${whoPhrase}: ${text}` : whoPhrase)
 			: s.detail === 'name' ? whoPhrase
-			: s.title === 'server' ? '新しい通知' : '新しい通知があります';
+			: s.title === 'app' ? '新しい通知があります' : '新しい通知';
 		return { title: plainTitle, body };
 	} catch { /* JSON でないペイロードは既定文言のまま */ }
 	return fallback;

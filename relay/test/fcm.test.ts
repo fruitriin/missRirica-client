@@ -84,3 +84,41 @@ describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）
 		expect(n.body).toBe('Aさんにフォローされました');
 	});
 });
+
+describe('buildNotification + style（自分の名前・略称・添付ファイル）', () => {
+	const mention = wrap({ type: 'mention', user: { name: '山口 なつき', username: 'user01' }, note: { text: 'こんにちは' } });
+	const base = { detail: 'full' as const, stripName: false, serverName: 'みすてむず　いず　みすきーしすてむず', serverShortName: 'みすてむず', accountName: 'リン' };
+
+	it('title=self は自分の名前とサーバー名を併記し、whoPhrase は本文へ', () => {
+		const n = buildNotification(mention, { ...base, title: 'self' });
+		expect(n.title).toBe('リン（みすてむず　いず　みすきーしすてむず）');
+		expect(n.body).toBe('山口 なつきさんからのメンション: こんにちは');
+	});
+	it('preferShortName で略称を使う（server / self とも）', () => {
+		expect(buildNotification(mention, { ...base, title: 'server', preferShortName: true }).title).toBe('みすてむず');
+		expect(buildNotification(mention, { ...base, title: 'self', preferShortName: true }).title).toBe('リン（みすてむず）');
+	});
+	it('略称が無ければ preferShortName でもサーバー名', () => {
+		const n = buildNotification(mention, { ...base, serverShortName: undefined, title: 'server', preferShortName: true });
+		expect(n.title).toBe('みすてむず　いず　みすきーしすてむず');
+	});
+	it('title=self で自分の名前が無ければサーバー名だけ', () => {
+		const n = buildNotification(mention, { ...base, accountName: undefined, title: 'self', preferShortName: true });
+		expect(n.title).toBe('（みすてむず）');
+	});
+	it('title=self + detail=none は定型文', () => {
+		expect(buildNotification(mention, { ...base, title: 'self', detail: 'none' }).body).toBe('新しい通知');
+	});
+	it('添付ファイルは本文の後ろに📎件数', () => {
+		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: '写真です', files: [{}, {}] } });
+		expect(buildNotification(p).body).toBe('写真です 📎2');
+	});
+	it('本文が無く添付だけなら「📎 ファイル n 件」', () => {
+		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: null, files: [{}] } });
+		expect(buildNotification(p).body).toBe('📎 ファイル 1 件');
+	});
+	it('長文でも📎は切り詰めで消えない', () => {
+		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: 'あ'.repeat(300), files: [{}] } });
+		expect(buildNotification(p).body.endsWith(' 📎1')).toBe(true);
+	});
+});

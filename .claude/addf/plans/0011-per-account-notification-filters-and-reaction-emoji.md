@@ -100,6 +100,11 @@ iOS では Notification Service Extension なしに破棄できない）ため�
   | app（タイトル=MissRirica） | 本文=whoPhrase + noteText | 本文=whoPhrase | 本文=「新しい通知があります」 |
 
   既定は `{ title: 'user', detail: 'full', stripName: false }`（現状の挙動と同一）
+- 追加（オーナー要望 2026-12-02 夕）: `title: 'self'`（自分の名前とサーバー名を併記。
+  「リン（みすてむず）」。玉突きは server と同じ）、`preferShortName`（/api/meta の shortName が
+  設定されていればサーバー名の代わりに使う）、添付ファイルを本文末尾に「📎n」・本文が無ければ
+  「📎 ファイル n 件」。自分の名前・略称はシェルが style に入れて送る。
+  文面の一覧確認は relay/tools の通知文面シミュレータ（CLAUDE.repo.md 参照）
 - シェルの通知設定パネル（詳細折りたたみ内）に select 2つ + checkbox 1つを追加し、
   変更即 PATCH（filters と同じ保存フロー）
 

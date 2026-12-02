@@ -1044,6 +1044,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				for (const entry of loadAccounts()) {
 					if (entry.instanceUrl !== instanceUrl) continue;
 					entry.instanceName = meta.name ?? null;
+					entry.instanceShortName = meta.shortName ?? null;
 					entry.instanceIconUrl = iconUrl;
 					entry.instanceThemeColor = meta.themeColor ?? null;
 					upsertAccount(entry);
@@ -1088,7 +1089,7 @@ const NOTIFY_FILTER_TYPES = [
 // 正は relay 側の購読ごとの style なので、既定を変えたら該当アカウントへまとめて PATCH する
 
 const NOTIFY_STYLE_DEFAULT_KEY = 'ririca:notifyStyleDefault';
-const BUILTIN_NOTIFY_STYLE = { title: 'user', detail: 'full', stripName: false };
+const BUILTIN_NOTIFY_STYLE = { title: 'user', detail: 'full', stripName: false, preferShortName: false };
 
 function loadNotifyStyleDefault() {
 	try {
@@ -1101,7 +1102,18 @@ function loadNotifyStyleDefault() {
 function isBuiltinNotifyStyle(style) {
 	return style.title === BUILTIN_NOTIFY_STYLE.title
 		&& style.detail === BUILTIN_NOTIFY_STYLE.detail
-		&& style.stripName === BUILTIN_NOTIFY_STYLE.stripName;
+		&& style.stripName === BUILTIN_NOTIFY_STYLE.stripName
+		&& (style.preferShortName === true) === BUILTIN_NOTIFY_STYLE.preferShortName;
+}
+
+// 通知のタイトルに使う自分（受け取るアカウント）の表示名
+function accountLabelOf(entry) {
+	return entry.name ? entry.name : `@${entry.username}`;
+}
+
+// 文面プレビュー用の名前一式（アカウント個別パネル）
+function notifyLabelsOf(entry) {
+	return { server: serverLabelOf(entry), shortName: entry.instanceShortName ?? null, account: accountLabelOf(entry) };
 }
 
 function serverLabelOf(entry) {
@@ -1111,7 +1123,17 @@ function serverLabelOf(entry) {
 
 // 1アカウントの購読へ style を送る。成功したら台帳の表示用コピーも更新する（保存は呼び出し側）
 async function patchNotifyStyle(entry, style) {
-	const body = { style: { title: style.title, detail: style.detail, stripName: style.stripName, serverName: serverLabelOf(entry) } };
+	const body = {
+		style: {
+			title: style.title,
+			detail: style.detail,
+			stripName: style.stripName,
+			preferShortName: style.preferShortName === true,
+			serverName: serverLabelOf(entry),
+			...(entry.instanceShortName ? { serverShortName: entry.instanceShortName } : {}),
+			accountName: accountLabelOf(entry),
+		},
+	};
 	const res = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
 		method: 'PATCH',
 		headers: { 'Content-Type': 'application/json', 'X-Delete-Token': entry.push.deleteToken },
@@ -1138,8 +1160,9 @@ async function applyNotifyStyleDefault(style) {
 	return failed;
 }
 
-// 文面スタイルの select 2つ + checkbox + 例文プレビューを作る（既定パネルと個別パネルで共用）
-function buildNotifyStyleControls(initial, serverLabel, onChange) {
+// 文面スタイルの select 2つ + checkbox 2つ + 例文プレビューを作る（既定パネルと個別パネルで共用）。
+// labels: { server, shortName, account } はプレビューに使う名前
+function buildNotifyStyleControls(initial, labels, onChange) {
 	const wrap = document.createElement('div');
 	wrap.className = 'notify-style';
 	const mkSelect = (options, value) => {
@@ -1156,6 +1179,7 @@ function buildNotifyStyleControls(initial, serverLabel, onChange) {
 	const titleSel = mkSelect([
 		['user', '相手の名前'],
 		['server', 'サーバー名'],
+		['self', '自分の名前とサーバー名'],
 		['app', 'アプリ名のみ'],
 	], initial.title ?? 'user');
 	const detailSel = mkSelect([
@@ -1175,34 +1199,44 @@ function buildNotifyStyleControls(initial, serverLabel, onChange) {
 	stripCb.type = 'checkbox';
 	stripCb.checked = initial.stripName === true;
 	stripRow.append(stripCb, ' 名前のカスタム絵文字を取り除く');
+	const shortRow = document.createElement('label');
+	shortRow.className = 'notify-style-row';
+	const shortCb = document.createElement('input');
+	shortCb.type = 'checkbox';
+	shortCb.checked = initial.preferShortName === true;
+	shortRow.append(shortCb, ' サーバー名に略称を使う（設定されていれば）');
 	const preview = document.createElement('p');
 	preview.className = 'notify-style-preview';
 
-	const value = () => ({ title: titleSel.value, detail: detailSel.value, stripName: stripCb.checked });
+	const value = () => ({ title: titleSel.value, detail: detailSel.value, stripName: stripCb.checked, preferShortName: shortCb.checked });
+	// 文面の組み立ては relay の buildNotification（relay/src/fcm.ts）と同じ規則
 	const renderPreview = () => {
 		const st = value();
-		const phrase = `${st.stripName ? 'リン' : 'リン:neko:'}さんからのメンション`;
+		const phrase = `${st.stripName ? 'みすきー' : 'みすきー:neko:'}さんからのメンション`;
+		const server = st.preferShortName && labels.shortName ? labels.shortName : labels.server;
 		let t;
 		let b;
 		if (st.title === 'user') {
 			t = phrase;
 			b = st.detail === 'full' ? 'こんにちは！' : '';
 		} else {
-			t = st.title === 'server' ? serverLabel : 'MissRirica';
+			t = st.title === 'server' ? server
+				: st.title === 'self' ? `${labels.account}（${server}）`
+					: 'MissRirica';
 			b = st.detail === 'full' ? `${phrase}: こんにちは！`
 				: st.detail === 'name' ? phrase
-					: st.title === 'server' ? '新しい通知' : '新しい通知があります';
+					: st.title === 'app' ? '新しい通知があります' : '新しい通知';
 		}
 		preview.textContent = `例:【${t}】${b}`;
 	};
-	for (const el of [titleSel, detailSel, stripCb]) {
+	for (const el of [titleSel, detailSel, stripCb, shortCb]) {
 		el.addEventListener('change', () => {
 			renderPreview();
 			onChange(value());
 		});
 	}
 	renderPreview();
-	wrap.append(titleRow, detailRow, stripRow, preview);
+	wrap.append(titleRow, detailRow, stripRow, shortRow, preview);
 	return {
 		el: wrap,
 		value,
@@ -1210,10 +1244,11 @@ function buildNotifyStyleControls(initial, serverLabel, onChange) {
 			titleSel.value = style.title;
 			detailSel.value = style.detail;
 			stripCb.checked = style.stripName === true;
+			shortCb.checked = style.preferShortName === true;
 			renderPreview();
 		},
 		setDisabled(disabled) {
-			for (const el of [titleSel, detailSel, stripCb]) el.disabled = disabled;
+			for (const el of [titleSel, detailSel, stripCb, shortCb]) el.disabled = disabled;
 			wrap.classList.toggle('is-disabled', disabled);
 		},
 	};
@@ -1298,7 +1333,7 @@ function buildNotifyDefaultPanel() {
 	const status = document.createElement('p');
 	status.className = 'notify-status';
 	status.hidden = true;
-	const controls = buildNotifyStyleControls(loadNotifyStyleDefault(), 'サーバー名', async (style) => {
+	const controls = buildNotifyStyleControls(loadNotifyStyleDefault(), { server: 'サーバー名', shortName: '略称', account: '自分の名前' }, async (style) => {
 		status.hidden = false;
 		status.textContent = '適用中…';
 		const failed = await applyNotifyStyleDefault(style);
@@ -1419,7 +1454,7 @@ function buildNotifyPanel(entry) {
 		}
 	};
 	const initialStyle = customCb.checked ? (entry.notifyStyle ?? loadNotifyStyleDefault()) : loadNotifyStyleDefault();
-	const styleControls = buildNotifyStyleControls(initialStyle, serverLabelOf(entry), (style) => {
+	const styleControls = buildNotifyStyleControls(initialStyle, notifyLabelsOf(entry), (style) => {
 		if (customCb.checked) saveStyle(style, true);
 	});
 	styleControls.setDisabled(!customCb.checked);

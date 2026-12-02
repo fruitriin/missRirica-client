@@ -188,7 +188,7 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 <div class="page">
 	<header class="top">
 		<h1>MissRirica 通知文面シミュレータ</h1>
-		<p>relay の文面組み立て処理（<code>buildNotification</code>）をそのまま動かしています。通知の種類ごとに「タイトル × 内容」の 9 通りを並べます。タイトルは 1 行、本文は 4 行で切れる iOS の表示に合わせています。</p>
+		<p>relay の文面組み立て処理（<code>buildNotification</code>）をそのまま動かしています。通知の種類ごとに「タイトル × 内容」の 12 通りを並べます。タイトルは 1 行、本文は 4 行で切れる iOS の表示に合わせています。</p>
 	</header>
 
 	<aside class="controls" aria-label="入力">
@@ -207,6 +207,15 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		</fieldset>
 
 		<fieldset>
+			<legend>サーバー名に略称を使う</legend>
+			<div class="seg" role="radiogroup">
+				<label><input type="radio" name="short" id="short-off" value="off" checked>オフ</label>
+				<label><input type="radio" name="short" id="short-on" value="on">オン</label>
+				<label><input type="radio" name="short" id="short-both" value="both">両方並べる</label>
+			</div>
+		</fieldset>
+
+		<fieldset>
 			<legend>通知の中身</legend>
 			<label class="field"><span>相手の表示名</span><input id="in-name" value="リン:cat_can::neko@misskey.io:"></label>
 			<label class="field"><span>相手のユーザー名</span><input id="in-username" value="fruitriin"></label>
@@ -216,7 +225,10 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 			<label class="field"><span>CW の注釈</span><input id="in-cw" value="ネタバレ注意"></label>
 			<label class="field"><span>リアクション（Unicode）</span><input id="in-reaction" value="🎉"></label>
 			<label class="field"><span>リアクション（カスタム絵文字）</span><input id="in-reaction-custom" value=":ablobcat_ojigi@misskey.7ka.org:"></label>
-			<label class="field"><span>サーバー名（タイトル＝サーバー名のとき）</span><input id="in-server" value="みすてむず いず みすきーしすてむず"></label>
+			<label class="field"><span>添付ファイルの数</span><input id="in-files" type="number" min="0" max="16" value="0"></label>
+			<label class="field"><span>サーバー名</span><input id="in-server" value="みすてむず　いず　みすきーしすてむず"></label>
+			<label class="field"><span>サーバーの略称（空なら未設定）</span><input id="in-server-short" value="みすてむず"></label>
+			<label class="field"><span>自分の名前（タイトル＝自分の名前とサーバー名のとき）</span><input id="in-account" value="リン"></label>
 		</fieldset>
 
 		<fieldset>
@@ -249,7 +261,7 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		{ key: 'followRequestAccepted', label: 'フォロー承認', type: 'followRequestAccepted' },
 		{ key: 'other', label: 'その他（未知の種類）', type: 'achievementEarned' },
 	];
-	const TITLES = [['user', '相手の名前'], ['server', 'サーバー名'], ['app', 'アプリ名のみ']];
+	const TITLES = [['user', '相手の名前'], ['server', 'サーバー名'], ['self', '自分の名前とサーバー名'], ['app', 'アプリ名のみ']];
 	const DETAILS = [['full', '本文まで出す'], ['name', '相手まで出す'], ['none', '内容を伏せる']];
 
 	const $ = (id) => document.getElementById(id);
@@ -270,6 +282,8 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		const reaction = t.reaction === 'uni' ? $('in-reaction').value
 			: t.reaction === 'custom' ? $('in-reaction-custom').value : undefined;
 		const note = { text: $('in-text').value };
+		const fileCount = Math.max(0, Math.min(16, Number($('in-files').value) || 0));
+		if (fileCount > 0) note.files = Array.from({ length: fileCount }, () => ({}));
 		if ($('in-cw-on').checked) note.cw = $('in-cw').value;
 		const body = {
 			type: t.type,
@@ -354,6 +368,14 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		const stripMode = document.querySelector('input[name="strip"]:checked').value;
 		const strips = stripMode === 'both' ? [false, true] : [stripMode === 'on'];
 		const serverName = $('in-server').value || undefined;
+		const serverShortName = $('in-server-short').value || undefined;
+		const accountName = $('in-account').value || undefined;
+		const shortMode = document.querySelector('input[name="short"]:checked').value;
+		const shorts = shortMode === 'both' ? [false, true] : [shortMode === 'on'];
+		const variants = [];
+		for (const stripName of strips) {
+			for (const preferShortName of shorts) variants.push({ stripName, preferShortName });
+		}
 
 		for (const t of selected) {
 			const section = document.createElement('section');
@@ -381,14 +403,17 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 				for (const [detailKey] of DETAILS) {
 					const cell = document.createElement('div');
 					cell.className = 'cell';
-					for (const stripName of strips) {
-						if (strips.length > 1) {
+					for (const { stripName, preferShortName } of variants) {
+						if (variants.length > 1) {
+							const parts = [];
+							if (strips.length > 1) parts.push(stripName ? '絵文字除去オン' : '絵文字除去オフ');
+							if (shorts.length > 1) parts.push(preferShortName ? '略称オン' : '略称オフ');
 							const v = document.createElement('div');
 							v.className = 'variant-label';
-							v.textContent = stripName ? '絵文字を取り除く: オン' : '絵文字を取り除く: オフ';
+							v.textContent = parts.join(' / ');
 							cell.appendChild(v);
 						}
-						cell.appendChild(banner(t, { title: titleKey, detail: detailKey, stripName, serverName }));
+						cell.appendChild(banner(t, { title: titleKey, detail: detailKey, stripName, preferShortName, serverName, serverShortName, accountName }));
 					}
 					matrix.appendChild(cell);
 				}
