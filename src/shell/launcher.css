@@ -11,13 +11,22 @@
 /* 起動時のシステムトースト（Misskey の通知ポップアップ風。シェルが body 直下に出す） */
 /* 本家の通知ポップアップ（common.vue .notifications の rightBottom 配置）と同じ枠に出す:
    右下・ボトムナビの上（--MI-minBottomSpacing + --MI-margin）・パネル背景・右からスライドイン */
-.ririca-system-toast {
+/* 位置はスタック（縦に積むコンテナ）が持つ。複数のトーストは下から上へ積まれる */
+#ririca-toast-stack {
 	position: fixed;
 	right: var(--MI-margin, 12px);
 	/* --MI-minBottomSpacing はモバイル時 72px + セーフエリア。変数が取れない場合の
 	   フォールバックは入れ子 calc/max を避けて固定値にする（WebKit がプロパティごと
 	   無効化して bottom が落ち、トーストが画面外に流れるため） */
 	bottom: calc(var(--MI-minBottomSpacing, 118px) + var(--MI-margin, 12px));
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	z-index: 3900000;
+	pointer-events: none;
+}
+
+.ririca-system-toast {
 	width: min(320px, calc(100vw - 24px));
 	box-sizing: border-box;
 	display: flex;
@@ -28,7 +37,6 @@
 	color: var(--MI_THEME-fg, #dfddcc);
 	border-radius: var(--MI-radius, 12px);
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-	z-index: 3900000;
 	opacity: 0;
 	transform: translateX(250px);
 	transition: opacity 0.3s, transform 0.3s cubic-bezier(0, 0.5, 0.5, 1);

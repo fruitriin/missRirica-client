@@ -17,6 +17,8 @@ const ACTIVE_KEY = 'ririca:activeAccountId';
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
 const VARIANT_TOAST_SHOWN_KEY = 'ririca:variantToastShown';
+// バージョン不一致トーストを最後に出した「サーバーの版|variant@版」をサーバーごとに覚える
+const VERSION_MISMATCH_SHOWN_KEY = 'ririca:versionMismatchShown';
 const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
@@ -401,7 +403,14 @@ function showSystemToast(body) {
 	bodyEl.textContent = body;
 	textBox.append(header, bodyEl);
 	el.append(icon, textBox);
-	document.body.appendChild(el);
+	// 複数のトーストが同時に出ても重ならないよう、縦に積むコンテナに入れる
+	let stack = document.getElementById('ririca-toast-stack');
+	if (stack == null) {
+		stack = document.createElement('div');
+		stack.id = 'ririca-toast-stack';
+		document.body.appendChild(stack);
+	}
+	stack.appendChild(el);
 	window.requestAnimationFrame(() => el.classList.add('visible'));
 	window.setTimeout(() => {
 		el.classList.remove('visible');
@@ -455,6 +464,23 @@ function recommendVariant(versionString, variants) {
 		}
 	}
 	return best;
+}
+
+// サーバーの版と、起動した同梱 variant の元の版が食い違っていたらシステムトーストで知らせる
+// （オーナー要望 2026-12-02）。variant の版は「元の版-ririca.N」なので -ririca 以降を外して比べる
+// （旧ビルドの「-ririca.N-<flavor>」も同様に外れる）。食い違いが続く間は毎回出さず、
+// サーバーごとに「サーバーの版 | variant@版」の組が変わったときだけ出す
+function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantVersion) {
+	if (typeof serverVersion !== 'string' || serverVersion === '' || typeof variantVersion !== 'string') return;
+	const bundledBase = variantVersion.replace(/-ririca\.\d+.*$/, '');
+	if (serverVersion === bundledBase) return;
+	const shownKey = `${serverVersion}|${variantName}@${variantVersion}`;
+	let shown = {};
+	try { shown = JSON.parse(localStorage.getItem(VERSION_MISMATCH_SHOWN_KEY) ?? '{}') ?? {}; } catch { shown = {}; }
+	if (shown[instanceUrl] === shownKey) return;
+	showSystemToast(`サーバー（${serverVersion}）とバージョンが一致しません。同梱の ${bundledBase} で動作しています`);
+	shown[instanceUrl] = shownKey;
+	try { localStorage.setItem(VERSION_MISMATCH_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても続ける */ }
 }
 
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
@@ -958,6 +984,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				signal: AbortSignal.timeout(10_000),
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
+				notifyVersionMismatch(instanceUrl, meta.version, variantName, variant.version);
 				const iconUrl = meta.iconUrl != null ? new URL(meta.iconUrl, instanceUrl).href : null;
 				for (const entry of loadAccounts()) {
 					if (entry.instanceUrl !== instanceUrl) continue;
