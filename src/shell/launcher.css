@@ -403,6 +403,63 @@
 	background: rgba(20, 28, 18, 0.6);
 }
 
+.transfer-guide {
+	margin-bottom: 16px;
+	padding: 12px 14px;
+	border: 1px solid #3c4a39;
+	border-radius: 10px;
+	background: rgba(20, 28, 18, 0.6);
+	line-height: 1.6;
+}
+
+.transfer-guide summary {
+	cursor: pointer;
+	color: #b9c4b4;
+}
+
+.transfer-guide p {
+	margin: 10px 0 0;
+	font-size: 0.9em;
+}
+
+.transfer-guide .transfer-note {
+	color: #8a9684;
+}
+
+.transfer-steps h3 {
+	margin: 12px 0 4px;
+	font-size: 0.9em;
+	color: #b9c4b4;
+}
+
+.transfer-steps ol {
+	margin: 0;
+	padding-left: 1.4em;
+	font-size: 0.9em;
+}
+
+.transfer-steps li + li {
+	margin-top: 4px;
+}
+
+.transfer-accounts {
+	display: grid;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.transfer-open {
+	padding: 8px 10px;
+	border: 1px solid #3c4a39;
+	border-radius: 8px;
+	background: #212b1f;
+	color: inherit;
+	font: inherit;
+	font-size: 0.85em;
+	text-align: left;
+	cursor: pointer;
+}
+
 .notify-default summary {
 	cursor: pointer;
 	color: #b9c4b4;

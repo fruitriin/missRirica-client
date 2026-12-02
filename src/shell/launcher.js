@@ -1164,6 +1164,76 @@ function buildNotifyStyleControls(initial, serverLabel, onChange) {
 	};
 }
 
+// ---- Web からの設定の引き継ぎ案内（オーナー要望 2026-12-02） -----------------------
+// Misskey 本体の「設定のプロファイル」（自動バックアップ / エクスポート / バックアップから
+// 復元 / インポート）を使う。クラウドのバックアップはサーバーのレジストリに入り、
+// パスワードでログインしたトークン（Web と同じ種類）からは見えるが、MiAuth・手入力の
+// トークンは連携アプリごとに保存領域が分かれていて見えない。そのため方式で手順を分ける
+
+function buildTransferGuide(accounts) {
+	const details = document.createElement('details');
+	details.className = 'transfer-guide';
+	const summary = document.createElement('summary');
+	summary.textContent = 'Web から設定を引き継ぐ';
+	details.appendChild(summary);
+
+	const mkPara = (text, className) => {
+		const p = document.createElement('p');
+		if (className) p.className = className;
+		p.textContent = text;
+		return p;
+	};
+	const mkSteps = (title, steps) => {
+		const wrap = document.createElement('div');
+		wrap.className = 'transfer-steps';
+		const h = document.createElement('h3');
+		h.textContent = title;
+		const ol = document.createElement('ol');
+		for (const s of steps) {
+			const li = document.createElement('li');
+			li.textContent = s;
+			ol.appendChild(li);
+		}
+		wrap.append(h, ol);
+		return wrap;
+	};
+
+	details.append(
+		mkPara('デッキ構成・絵文字パレット・テーマ・ウィジェット・プラグインなど、Misskey の設定を Web（ブラウザ・PWA）からこのアプリへ移せます。'),
+		mkSteps('パスワードでログインしたアカウント', [
+			'Web の Misskey で「設定」→「設定のプロファイル」を開き、「自動バックアップ」をオンにします（初めてのときはプロファイル名を付けます）。',
+			'下のボタンでこのアプリの設定画面を開き、「設定のプロファイル」→「バックアップから復元」を選びます。',
+		]),
+		mkSteps('MiAuth・トークンで追加したアカウント', [
+			'この方式では Web のクラウドバックアップが見えないため、ファイルで移します。',
+			'Web の Misskey で「設定」→「設定のプロファイル」→「エクスポート」を選び、ファイルを保存します（iPhone では「ファイル」App に保存）。',
+			'下のボタンでこのアプリの設定画面を開き、「設定のプロファイル」→「インポート」で保存したファイルを選びます。',
+		]),
+		mkPara('Misskey Play のセーブデータと下書きは、ブラウザの中だけに保存されているため、この方法では移せません。', 'transfer-note'),
+	);
+
+	const list = document.createElement('div');
+	list.className = 'transfer-accounts';
+	for (const entry of accounts) {
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'transfer-open';
+		let host = '';
+		try { host = new URL(entry.instanceUrl).host; } catch { /* 表示用のみ */ }
+		const name = entry.name ? `${entry.name}（@${entry.username}）` : `@${entry.username}`;
+		const how = entry.tokenKind === 'native' ? 'バックアップから復元' : 'インポート';
+		button.textContent = `${name} — ${host} の設定を開く（${how}）`;
+		button.addEventListener('click', () => {
+			localStorage.setItem(ACTIVE_KEY, entry.id);
+			sessionStorage.removeItem(VISITOR_KEY);
+			location.href = '/settings';
+		});
+		list.appendChild(button);
+	}
+	details.appendChild(list);
+	return details;
+}
+
 // アカウントタブ上部の「すべてのアカウントの通知の文面（既定）」パネル
 function buildNotifyDefaultPanel() {
 	const details = document.createElement('details');
@@ -1359,6 +1429,7 @@ function renderAccountList() {
 	if (accounts.some((a) => a.push != null)) {
 		accountsEl.appendChild(buildNotifyDefaultPanel());
 	}
+	accountsEl.appendChild(buildTransferGuide(accounts));
 
 	// サーバーごとにグルーピングして表示する（必須要項5）
 	const byServer = new Map();
