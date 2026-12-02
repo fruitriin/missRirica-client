@@ -62,6 +62,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   （`node script/dev-server.mjs 4780` + capacitor.config.json の `server.url`。
   ネイティブ再ビルド不要になる。リリース前の解除は fastlane がガードする）
 - iOS ビルド: `xcodebuild -project ios/App/App.xcodeproj -scheme App -destination 'platform=iOS Simulator,name=<機種名>' build`（SPM 構成。CocoaPods は不要）
+- iOS 実機へのデバッグ直送（有線。TestFlight 不要）: `xcrun devicectl list devices` で UDID を取り、
+  `cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'id=<UDID>' -derivedDataPath build/device-debug -allowProvisioningUpdates -allowProvisioningDeviceRegistration -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" build`
+  （API キーは fastlane/.env を source）→ `xcrun devicectl device install app --device <UDID> build/device-debug/Build/Products/Debug-iphoneos/App.app` → `... device process launch --device <UDID> space.riinswork.missririca`。
+  端末の登録・開発プロファイル生成は自動。ShareExtension 有効のままでも開発署名は通る（2026-12-02 実証）。初回は端末側でデベロッパモードの有効化を求められることがある
 - Android ビルド: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleDebug`
   （SDK は `~/Library/Android/sdk`（android/local.properties が参照）。avdmanager / sdkmanager も
   同ルートの cmdline-tools/latest/bin を使う — cask 直下のものは SDK ルートが別で AVD 作成に失敗する）
