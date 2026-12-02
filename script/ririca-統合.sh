@@ -173,9 +173,13 @@ integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"
 set RIRICAVER 0 # 統合内容が変わったら手動で増やす（現在 0）
 set file_path "package.json"
 set current_version (jq -r '.version' $file_path)
+# 画面に出るバージョンは「元のバージョン-ririca.N」まで（flavor 名は付けない。オーナー要望
+# 2026-12-02）。ただし git のタグ名は flavor ごとに別にしないと、同じベース版の flavor 同士
+# （例: upstream 2026.11.1 と ririca-main）で同名タグを -f で奪い合うため、タグにだけ付ける
 set new_version "$current_version-ririca.$RIRICAVER"
+set tag_name $new_version
 if test -n "$FLAVOR"
-    set new_version "$new_version-$FLAVOR"
+    set tag_name "$new_version-$FLAVOR"
 end
 
 jq --arg new_version "$new_version" '.version = $new_version' $file_path > tmp.json && mv tmp.json $file_path
@@ -184,7 +188,7 @@ npx prettier -w $file_path
 echo "Version updated to: $new_version"
 git commit -a -m "Version updated to: $new_version"
 # 再生成で同名 tag が残っていても致命にしない（使い捨てブランチのため -f で付け直す）
-git tag -f -a "$new_version" -m "ririca.$RIRICAVER"
+git tag -f -a "$tag_name" -m "ririca.$RIRICAVER"
 
 # ==== 結果サマリ =================================================
 echo ""

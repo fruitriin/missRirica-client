@@ -919,7 +919,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
 		if (account != null) {
-			showSystemToast(`frontend ${variant.version} として起動しました`);
+			showSystemToast(`${variant.version} として起動しました`);
 		}
 
 		// サーバーの名前・アイコン・テーマ色を台帳に反映する（アカウントメニューの
