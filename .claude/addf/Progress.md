@@ -112,6 +112,17 @@ theme-color のステータスバー、SceneDelegate の URL 受け取り＝miss
 ログイン・TL・通知（NSE）・共有シート・Sentry テスト送信を確認。だめなら 2.0 に戻って 8 で行く。
 **気になっていること**: fruitriin リポジトリの push（ポリシー公開）が未承認のまま。
 
+##### 2026-12-02 23:20 — Capacitor 9 で両 OS ビルド通過・実機に投入
+**やったこと**: 9 の migrate は 8 からしか動かないので 7→8（e28ca60226、戻り地点
+`checkpoint/capacitor-8`）→ 9（87779266fe）の 2 段。migrate の Gradle wrapper 更新は JAVA_HOME 未設定で
+失敗するので手で `./gradlew wrapper --gradle-version`。iOS は CapacitorView が独自 ViewController を返す・
+SceneDelegate を空に・AppDelegate の configurationForConnecting 削除。iOS 実機は TL 表示とテーマ色の帯 OK。
+Android 実機はデバッグ版を投入（リリース版は端末のデバッグ版と署名違いで入らず、R8 は未検証）。
+**次の自分へ**: 実機で 共有シート（missririca:// が .onOpenURL 経由で届くか）・通知（NSE）・
+Sentry テスト送信・ステータスバーの文字色・Android のエッジ to エッジ（SystemBars insetsHandling native）を確認。
+R8 は FAD のリリース版で確認する。
+**気になっていること**: SwiftUI ホスト下で子 VC の preferredStatusBarStyle が効くか（帯の色は効いていた）。
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
