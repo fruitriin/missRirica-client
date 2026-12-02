@@ -205,6 +205,22 @@ fastlane の拡張署名）と Android 実操作検証。自動起動の不発�
 **気になっていること**: 拡張の openURL トリックが実機でも不発なら、審査リスクも消えるので
 いっそ fallback 一本に割り切ってよいかもしれない。
 
+##### 2026-12-02 16:40 — 全 variant 作り直しと残り5つのコンフリクト解消
+**やったこと**: バージョン表記から flavor 名を外し（タグ名にだけ残す、ff4fed4108）、12 flavor を
+全作り直し → 7 成功、5 失敗（io / tempura / taiyme / 2026.3.2 がコンフリクト、2026.7.0 が pnpm 11）。
+オーナー指示で解消: 「統合 → 止まった所を旧統合ブランチ（origin/ririca-main-<flavor>）を見本に解く →
+`git rerere` で記録 → やり直し」のループで4つとも統合完走（scratchpad の reint.sh）。主な解き方:
+io は config.ts の lang 既定 ja-JP 維持・telemetry の version import 併存・main-boot は io の
+寄付ブロックに standalone 条件・accounts.ts は standalone ブロックだけ足し非 standalone は io 側
+（signout は動的 import なので静的 import を足さない）。tempura は entrance 設定 × standalone 条件。
+taiyme は寄付ポップアップ自体が無いので main-boot は HEAD、XActiveUsersChart は静的 import 済みなので
+宣言を足さない、notifications.vue は bridge import のみ。3.2 は about の import に url だけ。
+2026.7.0 は build-flavor-only.sh（.npmrc で verify-deps を切る）でビルドし、同じ対策を
+build-frontend-flavor.sh にも入れた（fd2091affb）。5 つは build-flavor-only で一括ビルド中。
+**次の自分へ**: rerere に解き方が記録されたので、次回の全作り直しはほぼ無人で通るはず。
+rerere の記録は misskey の .git/modules/misskey/rr-cache にある（消さない）。
+**気になっていること**: 統合ブランチ ririca-main-<flavor> 5本は未 push（オーナーの force push 待ち）。
+
 ##### 2026-12-02 15:55 — ステータスバー追従・キーボード挙動の決着
 **やったこと**: (1) ステータスバー帯がテーマに関係なく黒かった原因 = Capacitor は `view = webView`
 なので view.backgroundColor が帯に映らない。WebView の親とウィンドウに theme-color を塗り、
