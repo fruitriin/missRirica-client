@@ -86,10 +86,17 @@ describe('resolveNotificationImage', () => {
 		const fetchMock = vi.fn(async () => new Response('not found', { status: 404 }));
 		vi.stubGlobal('fetch', fetchMock);
 		const cache = memoryCache();
-		expect(await resolveNotificationImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
-		expect(cache.store.get('emoji:https://example.com:gone@remote.example')).toBe('-');
+		expect(await resolveNotificationImage(reactionPayload(':gone:'), 'https://example.com', cache)).toBeNull();
+		expect(cache.store.get('emoji:https://example.com:gone')).toBe('-');
 		// 2回目はキャッシュで即 null
-		expect(await resolveNotificationImage(reactionPayload(':gone@remote.example:'), 'https://example.com', cache)).toBeNull();
+		expect(await resolveNotificationImage(reactionPayload(':gone:'), 'https://example.com', cache)).toBeNull();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+	it('リモート絵文字は API を引かずインスタンスの /emoji/ 画像ルートを返す', async () => {
+		const fetchMock = vi.fn(async () => new Response('should not be called', { status: 500 }));
+		vi.stubGlobal('fetch', fetchMock);
+		const url = await resolveNotificationImage(reactionPayload(':bunny_hdhyperbounce@misskey.io:'), 'https://misskey.systems', memoryCache());
+		expect(url).toBe('https://misskey.systems/emoji/bunny_hdhyperbounce@misskey.io.webp');
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

@@ -1,3 +1,4 @@
+import UIKit
 import UserNotifications
 import Intents
 
@@ -89,17 +90,23 @@ class NotificationService: UNNotificationServiceExtension {
 		return data
 	}
 
-	/// 画像を一時ファイルに保存して添付にする（拡張子が無いと iOS が種類を判定できないので補う）
+	/// 画像を一時ファイルに保存して添付にする（拡張子が無いと iOS が種類を判定できないので補う）。
+	/// 通知の添付に使える画像は JPEG / PNG / GIF だけなので、カスタム絵文字に多い WebP などは
+	/// いったんデコードして PNG にする（アニメーションは最初の1コマになる。2026-12-02 実機で
+	/// リアクション画像が付かなかった原因）
 	private static func downloadAttachment(_ url: URL) async -> UNNotificationAttachment? {
-		guard let data = await download(url) else { return nil }
-		let ext: String
+		guard var data = await download(url) else { return nil }
+		var ext: String
 		if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { ext = "png" }
 		else if data.starts(with: [0x47, 0x49, 0x46]) { ext = "gif" }
-		else if data.count > 12, data[8...11].elementsEqual([0x57, 0x45, 0x42, 0x50]) { ext = "webp" }
-		else if data.starts(with: [0x3C]) { ext = "svg" }
-		else { ext = "jpg" }
-		// SVG（twemoji）は通知の添付に使えないので付けない
-		if ext == "svg" { return nil }
+		else if data.starts(with: [0xFF, 0xD8, 0xFF]) { ext = "jpg" }
+		else if data.starts(with: [0x3C]) { return nil } // SVG は使えない
+		else {
+			// WebP・AVIF・HEIC など: UIImage で読めれば PNG に変換する
+			guard let image = UIImage(data: data), let png = image.pngData() else { return nil }
+			data = png
+			ext = "png"
+		}
 		let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(ext)")
 		guard (try? data.write(to: file)) != nil else { return nil }
 		return try? UNNotificationAttachment(identifier: "image", url: file, options: nil)

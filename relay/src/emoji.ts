@@ -57,6 +57,12 @@ export async function resolveCustomEmojiUrl(
 ): Promise<string | null> {
 	const fullName = host == null ? name : `${name}@${host}`;
 	const origin = new URL(instanceUrl).origin;
+	// リモート絵文字は /api/emoji では引けない（ローカル絵文字専用）。インスタンスの画像ルート
+	// /emoji/<name>@<host>.webp はリモート絵文字もメディアプロキシへ転送して返すのでそれを使う
+	// （2026-12-02 実機でリモート絵文字のリアクション画像が付かなかった）
+	if (host != null) {
+		return `${origin}/emoji/${encodeURIComponent(name)}@${encodeURIComponent(host)}.webp`;
+	}
 	const cacheKey = `emoji:${origin}:${fullName}`;
 	const cached = await cache.get(cacheKey).catch(() => null);
 	if (cached != null) return cached === NEGATIVE ? null : cached;
