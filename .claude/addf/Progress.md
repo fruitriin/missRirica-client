@@ -406,6 +406,20 @@ Extension。Q5 の NSE と抱き合わせ推奨）。次の TestFlight にはこ
 
 #### 日記
 
+##### 2026-12-02 21:40 — 実機の配送調査（有線ログ）と添付画像の通知化
+**やったこと**: relay に配送追跡ログ（種別・画像/送り主の有無・FCM 結果）を追加。実機は
+`idevicesyslog -u <UDID>`（全件で取る。`-m` で絞ると os Logger の行が落ちる）と
+`idevicecrashreport` で追えた。NSE に Logger（subsystem space.riinswork.missririca.nse）で
+各段階のログ + 差し替え後の添付付け直し + ImageIO フォールバックを入れ、実機でリアクション画像の
+表示を確認（fc0086b32b）。21:12 の失敗段階は未特定（以後の再現なし）。二重カードの正体は
+みすてむず PWA の Web Push（apsd の topic が com.apple.SafariViewService）で MissRirica とは無関係。
+返信・メンションの添付画像を通知画像に（閲覧注意除外、084267fbd3、relay 0339a495）。
+**今の見立て**: 実機はデバッグ直送ビルド（aps development）。TestFlight 14 はオーナー判断で後回し。
+**次の自分へ**: 「メンションが relay に届かなかった」2回は未解明（同じアカウントで返信は届く）。
+Misskey は 2 秒以内に既読になると push しない（表示中のクライアント、または当該種別を除外した
+通知カラムが readNotification を送る）。再発したら通知一覧の既読状態から切り分ける。
+**気になっていること**: payload 3500B 上限 + ririca_* で APNs 4KB を超える余地がある（未観測）。
+
 ##### 2026-12-02 00:30 — relay とシェル UI を実装、残りはデプロイと実機系
 **やったこと**: フィルタと絵文字解決を純関数モジュール（filter.ts / emoji.ts）に分けて
 テストファーストで実装。配送スキップは 410 でなく 201（Misskey の購読を壊さない）、
