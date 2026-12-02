@@ -311,6 +311,11 @@ Extension。Q5 の NSE と抱き合わせ推奨）。次の TestFlight にはこ
       シェルのパネルは「この端末に通知を送る」マスター主役 + 種別は「詳細」折りたたみ
       （本家の通知の受信設定への案内を注記）。ランチャを「アカウント / 新しい接続」の
       タブに分割（アカウントゼロならタブなしで接続フォームのみ、最後の1件削除で自動切替）
+- [x] 追加（オーナー要件 2026-12-02）: 項目6 の表示スタイルを3軸の組み立て式で実装
+      （style.title=user/server/app × detail=full/name/none × stripName。玉突き対応表は
+      Plan 0011 参照）。relay の PATCH/配送 + シェルパネルの select 2つ + checkbox +
+      例文プレビュー。relay テスト45件成功・Version b1be3ef1 デプロイ済み・
+      シミュレータで保存フロー実証（7e6438accf）
 - [x] 追加（オーナー指示 2026-12-02）: Misskey 設定 → 通知の最上部に「MissRirica の通知設定を
       開く」ボタン（standalone 限定、fork 3ca32f62e7 + ブリッジ openNotificationSettings）。
       11.1 / mistems へ再統合・再ビルドし、dev1 E2E でボタン → パネル展開まで実証。
