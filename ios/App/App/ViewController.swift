@@ -98,11 +98,16 @@ class ViewController: CAPBridgeViewController {
 	// 表示後にもう一度塗る
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
+		constrainWebViewIfReady()
 		applyThemeColor(nil)
 	}
 
 	private func constrainWebViewIfReady() {
-		guard !didConstrainWebView, let webView, let superview = webView.superview else { return }
+		// Capacitor 9 では WebView の親が SwiftUI の入れ物になり、App.swift の .ignoresSafeArea() で
+		// 親のセーフエリアは 0 になる（2026-12-02 実機で WebView がステータスバーの裏まで広がった）。
+		// 上端は親ではなくウィンドウのセーフエリアに合わせるので、ウィンドウに付いてから張る
+		guard !didConstrainWebView, let webView, let superview = webView.superview,
+			  let window = webView.window else { return }
 		didConstrainWebView = true
 
 		webView.translatesAutoresizingMaskIntoConstraints = false
@@ -111,7 +116,7 @@ class ViewController: CAPBridgeViewController {
 		// 画面下部が押し上げられ、キーボードの裏が単色の帯になるため不採用
 		// （2026-12-02 実機で試して戻した）
 		NSLayoutConstraint.activate([
-			webView.topAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.topAnchor),
+			webView.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor),
 			webView.leadingAnchor.constraint(equalTo: superview.leadingAnchor),
 			webView.trailingAnchor.constraint(equalTo: superview.trailingAnchor),
 			webView.bottomAnchor.constraint(equalTo: superview.bottomAnchor),
