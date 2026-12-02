@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 import os
 
-/// 実機の Console / idevicesyslog で追えるよう、各段階の結果を public で出す（URL・本文は出さない）
+/// 失敗したときだけ、実機の Console / idevicesyslog で追える形で理由を出す（URL・本文は出さない）
 private let log = Logger(subsystem: "space.riinswork.missririca.nse", category: "nse")
 
 /// 通知サービス拡張（Plan 0011 項目5）。relay（FCM）が APNs ペイロードの最上位に載せる
@@ -40,8 +40,6 @@ class NotificationService: UNNotificationServiceExtension {
 					attachments = [attachment]
 					content.attachments = attachments
 				}
-			} else {
-				log.notice("no ririca_image")
 			}
 
 			// 2. 通信通知（送り主のアバターをアイコン位置へ）
@@ -86,13 +84,11 @@ class NotificationService: UNNotificationServiceExtension {
 				try? await interaction.donate()
 				do {
 					let updated = try content.updating(from: intent)
-					log.notice("updating(from:) ok, attachments \(updated.attachments.count, privacy: .public)")
 					// 通信通知への差し替えで添付が落ちる場合に備えて付け直す
 					if updated.attachments.isEmpty && !attachments.isEmpty,
 					   let mutable = updated.mutableCopy() as? UNMutableNotificationContent {
 						mutable.attachments = attachments
 						result = mutable
-						log.notice("reattached after updating")
 					} else {
 						result = updated
 					}
@@ -101,7 +97,6 @@ class NotificationService: UNNotificationServiceExtension {
 				}
 			}
 
-			log.notice("deliver attachments \(result.attachments.count, privacy: .public)")
 			contentHandler(result)
 		}
 	}
@@ -121,7 +116,6 @@ class NotificationService: UNNotificationServiceExtension {
 			let (data, response) = try await URLSession.shared.data(from: url)
 			let status = (response as? HTTPURLResponse)?.statusCode ?? -1
 			let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "?"
-			log.notice("download status \(status, privacy: .public) type \(type, privacy: .public) bytes \(data.count, privacy: .public)")
 			guard status == 200, data.count < 5_000_000 else { return nil }
 			return data
 		} catch {
@@ -133,7 +127,6 @@ class NotificationService: UNNotificationServiceExtension {
 	/// 先頭フレームを PNG にする。UIImage で読めなければ ImageIO で直接読む（アニメーション WebP など）
 	private static func firstFramePNG(_ data: Data) -> Data? {
 		if let png = UIImage(data: data)?.pngData() { return png }
-		log.notice("UIImage decode failed, falling back to ImageIO")
 		guard let source = CGImageSourceCreateWithData(data as CFData, nil),
 			  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
 		let out = NSMutableData()
@@ -169,7 +162,6 @@ class NotificationService: UNNotificationServiceExtension {
 		do {
 			try data.write(to: file)
 			let attachment = try UNNotificationAttachment(identifier: "image", url: file, options: nil)
-			log.notice("attachment ok (\(ext, privacy: .public), \(data.count, privacy: .public) bytes)")
 			return attachment
 		} catch {
 			log.error("attachment failed (\(ext, privacy: .public)): \(String(describing: error), privacy: .public)")
