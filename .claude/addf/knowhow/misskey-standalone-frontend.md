@@ -119,6 +119,18 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
 
 ## 注意点・制約
 
+- **img の「エラー後に src 差し替え」救済は、Misskey 側に error ハンドラがあるコンポーネントには原理的に勝てない**（2026-12-02 に実害で確認）:
+  シェルは `window` の capture で `<img>` の error を拾い、ルート相対パス（`/twemoji/` 等）を
+  インスタンスの絶対 URL に差し替える救済を持つが、`MkCustomEmoji` は同じ error イベントで
+  `errored = true` を立てて **`<img>` 自体を DOM から外す**（v-else-if 分岐）。差し替え後の
+  読み込みは完了しても表示されず、仮想スクロールやストリーミング更新で再マウントされるたびに
+  404 → 差し替え → 消滅を繰り返して「絵文字がちらつく」症状になる。
+  恒久対処は fork 側で **最初から正しい URL を出す**こと: `MkCustomEmoji.vue` の url computed で
+  `isCustomEmojiImagePath && instanceUrl !== location.origin` のときインスタンスのオリジンを前置
+  （`ririca/standalone-frontend` 2b74328a2f。通常配信では恒等）。
+  シェルの error 救済は「Misskey 側が error を処理しないタグ」（twemoji/fluent-emoji）専用の
+  セーフティネットとして残す。新しいルート相対参照を見つけたら、まず対象コンポーネントに
+  error ハンドラがあるかを確認してから救済方式を選ぶこと
 - `pages/auth.vue` / `pages/miauth.vue` は location 依存 — U3（ログイン導線）で要設計
 - `crypto.subtle` など Secure Context 起因の個別 API は網羅確認していない。
   U3 以降で露見したらここに追記する
