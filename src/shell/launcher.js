@@ -109,6 +109,23 @@ function upsertAccount(entry) {
 	saveAccounts(accounts);
 }
 
+// サーバー単位の並べ替え: 台帳を「サーバーの初出順」でグループ化し、指定サーバーの
+// グループを delta（-1: 上 / +1: 下）だけ動かして並べ直す。グループ内の順は保つ
+function moveServer(instanceUrl, delta) {
+	const accounts = loadAccounts();
+	const groups = new Map();
+	for (const entry of accounts) {
+		if (!groups.has(entry.instanceUrl)) groups.set(entry.instanceUrl, []);
+		groups.get(entry.instanceUrl).push(entry);
+	}
+	const order = [...groups.keys()];
+	const from = order.indexOf(instanceUrl);
+	const to = from + delta;
+	if (from < 0 || to < 0 || to >= order.length) return;
+	[order[from], order[to]] = [order[to], order[from]];
+	saveAccounts(order.flatMap((url) => groups.get(url)));
+}
+
 function removeAccount(id) {
 	saveAccounts(loadAccounts().filter((a) => a.id !== id));
 	if (localStorage.getItem(ACTIVE_KEY) === id) {
@@ -1298,12 +1315,37 @@ function renderAccountList() {
 		byServer.get(entry.instanceUrl).push(entry);
 	}
 
+	const serverOrder = [...byServer.keys()];
 	for (const [instanceUrl, entries] of byServer) {
 		const group = document.createElement('section');
 		group.className = 'account-group';
 
+		// サーバー見出し + 並べ替えボタン。この順がアカウントメニュー（fork 側）と
+		// 共有シートの一覧の順になる（オーナー要望: メニューの並びは固定で、ここで並べ替える）
 		const heading = document.createElement('h2');
-		heading.textContent = new URL(instanceUrl).host;
+		heading.className = 'account-group-heading';
+		const headingText = document.createElement('span');
+		headingText.textContent = new URL(instanceUrl).host;
+		heading.appendChild(headingText);
+		if (serverOrder.length > 1) {
+			const index = serverOrder.indexOf(instanceUrl);
+			const mkMove = (label, title, delta) => {
+				const button = document.createElement('button');
+				button.type = 'button';
+				button.className = 'server-move';
+				button.textContent = label;
+				button.title = title;
+				button.setAttribute('aria-label', `${new URL(instanceUrl).host} を${title}`);
+				const target = index + delta;
+				button.disabled = target < 0 || target >= serverOrder.length;
+				button.addEventListener('click', () => {
+					moveServer(instanceUrl, delta);
+					renderAccountList();
+				});
+				return button;
+			};
+			heading.append(mkMove('↑', '上へ', -1), mkMove('↓', '下へ', 1));
+		}
 		group.appendChild(heading);
 
 		for (const entry of entries) {
