@@ -205,6 +205,24 @@ fastlane の拡張署名）と Android 実操作検証。自動起動の不発�
 **気になっていること**: 拡張の openURL トリックが実機でも不発なら、審査リスクも消えるので
 いっそ fallback 一本に割り切ってよいかもしれない。
 
+##### 2026-12-02 15:00 — 共有シート再設計・/share 閉じるボタン・トースト CSS 欠けの修正
+**やったこと**: (1) オーナー実機報告「共有シートが即閉じて本体が前に出ない」の原因 = iOS 18+ で
+旧 `openURL:` セレクタが黙って無効。responder chain 上の UIApplication に
+`open(_:options:completionHandler:)` で解消（sim で本体前面化を確認）。(2) オーナー要望で送り先を
+シート内で選ぶ形に（台帳の表示用情報だけを RiricaShare.syncAccounts で App Group へミラー、
+トークンは渡さない。前回使用を先頭）。投稿は本家投稿画面なので絵文字・CW・チャンネルを維持
+（オーナーの「オミットしたくない」に対応。拡張内ネイティブ投稿案は不採用）。110d2f0ed3。
+(3) /share に閉じる手段が無い → fork standalone-frontend にヘッダー×（a7c3e43b72、
+standalone 限定）。(4) /share で通知トーストが素の HTML → build-shell の CSS 先読み収集が
+1段しか辿っていなかった（588fe15e44、全 variant に効く。knowhow 訂正済み）。sim で×→TL、
+トースト正常表示まで実証、実機 Lanner へ直送済み。
+**今の見立て**: 共有フローは「シートで選択 → 本体前面 → 本家投稿画面」で完成形。
+TestFlight ビルド 11 で配布すれば実機確認が通常経路でもできる。
+**次の自分へ**: 他 10 variant には a7c3e43b72（×ボタン）と絵文字修正が未統合（flavor 再ビルドで入る）。
+CSS 収集修正は build-shell 側なので全 variant に既に効いている。
+**気になっていること**: responder chain の UIApplication.open は審査リスクがゼロではない
+（コメントに退避策を記載済み）。
+
 ##### 2026-12-02 14:15 — Plan 0011 項目6 完了・Plan 0012 Phase B 配布対応（ポータル + レーン）
 **やったこと**: (1) TestFlight ビルド 9 アップロード成功（レーン実行は今回クラシファイア通過）、
 拡張はコミット済み ON 状態へ復元。(2) Plan 0011 項目6 をオーナー新要件（3軸: title=user/server/app ×
