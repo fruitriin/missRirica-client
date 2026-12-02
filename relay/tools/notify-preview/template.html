@@ -188,7 +188,7 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 <div class="page">
 	<header class="top">
 		<h1>MissRirica 通知文面シミュレータ</h1>
-		<p>relay の文面組み立て処理（<code>buildNotification</code>）をそのまま動かしています。通知の種類ごとに「タイトル × 内容」の 12 通りを並べます。タイトルは 1 行、本文は 4 行で切れる iOS の表示に合わせています。</p>
+		<p>relay の文面組み立て処理（<code>buildNotification</code>）をそのまま動かしています。通知の種類ごとに「タイトル × 内容」の 15 通りを並べます。タイトルは 1 行、本文は 4 行で切れる iOS の表示に合わせています。</p>
 	</header>
 
 	<aside class="controls" aria-label="入力">
@@ -235,7 +235,7 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 			<legend>表示</legend>
 			<label class="check"><input type="checkbox" id="opt-thumb" checked>添付画像を出す（Android）</label>
 			<label class="check"><input type="checkbox" id="opt-raw">生の文字列を並べて出す</label>
-			<p class="hint">添付画像は、リアクションなら絵文字、それ以外は相手のアバターです。iOS は通知サービス拡張を入れるまで表示されません。</p>
+			<p class="hint">添付画像は、リアクションなら絵文字、画像付きのノートなら添付画像（閲覧注意は除く）、それ以外は相手のアバターです。iOS では送り主のアバターがアイコンの位置にも出ます。</p>
 		</fieldset>
 	</aside>
 
