@@ -1,7 +1,7 @@
 ---
 title: Capacitor 7 の罠（SPM・UIScene・ATS・Android SDK ルート）
 created: 2026-12-01
-last_verified: 2026-12-01
+last_verified: 2026-12-02
 depends_on:
   - package: "@capacitor/cli 7.6.11"
   - tool: Xcode 27.1 (iOS 27 SDK)
@@ -138,6 +138,21 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
   再現できない**。Safari（対照実験）でも synthetic edge swipe で戻れなかったため、
   「allowsBackForwardNavigationGestures が SPA で発火しない」という結論は
   シミュレータでは検証不能。実機でのみ判定できる
+
+## WKWebView: 失敗画像の大量リロードループが click 合成を止める（2026-12-02、実機フリーズの根本原因）
+
+- **症状**: 画面全体で click だけが死ぬ（touchstart / :active / ツールチップは生きる）。
+  エッジスワイプ（history.back）や画面遷移で復帰する。JS エラーなし・見えないオーバーレイなし
+  （3本指診断で確認）
+- **原因**: リモートカスタム絵文字の `/emoji/` がルート相対で 404 →「error 時に src 差し替え」
+  救済 → Misskey 側の errored で img 破棄 → 再マウント → 404…のループが、301 リダイレクトを
+  含む画像リクエストを大量発生させ続け、WKWebView の click イベント合成が止まる
+  （正確な内部機構は未特定だが、ループ除去でフリーズは再現しなくなった。オーナー実機で確認）
+- **教訓**: standalone 配信でルート相対アセットの「エラー後救済」を実装するときは、
+  **対象コンポーネントが error を自前処理していないか**を必ず確認する（misskey-standalone-frontend.md
+  の該当節参照）。エラー→リトライのループは表示崩れだけでなく **入力系の停止**まで引き起こす
+- 診断手段: シェルの3本指 800ms 長押し診断（エラーリングバッファ + 入力イベントトレース24件）。
+  click が trace に出ていなければ合成停止、出ていれば捕食と切り分けられる
 
 ## プロジェクトへの適用
 

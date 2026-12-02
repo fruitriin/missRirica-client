@@ -95,6 +95,30 @@ cpSync(shellSrc, wwwDir, { recursive: true });
 	writeFileSync(indexPath, html);
 }
 
+// 絵文字アセットの同梱（twemoji / fluent-emoji）: frontend はルート相対の
+// /twemoji/*.svg・/fluent-emoji/*.png を参照し、standalone ではシェルオリジンに来る。
+// @misskey-dev/emoji-assets を www に同梱してローカル解決させる（全 variant 共通の
+// 1コピー、計約43MB。launcher.js のエラー時救済は「同梱に無い新しい絵文字」の
+// フォールバックとして残る）。submodule のブランチ切替で node_modules が無い状態でも
+// 組めるよう、frontends/emoji-assets/ にキャッシュを持つ
+{
+	const emojiSrc = join(repoRoot, 'misskey', 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets', 'built');
+	const emojiCache = join(frontendsDir, 'emoji-assets');
+	if (existsSync(join(emojiSrc, 'twemoji')) && existsSync(join(emojiSrc, 'fluent-emoji'))) {
+		rmSync(emojiCache, { recursive: true, force: true });
+		mkdirSync(emojiCache, { recursive: true });
+		cpSync(join(emojiSrc, 'twemoji'), join(emojiCache, 'twemoji'), { recursive: true });
+		cpSync(join(emojiSrc, 'fluent-emoji'), join(emojiCache, 'fluent-emoji'), { recursive: true });
+	}
+	if (existsSync(join(emojiCache, 'twemoji'))) {
+		cpSync(join(emojiCache, 'twemoji'), join(wwwDir, 'twemoji'), { recursive: true });
+		cpSync(join(emojiCache, 'fluent-emoji'), join(wwwDir, 'fluent-emoji'), { recursive: true });
+		console.log('  emoji-assets: twemoji / fluent-emoji を同梱');
+	} else {
+		console.warn('  emoji-assets が見つかりません（絵文字は launcher.js の救済でインスタンスから取得します）');
+	}
+}
+
 const variants = {};
 for (const flavor of flavorNames) {
 	const viteBuilt = join(frontendsDir, flavor, '_frontend_vite_');

@@ -809,28 +809,32 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		}
 
 		// 端末端からのスワイプで「戻る」（iOS/Android 共通）。
-		// WKWebView の allowsBackForwardNavigationGestures は pushState だけの SPA では
-		// 発火しないため（2026-12-02 実測）、シェル側で実装する。
 		// 左端 24px で触れ始め、縦ブレ 40px 未満のまま右へ 60px 動いたら history.back()。
-		// frontend のルーター（popstate）がそのまま1画面戻る
+		// frontend のルーター（popstate）がそのまま1画面戻る。
+		// 実験（2026-12-02）: iOS はネイティブの allowsBackForwardNavigationGestures を
+		// 試すため JS 実装を切る（ViewController.swift 側が ON。二重発火回避）。
+		// Android には ネイティブ相当が無いので従来どおり JS で行う
+		const JS_EDGE_SWIPE = window.Capacitor?.getPlatform?.() !== 'ios';
 		let edgeSwipe = null;
-		window.addEventListener('touchstart', (e) => {
-			edgeSwipe = (e.touches.length === 1 && e.touches[0].clientX <= 24)
-				? { x: e.touches[0].clientX, y: e.touches[0].clientY, triggered: false }
-				: null;
-		}, { passive: true, capture: true });
-		window.addEventListener('touchmove', (e) => {
-			if (edgeSwipe == null || edgeSwipe.triggered || e.touches.length !== 1) return;
-			const t = e.touches[0];
-			if (Math.abs(t.clientY - edgeSwipe.y) > 40) {
-				edgeSwipe = null;
-				return;
-			}
-			if (t.clientX - edgeSwipe.x > 60) {
-				edgeSwipe.triggered = true;
-				history.back();
-			}
-		}, { passive: true, capture: true });
+		if (JS_EDGE_SWIPE) {
+			window.addEventListener('touchstart', (e) => {
+				edgeSwipe = (e.touches.length === 1 && e.touches[0].clientX <= 24)
+					? { x: e.touches[0].clientX, y: e.touches[0].clientY, triggered: false }
+					: null;
+			}, { passive: true, capture: true });
+			window.addEventListener('touchmove', (e) => {
+				if (edgeSwipe == null || edgeSwipe.triggered || e.touches.length !== 1) return;
+				const t = e.touches[0];
+				if (Math.abs(t.clientY - edgeSwipe.y) > 40) {
+					edgeSwipe = null;
+					return;
+				}
+				if (t.clientX - edgeSwipe.x > 60) {
+					edgeSwipe.triggered = true;
+					history.back();
+				}
+			}, { passive: true, capture: true });
+		}
 
 		// 絵文字画像の救済: frontend はルート相対の /twemoji/*.svg・/fluent-emoji/*.png
 		// （frontend-shared/js/emoji-base.ts）と、リモートカスタム絵文字の
@@ -838,15 +842,25 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// チップとプレビューの両方が使う）を参照するが、standalone 配信ではシェルの
 		// オリジンに行って 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
 		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）
+		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/emoji/');
 		window.addEventListener('error', (e) => {
 			const img = e.target;
 			if (img == null || img.tagName !== 'IMG') return;
 			const raw = img.getAttribute('src') ?? '';
 			const path = raw.startsWith(location.origin) ? raw.slice(location.origin.length) : raw;
-			if (!path.startsWith('/twemoji/') && !path.startsWith('/fluent-emoji/') && !path.startsWith('/emoji/')) return;
-			if (img.dataset.riricaEmojiFallback === '1') return;
-			img.dataset.riricaEmojiFallback = '1';
-			img.src = new URL(path, instanceUrl).href;
+			if (isEmojiAssetPath(path)) {
+				if (img.dataset.riricaEmojiFallback != null) return;
+				img.dataset.riricaEmojiFallback = '1';
+				img.src = new URL(path, instanceUrl).href;
+				return;
+			}
+			// 差し替え後（インスタンス絶対 URL）が瞬断などで失敗すると、MkEmoji には error
+			// 処理が無く壊れ画像アイコンのまま固定される。1.5 秒後に1回だけ再試行する
+			if (img.dataset.riricaEmojiFallback === '1' && raw.startsWith(instanceUrl) && isEmojiAssetPath(raw.slice(instanceUrl.length))) {
+				img.dataset.riricaEmojiFallback = '2';
+				const retryUrl = raw + (raw.includes('?') ? '&' : '?') + 'riricaRetry=1';
+				window.setTimeout(() => { img.src = retryUrl; }, 1500);
+			}
 		}, true);
 
 		// config.ts（frontend-shared）がモジュール評価時に読むメタ。boot.js より先に置く
