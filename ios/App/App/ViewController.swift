@@ -7,10 +7,10 @@ import Capacitor
 // WebView 自体を上側 safe area 内に収めて「ブラウザと同じ座標系」を作る。
 // これにより 100dvh / env() / fixed / sticky のすべてがブラウザと同じ意味になる。
 // 下端は画面端まで広げたままにし、ホームインジケータ回避は本家の
-// env(safe-area-inset-bottom) 対応に任せる（Safari と同じ）。キーボード表示中は
-// 下端をキーボードの上端に追従させる（keyboardLayoutGuide）。
+// env(safe-area-inset-bottom) 対応に任せる（Safari と同じ）。キーボードはページの上に重ねる。
 class ViewController: CAPBridgeViewController {
 	private var themeColorObservation: NSKeyValueObservation?
+	private var contentSizeObservation: NSKeyValueObservation?
 	private var didConstrainWebView = false
 
 	override func viewDidLoad() {
@@ -73,6 +73,19 @@ class ViewController: CAPBridgeViewController {
 		// 行われるので外側のバウンスは不要。中身が本当に長いページはこれまでどおり
 		// スクロールできる（bounces は「余白への引っ張り」だけを止める）
 		webView?.scrollView.bounces = false
+		// さらに、中身が画面に収まっているときは外側スクロール自体を止める。キーボード表示中は
+		// WebKit が外側スクロールの下に余白（inset）を足すため、bounces を止めても
+		// 余白の分だけ手で引っ張れてしまう（共有ページで「スクロールできてしまう」）。
+		// 中身が本当に長いページ（未ログイン画面など）はスクロールできるよう、
+		// コンテンツの高さを見て切り替える。入力欄がキーボードに隠れるときに WebKit が
+		// 自動で寄せる動き（プログラムによるスクロール）は isScrollEnabled の影響を受けない
+		if let scrollView = webView?.scrollView {
+			contentSizeObservation = scrollView.observe(\.contentSize, options: [.initial, .new]) { sv, _ in
+				DispatchQueue.main.async {
+					sv.isScrollEnabled = sv.contentSize.height > sv.bounds.height + 1
+				}
+			}
+		}
 		constrainWebViewIfReady()
 	}
 
@@ -93,17 +106,15 @@ class ViewController: CAPBridgeViewController {
 		didConstrainWebView = true
 
 		webView.translatesAutoresizingMaskIntoConstraints = false
-		// 下端はキーボードの上端に追従させる。キーボードが出ると WebView 自体が縮むので、
-		// WebKit が入力欄を見せるために WebView の外側スクロールをずらす動き（共有ページなどで
-		// 画面が微妙にずれる。2026-12-02 実機報告）が起きなくなり、100dvh / 100% の
-		// レイアウトもキーボードの上に収まる。キーボードが無いときは従来どおり画面の
-		// 下端まで（ホームインジケータ回避は本家の env(safe-area-inset-bottom) 対応に任せる）
-		superview.keyboardLayoutGuide.usesBottomSafeArea = false
+		// 下端は画面端まで。キーボードはページの上に重ねる（半透明の裏にページが透ける、
+		// 通常の iOS アプリと同じ見え方）。WebView をキーボードの上端に追従させる方式は、
+		// 画面下部が押し上げられ、キーボードの裏が単色の帯になるため不採用
+		// （2026-12-02 実機で試して戻した）
 		NSLayoutConstraint.activate([
 			webView.topAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.topAnchor),
 			webView.leadingAnchor.constraint(equalTo: superview.leadingAnchor),
 			webView.trailingAnchor.constraint(equalTo: superview.trailingAnchor),
-			webView.bottomAnchor.constraint(equalTo: superview.keyboardLayoutGuide.topAnchor),
+			webView.bottomAnchor.constraint(equalTo: superview.bottomAnchor),
 		])
 		applyThemeColor(nil)
 	}
