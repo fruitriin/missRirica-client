@@ -135,9 +135,13 @@ Plan 0002（Phase 1）で Capacitor 7 の iOS プロジェクトを SPM 構成�
   「どのファイルが実行されているか」を確実に切り分けられる（トーストは
   起動トーストに上書きされて見えないことがある）
 - **シミュレータへの合成タッチでは WebKit のエッジスワイプ（back-forward gesture）を
-  再現できない**。Safari（対照実験）でも synthetic edge swipe で戻れなかったため、
-  「allowsBackForwardNavigationGestures が SPA で発火しない」という結論は
-  シミュレータでは検証不能。実機でのみ判定できる
+  再現できない**。Safari（対照実験）でも synthetic edge swipe で戻れなかった。
+  **実機での結論（2026-12-02）: allowsBackForwardNavigationGestures は pushState だけの
+  SPA でも発火する**（「SPA では発火しない」という当初の推測は誤りだった）。
+  MissRirica はこれを正とし、シェルの JS エッジスワイプ実装は撤去した（Android は
+  OS の戻るジェスチャ → BridgeActivity の WebView.goBack() が同等機能）。
+  なおシミュレータを手で操作する場合も、画面端ぴったりからドラッグしないと
+  ジェスチャが始まらない（少しでも内側から始めると不発。オーナー実測）
 
 ## WKWebView: 失敗画像の大量リロードループが click 合成を止める（2026-12-02、実機フリーズの根本原因）
 

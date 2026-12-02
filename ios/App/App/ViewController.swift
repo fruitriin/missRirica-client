@@ -40,10 +40,8 @@ class ViewController: CAPBridgeViewController {
 		super.capacitorDidLoad()
 		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
 		bridge?.registerPluginInstance(RiricaSharePlugin())
-		// 実験（オーナー依頼 2026-12-02）: 戻るをネイティブのエッジスワイプで行う。
-		// シミュレータの合成タッチでは OS エッジジェスチャを再現できず検証不能だったため、
-		// 実機で確認する。有効の間はシェル（launcher.js）の JS 実装（JS_EDGE_SWIPE）を
-		// 切って二重発火を避ける。pushState の SPA で効かなければ両方を元に戻すこと
+		// 戻るはネイティブのエッジスワイプで行う。pushState だけの SPA でも発火することを
+		// 実機で確認済み（2026-12-02）。シェル（launcher.js）の JS 実装は撤去した
 		webView?.allowsBackForwardNavigationGestures = true
 		constrainWebViewIfReady()
 	}
