@@ -121,14 +121,14 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 		let whoPhrase: string;
 		let noteless = false; // follow 系: 本文に出す noteText が元々ない種別
 		switch (n.type) {
-			case 'mention': whoPhrase = `${who}さんからのメンション`; break;
-			case 'reply': whoPhrase = `${who}さんからの返信`; break;
-			case 'quote': whoPhrase = `${who}さんが引用しました`; break;
-			case 'renote': whoPhrase = `${who}さんがリノートしました`; break;
-			case 'reaction': whoPhrase = `${who}さんからのリアクション ${reaction}`.trim(); break;
-			case 'follow': whoPhrase = `${who}さんにフォローされました`; noteless = true; break;
-			case 'receiveFollowRequest': whoPhrase = `${who}さんからフォローリクエスト`; noteless = true; break;
-			case 'followRequestAccepted': whoPhrase = `${who}さんがフォローを承認しました`; noteless = true; break;
+			case 'mention': whoPhrase = `${who}からのメンション`; break;
+			case 'reply': whoPhrase = `${who}からの返信`; break;
+			case 'quote': whoPhrase = `${who}が引用しました`; break;
+			case 'renote': whoPhrase = `${who}がリノートしました`; break;
+			case 'reaction': whoPhrase = `${who}からのリアクション ${reaction}`.trim(); break;
+			case 'follow': whoPhrase = `${who}にフォローされました`; noteless = true; break;
+			case 'receiveFollowRequest': whoPhrase = `${who}からフォローリクエスト`; noteless = true; break;
+			case 'followRequestAccepted': whoPhrase = `${who}がフォローを承認しました`; noteless = true; break;
 			default:
 				// 未知種別は名前を含む文面を作れないので、detail だけ尊重して種別を出す
 				return {

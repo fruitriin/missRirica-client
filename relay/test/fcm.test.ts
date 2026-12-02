@@ -6,12 +6,12 @@ const wrap = (body: unknown) => JSON.stringify({ type: 'notification', body });
 describe('buildNotification', () => {
 	it('メンションは差出人と本文', () => {
 		const n = buildNotification(wrap({ type: 'mention', user: { name: '山口 なつき', username: 'user01' }, note: { text: '@admin こんにちは' } }));
-		expect(n.title).toBe('山口 なつきさんからのメンション');
+		expect(n.title).toBe('山口 なつきからのメンション');
 		expect(n.body).toBe('@admin こんにちは');
 	});
 	it('リアクションは絵文字つき', () => {
 		const n = buildNotification(wrap({ type: 'reaction', user: { username: 'user01' }, reaction: '🎉', note: { text: 'メモ' } }));
-		expect(n.title).toBe('@user01さんからのリアクション 🎉');
+		expect(n.title).toBe('@user01からのリアクション 🎉');
 	});
 	it('未知の種別はフォールバック', () => {
 		const n = buildNotification(wrap({ type: 'somethingNew' }));
@@ -37,17 +37,17 @@ describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）
 
 	it('title=user + detail=name は本文を出さない', () => {
 		const n = buildNotification(mention, { title: 'user', detail: 'name', stripName: false });
-		expect(n.title).toBe('リン:cat_can::neko@host:さんからのメンション');
+		expect(n.title).toBe('リン:cat_can::neko@host:からのメンション');
 		expect(n.body).toBe('');
 	});
 	it('title=server + detail=full は whoPhrase が本文へ移る', () => {
 		const n = buildNotification(mention, { title: 'server', detail: 'full', stripName: false, serverName: 'MISTEMS' });
 		expect(n.title).toBe('MISTEMS');
-		expect(n.body).toBe('リン:cat_can::neko@host:さんからのメンション: こんにちは');
+		expect(n.body).toBe('リン:cat_can::neko@host:からのメンション: こんにちは');
 	});
 	it('title=server + detail=name は whoPhrase のみ', () => {
 		const n = buildNotification(mention, { title: 'server', detail: 'name', stripName: false, serverName: 'MISTEMS' });
-		expect(n.body).toBe('リン:cat_can::neko@host:さんからのメンション');
+		expect(n.body).toBe('リン:cat_can::neko@host:からのメンション');
 	});
 	it('title=server + detail=none は定型文', () => {
 		const n = buildNotification(mention, { title: 'server', detail: 'none', stripName: false, serverName: 'MISTEMS' });
@@ -61,18 +61,18 @@ describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）
 	});
 	it('stripName は名前のカスタム絵文字コードを除去する', () => {
 		const n = buildNotification(mention, { title: 'user', detail: 'full', stripName: true });
-		expect(n.title).toBe('リンさんからのメンション');
+		expect(n.title).toBe('リンからのメンション');
 	});
 	it('stripName で名前が空になったら @username へ退避', () => {
 		const p = wrap({ type: 'mention', user: { name: ':only_emoji:', username: 'riin' }, note: { text: 'hi' } });
 		const n = buildNotification(p, { title: 'user', detail: 'full', stripName: true });
-		expect(n.title).toBe('@riinさんからのメンション');
+		expect(n.title).toBe('@riinからのメンション');
 	});
 	it('stripName はカスタム絵文字リアクションの :code: も伏せる（Unicode は残す）', () => {
 		const custom = wrap({ type: 'reaction', user: { username: 'u' }, reaction: ':ablobcat@host:' });
 		const uni = wrap({ type: 'reaction', user: { username: 'u' }, reaction: '🎉' });
-		expect(buildNotification(custom, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uさんからのリアクション');
-		expect(buildNotification(uni, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uさんからのリアクション 🎉');
+		expect(buildNotification(custom, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uからのリアクション');
+		expect(buildNotification(uni, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uからのリアクション 🎉');
 	});
 	it('server タイトルで serverName 未指定なら MissRirica', () => {
 		const n = buildNotification(mention, { title: 'server', detail: 'none', stripName: false });
@@ -81,7 +81,7 @@ describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）
 	it('follow 系は detail=full でも本文に定型以外を足さない', () => {
 		const p = wrap({ type: 'follow', user: { name: 'A', username: 'a' } });
 		const n = buildNotification(p, { title: 'server', detail: 'full', stripName: false, serverName: 'S' });
-		expect(n.body).toBe('Aさんにフォローされました');
+		expect(n.body).toBe('Aにフォローされました');
 	});
 });
 
@@ -92,12 +92,12 @@ describe('buildNotification + style（自分の名前・略称・添付ファイ
 	it('title=self は自分の名前とサーバー名を併記し、whoPhrase は本文へ', () => {
 		const n = buildNotification(mention, { ...base, title: 'self' });
 		expect(n.title).toBe('リン [みすてむず　いず　みすきーしすてむず]');
-		expect(n.body).toBe('山口 なつきさんからのメンション: こんにちは');
+		expect(n.body).toBe('山口 なつきからのメンション: こんにちは');
 	});
 	it('title=serverSelf はサーバー名が先', () => {
 		const n = buildNotification(mention, { ...base, title: 'serverSelf', preferShortName: true });
 		expect(n.title).toBe('[みすてむず] リン');
-		expect(n.body).toBe('山口 なつきさんからのメンション: こんにちは');
+		expect(n.body).toBe('山口 なつきからのメンション: こんにちは');
 	});
 	it('preferShortName で略称を使う（server / self とも）', () => {
 		expect(buildNotification(mention, { ...base, title: 'server', preferShortName: true }).title).toBe('みすてむず');

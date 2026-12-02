@@ -1213,7 +1213,7 @@ function buildNotifyStyleControls(initial, labels, onChange) {
 	// 文面の組み立ては relay の buildNotification（relay/src/fcm.ts）と同じ規則
 	const renderPreview = () => {
 		const st = value();
-		const phrase = `${st.stripName ? 'みすきー' : 'みすきー:neko:'}さんからのメンション`;
+		const phrase = `${st.stripName ? 'みすきー' : 'みすきー:neko:'}からのメンション`;
 		const server = st.preferShortName && labels.shortName ? labels.shortName : labels.server;
 		let t;
 		let b;
