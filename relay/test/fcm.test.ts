@@ -91,12 +91,17 @@ describe('buildNotification + style（自分の名前・略称・添付ファイ
 
 	it('title=self は自分の名前とサーバー名を併記し、whoPhrase は本文へ', () => {
 		const n = buildNotification(mention, { ...base, title: 'self' });
-		expect(n.title).toBe('リン（みすてむず　いず　みすきーしすてむず）');
+		expect(n.title).toBe('リン [みすてむず　いず　みすきーしすてむず]');
+		expect(n.body).toBe('山口 なつきさんからのメンション: こんにちは');
+	});
+	it('title=serverSelf はサーバー名が先', () => {
+		const n = buildNotification(mention, { ...base, title: 'serverSelf', preferShortName: true });
+		expect(n.title).toBe('[みすてむず] リン');
 		expect(n.body).toBe('山口 なつきさんからのメンション: こんにちは');
 	});
 	it('preferShortName で略称を使う（server / self とも）', () => {
 		expect(buildNotification(mention, { ...base, title: 'server', preferShortName: true }).title).toBe('みすてむず');
-		expect(buildNotification(mention, { ...base, title: 'self', preferShortName: true }).title).toBe('リン（みすてむず）');
+		expect(buildNotification(mention, { ...base, title: 'self', preferShortName: true }).title).toBe('リン [みすてむず]');
 	});
 	it('略称が無ければ preferShortName でもサーバー名', () => {
 		const n = buildNotification(mention, { ...base, serverShortName: undefined, title: 'server', preferShortName: true });
@@ -104,7 +109,7 @@ describe('buildNotification + style（自分の名前・略称・添付ファイ
 	});
 	it('title=self で自分の名前が無ければサーバー名だけ', () => {
 		const n = buildNotification(mention, { ...base, accountName: undefined, title: 'self', preferShortName: true });
-		expect(n.title).toBe('（みすてむず）');
+		expect(n.title).toBe('[みすてむず]');
 	});
 	it('title=self + detail=none は定型文', () => {
 		expect(buildNotification(mention, { ...base, title: 'self', detail: 'none' }).body).toBe('新しい通知');

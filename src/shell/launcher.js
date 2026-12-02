@@ -1179,7 +1179,8 @@ function buildNotifyStyleControls(initial, labels, onChange) {
 	const titleSel = mkSelect([
 		['user', '相手の名前'],
 		['server', 'サーバー名'],
-		['self', '自分の名前とサーバー名'],
+		['self', '自分の名前 [サーバー名]'],
+		['serverSelf', '[サーバー名] 自分の名前'],
 		['app', 'アプリ名のみ'],
 	], initial.title ?? 'user');
 	const detailSel = mkSelect([
@@ -1221,7 +1222,8 @@ function buildNotifyStyleControls(initial, labels, onChange) {
 			b = st.detail === 'full' ? 'こんにちは！' : '';
 		} else {
 			t = st.title === 'server' ? server
-				: st.title === 'self' ? `${labels.account}（${server}）`
+				: st.title === 'self' ? `${labels.account} [${server}]`
+					: st.title === 'serverSelf' ? `[${server}] ${labels.account}`
 					: 'MissRirica';
 			b = st.detail === 'full' ? `${phrase}: こんにちは！`
 				: st.detail === 'name' ? phrase

@@ -1,7 +1,7 @@
 // FCM HTTP v1 への送信。service account の JSON 鍵（wrangler secret: FCM_SERVICE_ACCOUNT）で
 // OAuth2 アクセストークンを取り、/v1/projects/{id}/messages:send に投げる。
 
-import { DEFAULT_STYLE, serverLabel, stripEmojiCodes } from './style';
+import { DEFAULT_STYLE, selfLabel, serverLabel, stripEmojiCodes } from './style';
 import type { NotificationStyle } from './style';
 
 export interface ServiceAccount {
@@ -88,7 +88,8 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 	const server = serverLabel(s);
 	const plainTitle = s.title === 'server' ? (server ?? 'MissRirica')
 		// 自分の名前とサーバー名を併記（どちらかが無ければある方だけ）
-		: s.title === 'self' ? ([s.accountName, server && `（${server}）`].filter(Boolean).join('') || 'MissRirica')
+		: s.title === 'self' || s.title === 'serverSelf'
+			? (selfLabel(s.accountName, server, s.title === 'serverSelf') ?? 'MissRirica')
 		: 'MissRirica';
 	const fallback = { title: plainTitle, body: '新しい通知' };
 	try {

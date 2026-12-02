@@ -6,9 +6,10 @@
 export interface NotificationStyle {
 	/**
 	 * タイトルに出すもの: 相手の名前 / サーバー名 / 自分の名前とサーバー名 / アプリ名のみ。
-	 * self は複数アカウント運用で「どのアカウント宛てか」を見分ける用（オーナー要望 2026-12-02）
+	 * self は複数アカウント運用で「どのアカウント宛てか」を見分ける用（オーナー要望 2026-12-02）。
+	 * self = 「自分の名前 [サーバー名]」、serverSelf = 「[サーバー名] 自分の名前」
 	 */
-	title: 'user' | 'server' | 'self' | 'app';
+	title: 'user' | 'server' | 'self' | 'serverSelf' | 'app';
 	/** 本文の詳しさ: 本文まで / 相手まで / 伏せる */
 	detail: 'full' | 'name' | 'none';
 	/** 表示名（とリアクションの `:code:`）からカスタム絵文字コードを除去する */
@@ -25,7 +26,15 @@ export interface NotificationStyle {
 
 export const DEFAULT_STYLE: NotificationStyle = { title: 'user', detail: 'full', stripName: false };
 
-const TITLES = ['user', 'server', 'self', 'app'] as const;
+const TITLES = ['user', 'server', 'self', 'serverSelf', 'app'] as const;
+
+/** 自分の名前とサーバー名の併記（どちらかが無ければある方だけ。両方無ければ null） */
+export function selfLabel(accountName: string | undefined, server: string | undefined, serverFirst: boolean): string | null {
+	const serverPart = server ? `[${server}]` : undefined;
+	const parts = serverFirst ? [serverPart, accountName] : [accountName, serverPart];
+	const label = parts.filter(Boolean).join(' ');
+	return label === '' ? null : label;
+}
 const DETAILS = ['full', 'name', 'none'] as const;
 
 const shortText = (v: unknown, max: number): string | undefined =>
