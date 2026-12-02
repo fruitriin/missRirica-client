@@ -23,7 +23,8 @@ for flavor in $argv
     # - 依存のビルドスクリプトは で許可
     #   （旧タグは onlyBuiltDependencies 未整備で tsgo 等の postinstall が飛ばされる）
     printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
-    pnpm install --frozen-lockfile; or pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
+    fish $root/script/pnpm-compat-fixups.sh
+    env CI=true pnpm install --frozen-lockfile; or env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
     pnpm build; or begin
         rm -f .npmrc
         set -a failed $flavor

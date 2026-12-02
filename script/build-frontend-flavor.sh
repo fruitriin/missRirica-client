@@ -28,10 +28,11 @@ cd misskey
 # ignored build scripts で install が非ゼロ終了し、build 前の依存再検証も同じ理由で落ちるため、
 # verify-deps-before-run を .npmrc で切り、install の成否は build に委ねる
 printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
-pnpm install --frozen-lockfile; or begin
+fish $root/script/pnpm-compat-fixups.sh
+env CI=true pnpm install --frozen-lockfile; or begin
     # 古いタグでは lockfile 形式の都合で frozen が失敗することがある
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
-    pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
+    env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end
 pnpm build; or begin
     rm -f .npmrc
