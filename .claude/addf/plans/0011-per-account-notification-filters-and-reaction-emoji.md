@@ -79,14 +79,29 @@ iOS では Notification Service Extension なしに破棄できない）ため�
      相手のアバターを出す（目標形）。NSE 内で intent を donate して
      `content.updating(from:)` で差し替える
 
-### 項目6: 通知の表示スタイル選択（オーナー質問 2026-12-02 — 実現可能）
+### 項目6: 通知の表示スタイル選択（オーナー要件更新 2026-12-02 — 3軸の組み立て式に変更）
 
-- relay が文面（buildNotification）を組み立てているため、購読レコードに `style` を追加して
-  PATCH（既存の filters と同経路）で選べるようにする。案（3択）:
-  - `full`: 相手の名前 + 本文（現状）
-  - `nameOnly`: 相手の名前のみ（本文は「新しい通知」）
-  - `discreet`: 「新しい通知があります」のみ（ロック画面に内容を出したくない人向け）
-- シェルの通知設定パネル（詳細折りたたみ内）にラジオ3択を追加
+固定3択ではなく、**3つの直交した設定**で文面を組み立てる（オーナー要望:
+名前からカスタム絵文字を除去するオプション、タイトルにサーバー名/ユーザー名の選択、
+それに伴う本文への「玉突き」の明示的な制御）。
+
+- 購読レコードに `style` を追加し、PATCH（filters と同経路）で更新する:
+  - `style.title`: `'user'`（相手の名前、現状） / `'server'`（サーバー名） / `'app'`（「MissRirica」のみ）
+  - `style.detail`: `'full'`（本文まで） / `'name'`（相手まで） / `'none'`（種別も内容も伏せる）
+  - `style.stripName`: true で表示名から `:emoji:` コードを除去（リアクション文面中の
+    `:name@host:` コードも除去対象。Unicode 絵文字は残す）
+  - `style.serverName`: シェルが台帳の instanceName を送る（未設定時は instanceUrl のホスト名）
+- **玉突きの対応表**（whoPhrase =「リンさんからのメンション」等、noteText = 本文/CW 注記）:
+
+  | title \ detail | full | name | none |
+  |---|---|---|---|
+  | user（タイトル=whoPhrase） | 本文=noteText | 本文=空 | 本文=空 |
+  | server（タイトル=サーバー名） | 本文=whoPhrase + noteText | 本文=whoPhrase | 本文=「新しい通知」 |
+  | app（タイトル=MissRirica） | 本文=whoPhrase + noteText | 本文=whoPhrase | 本文=「新しい通知があります」 |
+
+  既定は `{ title: 'user', detail: 'full', stripName: false }`（現状の挙動と同一）
+- シェルの通知設定パネル（詳細折りたたみ内）に select 2つ + checkbox 1つを追加し、
+  変更即 PATCH（filters と同じ保存フロー）
 
 ## 影響範囲
 

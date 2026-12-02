@@ -1,6 +1,9 @@
 // FCM HTTP v1 への送信。service account の JSON 鍵（wrangler secret: FCM_SERVICE_ACCOUNT）で
 // OAuth2 アクセストークンを取り、/v1/projects/{id}/messages:send に投げる。
 
+import { DEFAULT_STYLE, stripEmojiCodes } from './style';
+import type { NotificationStyle } from './style';
+
 export interface ServiceAccount {
 	project_id: string;
 	client_email: string;
@@ -73,57 +76,67 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 	return json.access_token;
 }
 
-/** Misskey の通知ペイロードから端末通知のタイトル・本文を組み立てる（フェーズ3の最小整形） */
-export function buildNotification(payloadJson: string): { title: string; body: string } {
-	let title = 'MissRirica';
-	let body = '新しい通知';
+/**
+ * Misskey の通知ペイロードから端末通知のタイトル・本文を組み立てる。
+ * style（Plan 0011 項目6）の玉突き対応表:
+ * - title='user': タイトル=whoPhrase、本文は detail='full' のときだけ noteText
+ * - title='server'/'app': タイトル=サーバー名/アプリ名、whoPhrase が本文側へ移る。
+ *   detail='full' で「whoPhrase: noteText」、'name' で whoPhrase、'none' で定型文のみ
+ */
+export function buildNotification(payloadJson: string, styleInput?: NotificationStyle): { title: string; body: string } {
+	const s: NotificationStyle = { ...DEFAULT_STYLE, ...(styleInput ?? {}) };
+	const serverTitle = s.serverName ?? 'MissRirica';
+	const plainTitle = s.title === 'server' ? serverTitle : 'MissRirica';
+	const fallback = { title: plainTitle, body: '新しい通知' };
 	try {
 		const parsed = JSON.parse(payloadJson);
-		if (parsed?.type !== 'notification' || parsed.body == null) return { title, body };
+		if (parsed?.type !== 'notification' || parsed.body == null) return fallback;
 		const n = parsed.body;
-		const who: string = n.user?.name ?? (n.user?.username != null ? `@${n.user.username}` : '誰か');
+		let who: string = n.user?.name ?? (n.user?.username != null ? `@${n.user.username}` : '誰か');
+		if (s.stripName) {
+			who = stripEmojiCodes(who) || (n.user?.username != null ? `@${n.user.username}` : '誰か');
+		}
 		// CW（内容注意）付きノートは本文を通知に出さず、CW の注記だけを使う
 		const rawText: string = n.note?.cw != null ? String(n.note.cw) : (n.note?.text ?? '');
 		const noteText: string = Array.from(String(rawText)).slice(0, 120).join('');
+		// リアクションの `:code:` 形式は stripName のとき伏せる（Unicode 絵文字は残す）
+		let reaction = typeof n.reaction === 'string' ? n.reaction : '';
+		if (s.stripName && /^:.*:$/.test(reaction)) reaction = '';
+
+		let whoPhrase: string;
+		let noteless = false; // follow 系: 本文に出す noteText が元々ない種別
 		switch (n.type) {
-			case 'mention':
-				title = `${who}さんからのメンション`;
-				body = noteText || '（本文なし）';
-				break;
-			case 'reply':
-				title = `${who}さんからの返信`;
-				body = noteText || '（本文なし）';
-				break;
-			case 'quote':
-				title = `${who}さんが引用しました`;
-				body = noteText || '（本文なし）';
-				break;
-			case 'renote':
-				title = `${who}さんがリノートしました`;
-				body = noteText || '';
-				break;
-			case 'reaction':
-				title = `${who}さんからのリアクション ${typeof n.reaction === 'string' ? n.reaction : ''}`.trim();
-				body = noteText || '';
-				break;
-			case 'follow':
-				title = `${who}さんにフォローされました`;
-				body = '';
-				break;
-			case 'receiveFollowRequest':
-				title = `${who}さんからフォローリクエスト`;
-				body = '';
-				break;
-			case 'followRequestAccepted':
-				title = `${who}さんがフォローを承認しました`;
-				body = '';
-				break;
+			case 'mention': whoPhrase = `${who}さんからのメンション`; break;
+			case 'reply': whoPhrase = `${who}さんからの返信`; break;
+			case 'quote': whoPhrase = `${who}さんが引用しました`; break;
+			case 'renote': whoPhrase = `${who}さんがリノートしました`; break;
+			case 'reaction': whoPhrase = `${who}さんからのリアクション ${reaction}`.trim(); break;
+			case 'follow': whoPhrase = `${who}さんにフォローされました`; noteless = true; break;
+			case 'receiveFollowRequest': whoPhrase = `${who}さんからフォローリクエスト`; noteless = true; break;
+			case 'followRequestAccepted': whoPhrase = `${who}さんがフォローを承認しました`; noteless = true; break;
 			default:
-				title = 'MissRirica';
-				body = `通知: ${String(n.type ?? '不明')}`;
+				// 未知種別は名前を含む文面を作れないので、detail だけ尊重して種別を出す
+				return {
+					title: plainTitle,
+					body: s.detail === 'none' ? '新しい通知' : `通知: ${String(n.type ?? '不明')}`,
+				};
 		}
+
+		const text = noteless ? '' : noteText;
+		if (s.title === 'user') {
+			const needsBody = n.type === 'mention' || n.type === 'reply' || n.type === 'quote';
+			return {
+				title: whoPhrase,
+				body: s.detail === 'full' ? (text || (needsBody ? '（本文なし）' : '')) : '',
+			};
+		}
+		const body =
+			s.detail === 'full' ? (text !== '' ? `${whoPhrase}: ${text}` : whoPhrase)
+			: s.detail === 'name' ? whoPhrase
+			: s.title === 'server' ? '新しい通知' : '新しい通知があります';
+		return { title: plainTitle, body };
 	} catch { /* JSON でないペイロードは既定文言のまま */ }
-	return { title, body };
+	return fallback;
 }
 
 export interface FcmSendResult {
@@ -140,9 +153,9 @@ export interface FcmSendResult {
  * imageUrl があれば通知画像に設定する（Android はそのまま表示。iOS は
  * mutable-content を立てるので、NSE を追加すれば添付画像として表示できる）。
  */
-export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null): Promise<FcmSendResult> {
+export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
-	const { title, body } = buildNotification(payloadJson);
+	const { title, body } = buildNotification(payloadJson, style);
 
 	// FCM のメッセージ上限（4KB）を超えないよう、大きいペイロードは data を要約に落とす
 	// （通知表示は notification 側で成立し、アプリ内処理は再取得で補える）

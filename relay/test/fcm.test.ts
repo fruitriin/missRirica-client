@@ -31,3 +31,56 @@ describe('buildNotification', () => {
 		expect(n.body.length).toBe(120);
 	});
 });
+
+describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）', () => {
+	const mention = wrap({ type: 'mention', user: { name: 'リン:cat_can::neko@host:', username: 'riin' }, note: { text: 'こんにちは' } });
+
+	it('title=user + detail=name は本文を出さない', () => {
+		const n = buildNotification(mention, { title: 'user', detail: 'name', stripName: false });
+		expect(n.title).toBe('リン:cat_can::neko@host:さんからのメンション');
+		expect(n.body).toBe('');
+	});
+	it('title=server + detail=full は whoPhrase が本文へ移る', () => {
+		const n = buildNotification(mention, { title: 'server', detail: 'full', stripName: false, serverName: 'MISTEMS' });
+		expect(n.title).toBe('MISTEMS');
+		expect(n.body).toBe('リン:cat_can::neko@host:さんからのメンション: こんにちは');
+	});
+	it('title=server + detail=name は whoPhrase のみ', () => {
+		const n = buildNotification(mention, { title: 'server', detail: 'name', stripName: false, serverName: 'MISTEMS' });
+		expect(n.body).toBe('リン:cat_can::neko@host:さんからのメンション');
+	});
+	it('title=server + detail=none は定型文', () => {
+		const n = buildNotification(mention, { title: 'server', detail: 'none', stripName: false, serverName: 'MISTEMS' });
+		expect(n.title).toBe('MISTEMS');
+		expect(n.body).toBe('新しい通知');
+	});
+	it('title=app + detail=none は完全に伏せる', () => {
+		const n = buildNotification(mention, { title: 'app', detail: 'none', stripName: false });
+		expect(n.title).toBe('MissRirica');
+		expect(n.body).toBe('新しい通知があります');
+	});
+	it('stripName は名前のカスタム絵文字コードを除去する', () => {
+		const n = buildNotification(mention, { title: 'user', detail: 'full', stripName: true });
+		expect(n.title).toBe('リンさんからのメンション');
+	});
+	it('stripName で名前が空になったら @username へ退避', () => {
+		const p = wrap({ type: 'mention', user: { name: ':only_emoji:', username: 'riin' }, note: { text: 'hi' } });
+		const n = buildNotification(p, { title: 'user', detail: 'full', stripName: true });
+		expect(n.title).toBe('@riinさんからのメンション');
+	});
+	it('stripName はカスタム絵文字リアクションの :code: も伏せる（Unicode は残す）', () => {
+		const custom = wrap({ type: 'reaction', user: { username: 'u' }, reaction: ':ablobcat@host:' });
+		const uni = wrap({ type: 'reaction', user: { username: 'u' }, reaction: '🎉' });
+		expect(buildNotification(custom, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uさんからのリアクション');
+		expect(buildNotification(uni, { title: 'user', detail: 'full', stripName: true }).title).toBe('@uさんからのリアクション 🎉');
+	});
+	it('server タイトルで serverName 未指定なら MissRirica', () => {
+		const n = buildNotification(mention, { title: 'server', detail: 'none', stripName: false });
+		expect(n.title).toBe('MissRirica');
+	});
+	it('follow 系は detail=full でも本文に定型以外を足さない', () => {
+		const p = wrap({ type: 'follow', user: { name: 'A', username: 'a' } });
+		const n = buildNotification(p, { title: 'server', detail: 'full', stripName: false, serverName: 'S' });
+		expect(n.body).toBe('Aさんにフォローされました');
+	});
+});

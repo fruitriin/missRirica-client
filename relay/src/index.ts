@@ -10,6 +10,7 @@
 import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
 import { sendToFcm, type ServiceAccount } from './fcm';
 import { sanitizeFilters, shouldDeliver, type NotificationFilters } from './filter';
+import { sanitizeStyle, type NotificationStyle } from './style';
 import { resolveNotificationImage } from './emoji';
 
 export interface Env {
@@ -28,6 +29,8 @@ interface Subscription {
 	confirmed?: boolean;
 	/** 通知フィルタ（Plan 0011）。なし = 全部通す（既存購読との後方互換） */
 	filters?: NotificationFilters;
+	/** 通知文面のスタイル（Plan 0011 項目6）。なし = 既定（相手の名前 + 本文） */
+	style?: NotificationStyle;
 }
 
 // シェル（https://localhost / capacitor://localhost）からのクロスオリジン呼び出しを受けるための CORS。
@@ -109,16 +112,26 @@ export default {
 			if (request.headers.get('X-Delete-Token') !== sub.deleteToken) {
 				return json(403, { error: 'invalid delete token' });
 			}
-			const body = await request.json<{ filters?: unknown }>().catch(() => null);
-			if (body == null || !('filters' in body)) return json(400, { error: 'filters is required' });
-			const filters = sanitizeFilters(body.filters);
-			if (filters == null) return json(400, { error: 'invalid filters' });
-			const next: Subscription = { ...sub, filters };
+			const body = await request.json<{ filters?: unknown; style?: unknown }>().catch(() => null);
+			if (body == null || (!('filters' in body) && !('style' in body))) {
+				return json(400, { error: 'filters or style is required' });
+			}
+			const next: Subscription = { ...sub };
+			if ('filters' in body) {
+				const filters = sanitizeFilters(body.filters);
+				if (filters == null) return json(400, { error: 'invalid filters' });
+				next.filters = filters;
+			}
+			if ('style' in body) {
+				const style = sanitizeStyle(body.style);
+				if (style == null) return json(400, { error: 'invalid style' });
+				next.style = style;
+			}
 			// 未確定（TTL 付き）の購読は TTL を維持したまま保存する（PATCH で TTL が外れると
 			// Misskey 未登録の購読が KV に永久に残る）。put で TTL は作成時から数え直しになるが許容
 			await env.SUBS.put(`sub:${id}`, JSON.stringify(next),
 				sub.confirmed === true ? undefined : { expirationTtl: 7 * 24 * 60 * 60 });
-			return json(200, { ok: true, filters });
+			return json(200, { ok: true, filters: next.filters ?? null, style: next.style ?? null });
 		}
 
 		if (request.method === 'DELETE' && parts.length === 2 && parts[0] === 'subscriptions') {
@@ -167,7 +180,12 @@ export default {
 				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
 				// リアクション通知なら絵文字の画像 URL を添える（解決失敗は null = 画像なし）
 				const imageUrl = await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS);
-				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl);
+				// style.serverName 未設定（旧シェル）の保険としてインスタンスのホスト名を使う
+				let style = sub.style;
+				if (style != null && style.title === 'server' && style.serverName == null) {
+					try { style = { ...style, serverName: new URL(sub.instanceUrl).hostname }; } catch { /* instanceUrl 不正時はそのまま */ }
+				}
+				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl, style);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
 						// 実配送できた購読は TTL を外して確定にする

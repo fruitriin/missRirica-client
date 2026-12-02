@@ -1006,12 +1006,108 @@ function buildNotifyPanel(entry) {
 	summary.textContent = '詳細（この端末に届くプッシュの種別）';
 	advanced.appendChild(summary);
 	advanced.appendChild(typesWrap);
+
+	// 文面スタイル（Plan 0011 項目6）: タイトルの主役 / 内容の詳しさ / 名前の絵文字除去。
+	// 正は relay 側（PATCH の style）。タイトルに出さなかった情報は本文へ玉突きで移る —
+	// その結果が分かるよう、選択のたびに例文プレビューを出す
+	const styleCurrent = entry.notifyStyle ?? { title: 'user', detail: 'full', stripName: false };
+	const styleWrap = document.createElement('div');
+	styleWrap.className = 'notify-style';
+	const styleHead = document.createElement('p');
+	styleHead.className = 'notify-style-head';
+	styleHead.textContent = '通知の文面';
+	const mkSelect = (options, value) => {
+		const sel = document.createElement('select');
+		for (const [v, text] of options) {
+			const opt = document.createElement('option');
+			opt.value = v;
+			opt.textContent = text;
+			sel.appendChild(opt);
+		}
+		sel.value = value;
+		return sel;
+	};
+	const titleSel = mkSelect([
+		['user', '相手の名前'],
+		['server', 'サーバー名'],
+		['app', 'アプリ名のみ'],
+	], styleCurrent.title ?? 'user');
+	const detailSel = mkSelect([
+		['full', '本文まで出す'],
+		['name', '相手まで出す'],
+		['none', '内容を伏せる'],
+	], styleCurrent.detail ?? 'full');
+	const titleRow = document.createElement('label');
+	titleRow.className = 'notify-style-row';
+	titleRow.append('タイトル: ', titleSel);
+	const detailRow = document.createElement('label');
+	detailRow.className = 'notify-style-row';
+	detailRow.append('内容: ', detailSel);
+	const stripRow = document.createElement('label');
+	stripRow.className = 'notify-style-row';
+	const stripCb = document.createElement('input');
+	stripCb.type = 'checkbox';
+	stripCb.checked = styleCurrent.stripName === true;
+	stripRow.append(stripCb, ' 名前のカスタム絵文字を取り除く');
+	const preview = document.createElement('p');
+	preview.className = 'notify-style-preview';
+	const serverLabel = entry.instanceName ?? (() => {
+		try { return new URL(entry.instanceUrl).hostname; } catch { return 'サーバー'; }
+	})();
+	const collectStyle = () => ({
+		title: titleSel.value,
+		detail: detailSel.value,
+		stripName: stripCb.checked,
+		serverName: serverLabel,
+	});
+	const renderPreview = () => {
+		const st = collectStyle();
+		const phrase = `${st.stripName ? 'リン' : 'リン:neko:'}さんからのメンション`;
+		let t;
+		let b;
+		if (st.title === 'user') {
+			t = phrase;
+			b = st.detail === 'full' ? 'こんにちは！' : '';
+		} else {
+			t = st.title === 'server' ? serverLabel : 'MissRirica';
+			b = st.detail === 'full' ? `${phrase}: こんにちは！`
+				: st.detail === 'name' ? phrase
+					: st.title === 'server' ? '新しい通知' : '新しい通知があります';
+		}
+		preview.textContent = `例:【${t}】${b}`;
+	};
+	const saveStyle = async () => {
+		renderPreview();
+		status.hidden = false;
+		status.textContent = '保存中…';
+		try {
+			const style = collectStyle();
+			const res = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
+				method: 'PATCH',
+				headers: { 'Content-Type': 'application/json', 'X-Delete-Token': entry.push.deleteToken },
+				body: JSON.stringify({ style }),
+				signal: AbortSignal.timeout(10_000),
+			});
+			if (!res.ok) throw new Error(`HTTP ${res.status}`);
+			entry.notifyStyle = style;
+			upsertAccount(entry);
+			status.textContent = '保存しました';
+			window.setTimeout(() => { status.hidden = true; }, 1500);
+		} catch (error) {
+			status.textContent = `保存に失敗しました（${String(error?.message ?? error)}）。通信できる状態でもう一度変更してください`;
+		}
+	};
+	for (const el of [titleSel, detailSel, stripCb]) el.addEventListener('change', saveStyle);
+	renderPreview();
+	styleWrap.append(styleHead, titleRow, detailRow, stripRow, preview);
+	advanced.appendChild(styleWrap);
+
 	const note = document.createElement('p');
 	note.className = 'notify-note';
 	note.textContent = 'ここはこの端末へのプッシュだけに効き、アプリ内の通知欄には影響しません。通知の受信自体を種別ごとに止めるには、Misskey の設定 → 通知（通知の受信設定）を使ってください。';
 	advanced.appendChild(note);
 	// 既にカスタマイズ済みなら開いた状態で見せる
-	advanced.open = savedTypes.length < NOTIFY_FILTER_TYPES.length;
+	advanced.open = savedTypes.length < NOTIFY_FILTER_TYPES.length || entry.notifyStyle != null;
 
 	panel.append(masterLabel, advanced, status);
 	return panel;

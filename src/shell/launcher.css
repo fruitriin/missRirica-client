@@ -333,6 +333,35 @@
 	color: #8a9684;
 }
 
+.notify-style {
+	display: grid;
+	gap: 6px;
+	margin-top: 12px;
+}
+
+.notify-style-head {
+	margin: 0;
+	font-weight: 600;
+	color: #b9c4b4;
+}
+
+.notify-style-row select {
+	margin-left: 4px;
+	padding: 4px 8px;
+	border-radius: 6px;
+	border: 1px solid #3c4a39;
+	background: #212b1f;
+	color: inherit;
+	font: inherit;
+}
+
+.notify-style-preview {
+	margin: 2px 0 0;
+	font-size: 0.85em;
+	color: #8a9684;
+	word-break: break-all;
+}
+
 .account-note {
 	margin-left: 8px;
 	padding: 2px 8px;
