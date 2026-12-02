@@ -19,18 +19,41 @@ class ViewController: CAPBridgeViewController {
 		// ステータスバー帯の背景はページの meta theme-color に追従させる
 		// （Misskey はテーマ適用時に theme-color を書き換えるので、テーマ切替にも追従する）。
 		// 初期値はランチャの背景色
-		view.backgroundColor = UIColor(red: 0x1F / 255, green: 0x2D / 255, blue: 0x23 / 255, alpha: 1)
 		if let webView {
 			themeColorObservation = webView.observe(\.themeColor, options: [.initial, .new]) { [weak self] wv, _ in
 				DispatchQueue.main.async {
-					if let color = wv.themeColor {
-						self?.view.backgroundColor = color
-					}
+					self?.applyThemeColor(wv.themeColor)
 				}
 			}
 		}
 
 		constrainWebViewIfReady()
+	}
+
+	private static let launcherColor = UIColor(red: 0x1F / 255, green: 0x2D / 255, blue: 0x23 / 255, alpha: 1)
+	private var currentThemeColor: UIColor = ViewController.launcherColor
+
+	/// ステータスバー帯（WebView の外側）の色と、ステータスバーの文字色をテーマに合わせる。
+	/// Capacitor は `view = webView` にしているため、`view.backgroundColor` を変えても
+	/// 帯には映らない（2026-12-02 に判明: 帯がテーマに関係なく黒かった原因）。帯に映るのは
+	/// WebView の親とウィンドウの背景なので、そちらを塗る
+	private func applyThemeColor(_ color: UIColor?) {
+		if let color { currentThemeColor = color }
+		let band = currentThemeColor
+		webView?.superview?.backgroundColor = band
+		view.window?.backgroundColor = band
+		// 明るい帯なら黒文字、暗い帯なら白文字（PWA のステータスバーと同じ見え方）
+		var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+		let style: UIStatusBarStyle
+		if band.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+			let luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+			style = luminance > 0.6 ? .darkContent : .lightContent
+		} else {
+			style = .lightContent
+		}
+		if style != statusBarStyle {
+			setStatusBarStyle(style)
+		}
 	}
 
 	// NOTE: viewDidLoad の時点では webView はまだ view 階層に入っていない
@@ -58,6 +81,13 @@ class ViewController: CAPBridgeViewController {
 		constrainWebViewIfReady()
 	}
 
+	// 初回の themeColor 通知は WebView に親・ウィンドウが付く前に来ることがあるので、
+	// 表示後にもう一度塗る
+	override func viewDidAppear(_ animated: Bool) {
+		super.viewDidAppear(animated)
+		applyThemeColor(nil)
+	}
+
 	private func constrainWebViewIfReady() {
 		guard !didConstrainWebView, let webView, let superview = webView.superview else { return }
 		didConstrainWebView = true
@@ -75,5 +105,6 @@ class ViewController: CAPBridgeViewController {
 			webView.trailingAnchor.constraint(equalTo: superview.trailingAnchor),
 			webView.bottomAnchor.constraint(equalTo: superview.keyboardLayoutGuide.topAnchor),
 		])
+		applyThemeColor(nil)
 	}
 }
