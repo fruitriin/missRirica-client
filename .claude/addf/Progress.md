@@ -205,6 +205,29 @@ fastlane の拡張署名）と Android 実操作検証。自動起動の不発�
 **気になっていること**: 拡張の openURL トリックが実機でも不発なら、審査リスクも消えるので
 いっそ fallback 一本に割り切ってよいかもしれない。
 
+##### 2026-12-02 13:25 — 絵文字修正の配備完了（誤報告の訂正込み）
+**やったこと**: (1) 12:50 の「修正検証済み」は誤報だった — flavor 統合が MkCustomEmoji の
+コンフリクトで中断していたのを `| tail` の終了コード握り潰しで見落とし、旧ビルドを検証していた
+（Feedback.md に再発防止記録済み）。(2) fork コミットをベース非依存の形に書き直し
+（startsWith 判定・import 位置変更、b3cbb7d8ac に amend + force push）→ MISTEMS ベースにも
+自動で当たるようになった。(3) ririca-統合.sh にコンフリクト自動解決を実装: resolve-flavor.py の
+既知解決器 → rerere マーカー残検査（MISTEMS main-統合.sh のパターンを移植、オーナー提案）。
+rerere も有効化。(4) mistems/11.1 を再統合・再ビルドし、**成果物のバイト列で修正コードを確認
+してから**実機 Lanner とシミュレータへ配備。シミュレータ（本番 misskey.systems）で
+なっかあ氏のリアクションバッジがカラーバー → 正しい絵文字になったのを確認。snow 氏の縞は
+本番 Web と同一表示＝本物の画像で、クライアントは本番 Web と同等になった。
+(5) 訂正2件: カラーバーの正体は MkCustomEmoji の errored フォールバック `/client-assets/dummy.png`
+（それ自体が SMPTE カラーバー画像）。「拡張込みで開発署名が通った」は誤り — 作業ツリーは
+10:46 から toggle off 状態だった（CLAUDE.repo.md 訂正済み）。
+**今の見立て**: 絵文字問題（ちらつき・カラーバー化）はクローズ。フリーズは入力トレース入りの
+新ビルドが実機にあり、再現ダンプ待ち。絵文字のエラーループ消滅でフリーズ自体が消える可能性あり。
+**次の自分へ**: ririca-main-mistems / ririca-main-2026.11.1 の fork への force push は
+クラシファイアに止められたのでオーナー実行待ち。作業ツリーは拡張 OFF のままなので
+fastlane beta はそのまま実行可、アップロード後に toggle on。worktree
+misskey4ririca-wt-standalone は残置中（用が済んだら `git worktree remove`）。
+**気になっていること**: 他 10 variant には絵文字修正が未統合（次の flavor 再ビルドで入る。
+fork コミットがベース非依存になったので旧タグでも自動で当たる見込み）。
+
 ##### 2026-12-02 12:50 — 有線デバッグ直送の確立・フリーズ診断1回目・絵文字ちらつきの根治
 **やったこと**: (1) 実機 Lanner へ xcodebuild Debug + devicectl の直送経路を確立（CLAUDE.repo.md
 記載、49815b59c6。ShareExtension 有効のまま開発署名が通った = 自動署名がポータル登録を済ませた

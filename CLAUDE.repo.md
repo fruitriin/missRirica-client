@@ -65,7 +65,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - iOS 実機へのデバッグ直送（有線。TestFlight 不要）: `xcrun devicectl list devices` で UDID を取り、
   `cd ios/App && xcodebuild -project App.xcodeproj -scheme App -configuration Debug -destination 'id=<UDID>' -derivedDataPath build/device-debug -allowProvisioningUpdates -allowProvisioningDeviceRegistration -authenticationKeyPath "$ASC_KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" build`
   （API キーは fastlane/.env を source）→ `xcrun devicectl device install app --device <UDID> build/device-debug/Build/Products/Debug-iphoneos/App.app` → `... device process launch --device <UDID> space.riinswork.missririca`。
-  端末の登録・開発プロファイル生成は自動。ShareExtension 有効のままでも開発署名は通る（2026-12-02 実証）。初回は端末側でデベロッパモードの有効化を求められることがある
+  端末の登録・開発プロファイル生成は自動（2026-12-02 の実証は ShareExtension を toggle off した
+  状態で実施。拡張込みの開発署名は未検証）。初回は端末側でデベロッパモードの有効化を求められることがある
 - Android ビルド: `cd android && JAVA_HOME=/opt/homebrew/opt/openjdk@21 ./gradlew assembleDebug`
   （SDK は `~/Library/Android/sdk`（android/local.properties が参照）。avdmanager / sdkmanager も
   同ルートの cmdline-tools/latest/bin を使う — cask 直下のものは SDK ルートが別で AVD 作成に失敗する）
