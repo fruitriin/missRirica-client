@@ -14,6 +14,9 @@
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
+// 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
+// ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
+const VARIANT_TOAST_SHOWN_KEY = 'ririca:variantToastShown';
 const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
@@ -928,9 +931,20 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
 
-		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）
+		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）。
+		// 毎回は出さない: サーバーごとに「前回知らせた variant と版」を覚えておき、変わったときだけ
+		// 出す（初めてのサーバー / アプリ更新で同梱の版が上がった / サーバー側の更新で選ばれる
+		// variant が変わった）。Misskey 本体の更新ダイアログでは分からない「このサーバーで
+		// どの variant が選ばれたか」を伝えるのが役目（オーナー要望 2026-12-02）
 		if (account != null) {
-			showSystemToast(`${variant.version} として起動しました`);
+			const shownKey = `${variantName}@${variant.version}`;
+			let shown = {};
+			try { shown = JSON.parse(localStorage.getItem(VARIANT_TOAST_SHOWN_KEY) ?? '{}') ?? {}; } catch { shown = {}; }
+			if (shown[instanceUrl] !== shownKey) {
+				showSystemToast(`${variant.version} として起動しました`);
+				shown[instanceUrl] = shownKey;
+				try { localStorage.setItem(VARIANT_TOAST_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても起動は続ける */ }
+			}
 		}
 
 		// サーバーの名前・アイコン・テーマ色を台帳に反映する（アカウントメニューの
