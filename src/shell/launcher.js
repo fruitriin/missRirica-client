@@ -258,6 +258,12 @@ async function subscribePush(entry) {
 			deleteToken: sub.deleteToken,
 			fcmToken,
 		};
+		// 新しい購読は relay 既定（相手の名前 + 本文）で作られるので、ユーザーが既定の
+		// 文面を変えていればそれを適用する（失敗しても通知自体は既定文面で届く）
+		const defaultStyle = loadNotifyStyleDefault();
+		if (!isBuiltinNotifyStyle(defaultStyle) && entry.notifyStyleCustom !== true) {
+			await patchNotifyStyle(entry, defaultStyle).catch(() => {});
+		}
 		upsertAccount(entry);
 	} catch (error) {
 		console.log(`push の購読に失敗しました（通知なしで続行）: ${String(error)}`);
@@ -953,6 +959,171 @@ const NOTIFY_FILTER_TYPES = [
 	['other', 'その他'],
 ];
 
+// ---- 通知の文面の既定（全アカウント共通。オーナー要望 2026-12-02） -----------------
+// 個別設定していないアカウント（entry.notifyStyleCustom !== true）は既定に従う。
+// 正は relay 側の購読ごとの style なので、既定を変えたら該当アカウントへまとめて PATCH する
+
+const NOTIFY_STYLE_DEFAULT_KEY = 'ririca:notifyStyleDefault';
+const BUILTIN_NOTIFY_STYLE = { title: 'user', detail: 'full', stripName: false };
+
+function loadNotifyStyleDefault() {
+	try {
+		const raw = JSON.parse(localStorage.getItem(NOTIFY_STYLE_DEFAULT_KEY) ?? 'null');
+		if (raw != null && typeof raw === 'object') return { ...BUILTIN_NOTIFY_STYLE, ...raw };
+	} catch { /* 壊れた値は既定に戻す */ }
+	return { ...BUILTIN_NOTIFY_STYLE };
+}
+
+function isBuiltinNotifyStyle(style) {
+	return style.title === BUILTIN_NOTIFY_STYLE.title
+		&& style.detail === BUILTIN_NOTIFY_STYLE.detail
+		&& style.stripName === BUILTIN_NOTIFY_STYLE.stripName;
+}
+
+function serverLabelOf(entry) {
+	if (entry.instanceName) return entry.instanceName;
+	try { return new URL(entry.instanceUrl).hostname; } catch { return 'サーバー'; }
+}
+
+// 1アカウントの購読へ style を送る。成功したら台帳の表示用コピーも更新する（保存は呼び出し側）
+async function patchNotifyStyle(entry, style) {
+	const body = { style: { title: style.title, detail: style.detail, stripName: style.stripName, serverName: serverLabelOf(entry) } };
+	const res = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
+		method: 'PATCH',
+		headers: { 'Content-Type': 'application/json', 'X-Delete-Token': entry.push.deleteToken },
+		body: JSON.stringify(body),
+		signal: AbortSignal.timeout(10_000),
+	});
+	if (!res.ok) throw new Error(`HTTP ${res.status}`);
+	entry.notifyStyle = body.style;
+}
+
+// 既定を保存し、既定に従う全アカウントへ適用する。失敗した件数を返す
+async function applyNotifyStyleDefault(style) {
+	localStorage.setItem(NOTIFY_STYLE_DEFAULT_KEY, JSON.stringify(style));
+	let failed = 0;
+	for (const entry of loadAccounts()) {
+		if (entry.push == null || entry.notifyStyleCustom === true) continue;
+		try {
+			await patchNotifyStyle(entry, style);
+			upsertAccount(entry);
+		} catch {
+			failed++;
+		}
+	}
+	return failed;
+}
+
+// 文面スタイルの select 2つ + checkbox + 例文プレビューを作る（既定パネルと個別パネルで共用）
+function buildNotifyStyleControls(initial, serverLabel, onChange) {
+	const wrap = document.createElement('div');
+	wrap.className = 'notify-style';
+	const mkSelect = (options, value) => {
+		const sel = document.createElement('select');
+		for (const [v, text] of options) {
+			const opt = document.createElement('option');
+			opt.value = v;
+			opt.textContent = text;
+			sel.appendChild(opt);
+		}
+		sel.value = value;
+		return sel;
+	};
+	const titleSel = mkSelect([
+		['user', '相手の名前'],
+		['server', 'サーバー名'],
+		['app', 'アプリ名のみ'],
+	], initial.title ?? 'user');
+	const detailSel = mkSelect([
+		['full', '本文まで出す'],
+		['name', '相手まで出す'],
+		['none', '内容を伏せる'],
+	], initial.detail ?? 'full');
+	const titleRow = document.createElement('label');
+	titleRow.className = 'notify-style-row';
+	titleRow.append('タイトル: ', titleSel);
+	const detailRow = document.createElement('label');
+	detailRow.className = 'notify-style-row';
+	detailRow.append('内容: ', detailSel);
+	const stripRow = document.createElement('label');
+	stripRow.className = 'notify-style-row';
+	const stripCb = document.createElement('input');
+	stripCb.type = 'checkbox';
+	stripCb.checked = initial.stripName === true;
+	stripRow.append(stripCb, ' 名前のカスタム絵文字を取り除く');
+	const preview = document.createElement('p');
+	preview.className = 'notify-style-preview';
+
+	const value = () => ({ title: titleSel.value, detail: detailSel.value, stripName: stripCb.checked });
+	const renderPreview = () => {
+		const st = value();
+		const phrase = `${st.stripName ? 'リン' : 'リン:neko:'}さんからのメンション`;
+		let t;
+		let b;
+		if (st.title === 'user') {
+			t = phrase;
+			b = st.detail === 'full' ? 'こんにちは！' : '';
+		} else {
+			t = st.title === 'server' ? serverLabel : 'MissRirica';
+			b = st.detail === 'full' ? `${phrase}: こんにちは！`
+				: st.detail === 'name' ? phrase
+					: st.title === 'server' ? '新しい通知' : '新しい通知があります';
+		}
+		preview.textContent = `例:【${t}】${b}`;
+	};
+	for (const el of [titleSel, detailSel, stripCb]) {
+		el.addEventListener('change', () => {
+			renderPreview();
+			onChange(value());
+		});
+	}
+	renderPreview();
+	wrap.append(titleRow, detailRow, stripRow, preview);
+	return {
+		el: wrap,
+		value,
+		set(style) {
+			titleSel.value = style.title;
+			detailSel.value = style.detail;
+			stripCb.checked = style.stripName === true;
+			renderPreview();
+		},
+		setDisabled(disabled) {
+			for (const el of [titleSel, detailSel, stripCb]) el.disabled = disabled;
+			wrap.classList.toggle('is-disabled', disabled);
+		},
+	};
+}
+
+// アカウントタブ上部の「すべてのアカウントの通知の文面（既定）」パネル
+function buildNotifyDefaultPanel() {
+	const details = document.createElement('details');
+	details.className = 'notify-default';
+	const summary = document.createElement('summary');
+	summary.textContent = '通知の文面の既定（すべてのアカウント）';
+	const status = document.createElement('p');
+	status.className = 'notify-status';
+	status.hidden = true;
+	const controls = buildNotifyStyleControls(loadNotifyStyleDefault(), 'サーバー名', async (style) => {
+		status.hidden = false;
+		status.textContent = '適用中…';
+		const failed = await applyNotifyStyleDefault(style);
+		status.textContent = failed === 0
+			? '既定に従うすべてのアカウントへ適用しました'
+			: `${failed} 件のアカウントで適用に失敗しました。通信できる状態でもう一度変更してください`;
+		if (failed === 0) window.setTimeout(() => { status.hidden = true; }, 1800);
+		// 個別パネルの表示（既定に従う側）を追従させる
+		for (const panel of accountsEl.querySelectorAll('.notify-panel')) {
+			panel.dispatchEvent(new CustomEvent('ririca-notify-default-changed'));
+		}
+	});
+	const note = document.createElement('p');
+	note.className = 'notify-note';
+	note.textContent = '個別に設定したアカウント以外に適用されます。アカウントごとの設定は各アカウントの🔔から変えられます。';
+	details.append(summary, controls.el, note, status);
+	return details;
+}
+
 function buildNotifyPanel(entry) {
 	const panel = document.createElement('div');
 	panel.className = 'notify-panel';
@@ -1028,88 +1199,24 @@ function buildNotifyPanel(entry) {
 	advanced.appendChild(typesWrap);
 
 	// 文面スタイル（Plan 0011 項目6）: タイトルの主役 / 内容の詳しさ / 名前の絵文字除去。
-	// 正は relay 側（PATCH の style）。タイトルに出さなかった情報は本文へ玉突きで移る —
-	// その結果が分かるよう、選択のたびに例文プレビューを出す
-	const styleCurrent = entry.notifyStyle ?? { title: 'user', detail: 'full', stripName: false };
-	const styleWrap = document.createElement('div');
-	styleWrap.className = 'notify-style';
+	// 正は relay 側（PATCH の style）。既定（全アカウント共通）に従うか、このアカウントだけ
+	// 個別に設定するかを選べる（オーナー要望: アカウントが多いと個別に付けて回りたくない）
 	const styleHead = document.createElement('p');
 	styleHead.className = 'notify-style-head';
 	styleHead.textContent = '通知の文面';
-	const mkSelect = (options, value) => {
-		const sel = document.createElement('select');
-		for (const [v, text] of options) {
-			const opt = document.createElement('option');
-			opt.value = v;
-			opt.textContent = text;
-			sel.appendChild(opt);
-		}
-		sel.value = value;
-		return sel;
-	};
-	const titleSel = mkSelect([
-		['user', '相手の名前'],
-		['server', 'サーバー名'],
-		['app', 'アプリ名のみ'],
-	], styleCurrent.title ?? 'user');
-	const detailSel = mkSelect([
-		['full', '本文まで出す'],
-		['name', '相手まで出す'],
-		['none', '内容を伏せる'],
-	], styleCurrent.detail ?? 'full');
-	const titleRow = document.createElement('label');
-	titleRow.className = 'notify-style-row';
-	titleRow.append('タイトル: ', titleSel);
-	const detailRow = document.createElement('label');
-	detailRow.className = 'notify-style-row';
-	detailRow.append('内容: ', detailSel);
-	const stripRow = document.createElement('label');
-	stripRow.className = 'notify-style-row';
-	const stripCb = document.createElement('input');
-	stripCb.type = 'checkbox';
-	stripCb.checked = styleCurrent.stripName === true;
-	stripRow.append(stripCb, ' 名前のカスタム絵文字を取り除く');
-	const preview = document.createElement('p');
-	preview.className = 'notify-style-preview';
-	const serverLabel = entry.instanceName ?? (() => {
-		try { return new URL(entry.instanceUrl).hostname; } catch { return 'サーバー'; }
-	})();
-	const collectStyle = () => ({
-		title: titleSel.value,
-		detail: detailSel.value,
-		stripName: stripCb.checked,
-		serverName: serverLabel,
-	});
-	const renderPreview = () => {
-		const st = collectStyle();
-		const phrase = `${st.stripName ? 'リン' : 'リン:neko:'}さんからのメンション`;
-		let t;
-		let b;
-		if (st.title === 'user') {
-			t = phrase;
-			b = st.detail === 'full' ? 'こんにちは！' : '';
-		} else {
-			t = st.title === 'server' ? serverLabel : 'MissRirica';
-			b = st.detail === 'full' ? `${phrase}: こんにちは！`
-				: st.detail === 'name' ? phrase
-					: st.title === 'server' ? '新しい通知' : '新しい通知があります';
-		}
-		preview.textContent = `例:【${t}】${b}`;
-	};
-	const saveStyle = async () => {
-		renderPreview();
+	const customLabel = document.createElement('label');
+	customLabel.className = 'notify-style-row';
+	const customCb = document.createElement('input');
+	customCb.type = 'checkbox';
+	customCb.checked = entry.notifyStyleCustom === true;
+	customLabel.append(customCb, ' このアカウントだけ個別に設定する');
+
+	const saveStyle = async (style, custom) => {
 		status.hidden = false;
 		status.textContent = '保存中…';
 		try {
-			const style = collectStyle();
-			const res = await fetch(`${RELAY_URL}/subscriptions/${entry.push.id}`, {
-				method: 'PATCH',
-				headers: { 'Content-Type': 'application/json', 'X-Delete-Token': entry.push.deleteToken },
-				body: JSON.stringify({ style }),
-				signal: AbortSignal.timeout(10_000),
-			});
-			if (!res.ok) throw new Error(`HTTP ${res.status}`);
-			entry.notifyStyle = style;
+			await patchNotifyStyle(entry, style);
+			entry.notifyStyleCustom = custom;
 			upsertAccount(entry);
 			status.textContent = '保存しました';
 			window.setTimeout(() => { status.hidden = true; }, 1500);
@@ -1117,17 +1224,36 @@ function buildNotifyPanel(entry) {
 			status.textContent = `保存に失敗しました（${String(error?.message ?? error)}）。通信できる状態でもう一度変更してください`;
 		}
 	};
-	for (const el of [titleSel, detailSel, stripCb]) el.addEventListener('change', saveStyle);
-	renderPreview();
-	styleWrap.append(styleHead, titleRow, detailRow, stripRow, preview);
-	advanced.appendChild(styleWrap);
+	const initialStyle = customCb.checked ? (entry.notifyStyle ?? loadNotifyStyleDefault()) : loadNotifyStyleDefault();
+	const styleControls = buildNotifyStyleControls(initialStyle, serverLabelOf(entry), (style) => {
+		if (customCb.checked) saveStyle(style, true);
+	});
+	styleControls.setDisabled(!customCb.checked);
+	customCb.addEventListener('change', () => {
+		styleControls.setDisabled(!customCb.checked);
+		if (customCb.checked) {
+			// 個別設定へ切り替え: 現在の表示値（＝既定）から編集を始める。保存は値の変更時
+			entry.notifyStyleCustom = true;
+			upsertAccount(entry);
+		} else {
+			// 既定へ戻す: 既定値を適用して表示も揃える
+			const def = loadNotifyStyleDefault();
+			styleControls.set(def);
+			saveStyle(def, false);
+		}
+	});
+	// 既定パネルで既定が変わったら、既定に従っている表示を追従させる
+	panel.addEventListener('ririca-notify-default-changed', () => {
+		if (!customCb.checked) styleControls.set(loadNotifyStyleDefault());
+	});
+	advanced.append(styleHead, customLabel, styleControls.el);
 
 	const note = document.createElement('p');
 	note.className = 'notify-note';
 	note.textContent = 'ここはこの端末へのプッシュだけに効き、アプリ内の通知欄には影響しません。通知の受信自体を種別ごとに止めるには、Misskey の設定 → 通知（通知の受信設定）を使ってください。';
 	advanced.appendChild(note);
 	// 既にカスタマイズ済みなら開いた状態で見せる
-	advanced.open = savedTypes.length < NOTIFY_FILTER_TYPES.length || entry.notifyStyle != null;
+	advanced.open = savedTypes.length < NOTIFY_FILTER_TYPES.length || entry.notifyStyleCustom === true;
 
 	panel.append(masterLabel, advanced, status);
 	return panel;
@@ -1159,6 +1285,11 @@ function renderAccountList() {
 	accountsEl.textContent = '';
 	accountsEl.hidden = accounts.length === 0;
 	if (accounts.length === 0) return;
+
+	// 通知の文面の既定（全アカウント共通）。通知の購読があるアカウントがあるときだけ出す
+	if (accounts.some((a) => a.push != null)) {
+		accountsEl.appendChild(buildNotifyDefaultPanel());
+	}
 
 	// サーバーごとにグルーピングして表示する（必須要項5）
 	const byServer = new Map();

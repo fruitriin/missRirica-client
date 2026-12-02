@@ -355,6 +355,23 @@
 	font: inherit;
 }
 
+.notify-style.is-disabled {
+	opacity: 0.5;
+}
+
+.notify-default {
+	margin-bottom: 16px;
+	padding: 12px 14px;
+	border: 1px solid #3c4a39;
+	border-radius: 10px;
+	background: rgba(20, 28, 18, 0.6);
+}
+
+.notify-default summary {
+	cursor: pointer;
+	color: #b9c4b4;
+}
+
 .notify-style-preview {
 	margin: 2px 0 0;
 	font-size: 0.85em;

@@ -68,13 +68,38 @@ function integrate
         return 0
     end
     # flavor 指定時（別ベース）は、develop 基準ブランチの squash merge だと
-    # develop との差分全体を持ち込んでしまうため、feature コミットだけを cherry-pick する
+    # develop との差分全体を持ち込んでしまうため、feature コミットだけを cherry-pick する。
+    # 範囲指定（upstream/develop..branch）の一括 cherry-pick は、途中のコミットで
+    # コンフリクトすると解決後に残りのコミットが黙って捨てられる（2026-12-02 に実害:
+    # token-signin の 3ca32f62e7 以降が落ちた。integrate-tag-flavor.sh と同じ対処）。
+    # 1コミットずつ --no-commit で積み、最後に1コミットへまとめる
     if test -n "$FLAVOR"
-        command git cherry-pick --no-commit upstream/develop..$branch
+        for c in (command git rev-list --reverse upstream/develop..$branch)
+            command git cherry-pick --no-commit $c
+            settle_conflicts $branch "$resolver" $status
+            command git cherry-pick --quit 2>/dev/null
+        end
     else
         command git merge --squash $branch
+        settle_conflicts $branch "$resolver" $status
     end
-    set -l merge_status $status
+    # cherry-pick -n は成功時もシーケンサ状態が残ることがあるため掃除する
+    command git cherry-pick --quit 2>/dev/null
+    # squash 結果が空（develop に取り込み済み等）ならコミットしない
+    if command git diff --cached --quiet; and command git diff --quiet
+        echo "変更なし: $branch（コミットをスキップ）"
+        return 0
+    end
+    command git commit -a -m "$message"
+    set -ga merged_branches $branch
+end
+
+# merge / cherry-pick 直後のコンフリクトを片付ける。解決できなければ止める。
+# 引数: ブランチ名、resolve-flavor.py のモード（空なら使わない）、直前の終了コード
+function settle_conflicts
+    set -l branch $argv[1]
+    set -l resolver $argv[2]
+    set -l merge_status $argv[3]
     # CHANGELOG.md は毎回破棄するので、コンフリクト判定の前に解消
     command git checkout HEAD -- CHANGELOG.md 2>/dev/null
     # 既知パターンの解決器が指定されていれば、プロンプトの前にまず試す
@@ -117,15 +142,6 @@ function integrate
         echo "merge/cherry-pick が失敗しました ($branch)。スクリプトを終了します。" >&2
         exit 1
     end
-    # cherry-pick -n は成功時もシーケンサ状態が残ることがあるため掃除する
-    command git cherry-pick --quit 2>/dev/null
-    # squash 結果が空（develop に取り込み済み等）ならコミットしない
-    if command git diff --cached --quiet; and command git diff --quiet
-        echo "変更なし: $branch（コミットをスキップ）"
-        return 0
-    end
-    command git commit -a -m "$message"
-    set -ga merged_branches $branch
 end
 
 git switch $TARGET_BRANCH; or git switch -c $TARGET_BRANCH; or begin

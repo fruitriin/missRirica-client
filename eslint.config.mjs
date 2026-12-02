@@ -37,6 +37,7 @@ export default [
 				atob: 'readonly',
 				Blob: 'readonly',
 				FormData: 'readonly',
+				CustomEvent: 'readonly',
 			},
 		},
 	},
