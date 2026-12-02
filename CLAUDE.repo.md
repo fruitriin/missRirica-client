@@ -156,8 +156,12 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 端末に入れるときの注意: Play 版 1.x・デバッグビルド・配布版（アップロード鍵）は署名がそれぞれ
   違い、上書きインストールできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。入れ替えには
   アンインストールが必要で、アプリ内のデータ（アカウント台帳など）は消える
-- Play 本提出には targetSdk 36 以上が必要（2026-08-31 以降の要件）。Capacitor 7 の既定
-  （35）では満たさないため、Capacitor 8 への更新で満たす（Plan 0014）。versionCode は 20000 から 2.0 系を開始
+- Play 本提出には targetSdk 36 以上が必要（2026-08-31 以降の要件）。2026-12-03 に Capacitor 9
+  （targetSdk/compileSdk 37・minSdk 26・AGP 9・Gradle 9.8.2）へ更新して満たした（Plan 0014）。
+  Capacitor 9 の注意: iOS は SwiftUI 起動（App.swift が WebView の位置と帯 ThemeBand を持つ。UIKit の
+  制約では配置できない）、Android は SystemBars の insetsHandling を disable にして MainActivity で
+  セーフエリアを処理、`npx cap migrate` の Gradle wrapper 更新は JAVA_HOME が無いと失敗するので手で
+  `./gradlew wrapper --gradle-version <版>`。リリース版は R8（コード圧縮）が既定で有効。versionCode は 20000 から 2.0 系を開始
 - APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）
 
 ## 既知の制約（~/.claude/my-environment.md も参照）

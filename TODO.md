@@ -9,7 +9,7 @@
 
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
-| 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-02。プライバシーマニフェスト済み。Capacitor 8/9 比較中、targetSdk 36 が Play 提出の前提） |
+| 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱・Capacitor 9（targetSdk 37）済み。残: ポリシー公開、審査アカウント、掲載情報、AAB と R8） |
 | 高 | - | [0011-per-account-notification-filters-and-reaction-emoji.md](.claude/addf/plans/0011-per-account-notification-filters-and-reaction-emoji.md) | ほぼ完了（2026-12-02。フィルタ・文面スタイル・絵文字/添付画像・iOS NSE（通信通知でアバター表示）まで実装し、iOS 実機で確認。TestFlight ビルド 14 に収録。残: ビルド 14 での実機確認、Android 実機での通知画像確認） |
 | 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-02。Sentry プロジェクト作成・オプトインのエラー報告・バージョン不一致の報告まで実装し、Web・iOS・Android の実機で受信確認。残: 3本指診断のドキュメント化） |
 | 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+配布対応まで実装済み（iOS 実機の共有シートも確認済み。残: Android 共有シートの実操作、Phase C） |
