@@ -90,3 +90,32 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
   手動解決した内容は push しておかないと消える
 - 同梱言語の間引き・`/vite/` ベース書き換えは build:shell が自動で行う（flavor 名に
   `scripts` という文字列を含めないこと）
+
+## 既存の variant を最新に作り直す（全部まとめて）
+
+接続先のサーバーが新しくなり、同梱の variant が古くなったとき（2026-12-03、misskey.io の
+io.3i に対して同梱 io が mhq.3h で、TestFlight で起動エラーの報告があった）の手順。
+
+1. `git -C misskey fetch --all --tags --prune` で全リモートを最新にする（build-all-flavors.sh は fetch しない）
+2. いまの成果物を退避する: `frontends/<flavor>/` を `frontends.bak/` へ移す（emoji-assets は残す。
+   build-all-flavors.sh は frontends/<flavor> があるとスキップするため）。frontends.bak/ は gitignore 済み
+3. `fish script/build-all-flavors.sh` を background で実行する（12 variant で 1〜2 時間）
+4. 失敗した variant は、まず `frontends.bak/` から戻して配布を止めない。そのあと 1 つずつ
+   `fish script/ririca-統合.sh --base <base> --flavor <flavor>` → 止まったら下の「統合が止まったとき」→
+   `fish script/build-flavor-only.sh <flavor>...` で作り直す
+5. `git -C misskey push -f origin ririca-main-<flavor>...` で統合ブランチを fork に上げる
+
+### 統合が止まったとき
+
+- **まず `misskey/` を片付けてから再実行する**: 前の variant のビルドで当てた pnpm 互換の一時修正
+  （`.npmrc` の削除、`package.json`・`pnpm-workspace.yaml` の変更）が残っていると、次の統合が
+  ブランチを切り替えられずに失敗する。`git -C misskey restore .npmrc package.json pnpm-workspace.yaml`
+- **一括実行中の失敗は、再実行だけで通ることがある**: 2026-12-03 は 3 つ失敗したが、片付け後の再実行で
+  3 つとも自動解決（rerere と resolve-flavor.py）で通った。fork（tempura 等）が実行中に更新されて
+  ファイルの有無が食い違った可能性もある。手で解く前に一度やり直す
+- **手で解くとき**: 旧統合ブランチ（`origin/ririca-main-<flavor>`）を見本にして解き、`git rerere` に記録させる
+  （rr-cache は `.git/modules/misskey/rr-cache`。消さない）。最後に
+  `git -C misskey grep -l '<<<<<<<' ririca-main-<flavor> -- packages` で印の残りが無いことを確かめる
+- 参考: MISTEMS の `rebuild-release-branch` スキル（~/workspace/misskey-worktrees/mistems-main/.claude/skills/）の
+  「統合ブランチの上でその場しのぎに直さず、元のブランチで直す」考え方。fork の `ririca/*` の変更が
+  複数のベースで毎回ぶつかるなら、統合で解くより `ririca/*` 側をベースに依存しない書き方に直す
