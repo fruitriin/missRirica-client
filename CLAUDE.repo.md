@@ -149,7 +149,13 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - テスト配布（Firebase App Distribution）: `./gradlew assembleRelease` 後に
   `firebase appdistribution:distribute android/app/build/outputs/apk/release/app-release.apk
   --app 1:1011229749297:android:23b814f2f86ee372aa2510 --project missririca
-  --release-notes "..." --testers "..."`（テスター招待を伴うため実行はオーナー）
+  --release-notes "..." --testers "..."`（テスターの追加はオーナーの了承を得てから）。
+  2026-12-02 にコンソールで App Distribution を有効化し（Firebase アプリは小文字の
+  `space.riinswork.missririca` = 「MissRirica 2.0 Android」。大文字の missRirica は 1.x 用）、
+  2.0.0 (20000) を初回配布した。同じ APK を再実行するとアップロードは省かれ、配布だけ行われる
+- 端末に入れるときの注意: Play 版 1.x・デバッグビルド・配布版（アップロード鍵）は署名がそれぞれ
+  違い、上書きインストールできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。入れ替えには
+  アンインストールが必要で、アプリ内のデータ（アカウント台帳など）は消える
 - Play 本提出は 1.x の削除理由（対象 API レベル未達）が解消済みであること（Capacitor 7 の
   targetSdk で満たす）。versionCode は 20000 から 2.0 系を開始
 - APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）
