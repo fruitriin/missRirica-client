@@ -47,8 +47,19 @@
 3. **プライバシー設計**: 送信は**オプトイン**（ランチャの設定に「エラー報告を送る」トグル、
    既定オフ）。beforeSend で本文・トークン類をスクラブ。接続先インスタンスの URL は
    ホスト名のみに丸める
-4. **ソースマップ**: シェルは素の JS なので不要。variant（vite ビルド）のマップは
-   サイズと相談し、まずは無しで運用（モジュール名 + 行で十分当たりが付く実績）
+4. **ソースマップ（2026-12-03 オーナー決定で着手対象に格上げ）**: シェルは素の JS なので不要。
+   variant（vite ビルド）のマップを Sentry に上げ、圧縮された関数名（`C` / `w` など）ではなく
+   元のファイル名と行で読めるようにする。きっかけ: io の起動エラー（MISSRIRICA-7）でスタックが
+   bundle の位置しか指さず、bundle を直接読んで原因（credentials: 'include'）を探した
+   - マップは**アプリに同梱しない**（www のサイズを増やさない）。各 variant のビルドで
+     マップを出力し（vite の build.sourcemap を 'hidden'）、Sentry にだけ上げて成果物からは消す
+   - 上げ方: 新しい Sentry CLI（`npx sentry sourcemap upload`）。release は
+     `missririca@<shellVersion>`（シェルの init と一致させる）。variant ごとに URL の接頭辞
+     `app:///vite/<flavor>/` を付ける（build-shell が /vite/ → /vite/<flavor>/ に書き換えるため）
+   - fork 側の変更（vite 設定）が要るかを確認する。要るなら ririca/* の機能ブランチに入れる
+   - 認証は CI 用の組織トークン（SENTRY_AUTH_TOKEN）か、ローカルの `npx sentry auth login` 済みの資格情報
+   - 確かめ方: わざと起動エラーを起こし、Sentry のスタックが元のソースの位置で読めること
+   - 併せて: スタック先頭の `sentry.js`（Sentry 自身の fetch の包み）を in-app から外す設定も検討
 5. **レーン組み込み**: fastlane beta に sentry-cli の release 作成を追加（任意）
 
 ## 影響範囲
