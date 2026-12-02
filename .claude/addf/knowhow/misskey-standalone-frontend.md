@@ -1,7 +1,7 @@
 ---
 title: Misskey frontend の standalone 配信とローカル検証環境
 created: 2026-07-21
-last_verified: 2026-12-02
+last_verified: 2026-12-03
 depends_on:
   - repo: misskey-dev/misskey (develop, db7fd63d2a 時点で再検証)
 status: active
@@ -154,3 +154,16 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
 - [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) の「検証事項(Phase 0)— 検証結果」
 - misskey ソース: `packages/backend/src/server/web/HtmlTemplateService.ts`、
   `packages/backend/src/server/web/views/base.tsx`、`packages/frontend/src/accounts.ts`
+
+## 別オリジン配信の落とし穴: Cookie 付き fetch（2026-12-03 追記）
+
+- io（MisskeyIO）の frontend は API を `credentials: 'include'`（と `X-Client-Transaction-Id`）で呼ぶ。
+  misskey.io の CORS は `Access-Control-Allow-Origin: *` で `Allow-Credentials` を返さないため、
+  別オリジン（`capacitor://localhost`）からは WebView が全 API 呼び出しを止め、boot.js が
+  `SOMETHING_HAPPENED_IN_PROMISE`（中身は `TypeError: Load failed (misskey.io)`）で起動失敗する
+- 対処はシェル側: launcher.js の fetch の包みで、別オリジン宛ての `credentials: 'include'` を
+  `'omit'` に書き換える（Misskey の API はトークン認証なので Cookie 不要）。fork の変更は不要
+- 原因は Sentry の起動エラー報告（describeFailure の深掘り記録）で特定した。boot.js の画面表示
+  （toString / JSON.stringify）だけでは「Promise のエラー」としか分からない
+- Playwright の Chromium は misskey.io の Cloudflare に弾かれ、Cookie の有無に関係なく通信できない。
+  misskey.io 宛ての検証は実機で行う
