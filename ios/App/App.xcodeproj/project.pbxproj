@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		0D9E990FF2B8AAF4674AAED3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87206A05202AA1996A6D0312 /* Foundation.framework */; };
+		1ED4A0296438B24491597393 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 1FF9463410E82056B2B0DD8E /* PrivacyInfo.xcprivacy */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		3277BD0D08C9652BE08DF513 /* RiricaSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105300A9319DF88D460A2F8 /* RiricaSharePlugin.swift */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -21,7 +22,9 @@
 		50E677F1EDB49C73EB3A1AF7 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4B64BB6672C24DD4E2E3437D /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		7B915A6F9DBDAAE970DDCDBC /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F626F61AA759B53DBDE60708 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		86BD7B37D22D825E1E0C384E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87206A05202AA1996A6D0312 /* Foundation.framework */; };
+		9A225DE72D6D293C94444F9D /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 52EE89A0934E5658C231DFCE /* PrivacyInfo.xcprivacy */; };
 		A26E81FA243680CB84177986 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D43A4C306A9C1154753BBB36 /* NotificationService.swift */; };
+		C1B94240356BC3F4363E552E /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 0AAB06132EA3FD663C10603F /* PrivacyInfo.xcprivacy */; };
 		D5A1B2C3D4E5F60708091001 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = D5A1B2C3D4E5F60708091002 /* GoogleService-Info.plist */; };
 		D5A1B2C3D4E5F60708091007 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A1B2C3D4E5F60708091008 /* ViewController.swift */; };
 		F2AAA8E151F9597361D65DB2 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E857E4EC9D3D6510DF3FB31E /* ShareViewController.swift */; };
@@ -60,6 +63,8 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		0AAB06132EA3FD663C10603F /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		1FF9463410E82056B2B0DD8E /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		2FAD9762203C412B000D30F8 /* config.xml */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = config.xml; sourceTree = "<group>"; };
 		3105300A9319DF88D460A2F8 /* RiricaSharePlugin.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = RiricaSharePlugin.swift; sourceTree = "<group>"; };
 		4B64BB6672C24DD4E2E3437D /* ShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -72,6 +77,7 @@
 		504EC3111FED79650016851F /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		504EC3131FED79650016851F /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		50B271D01FEDC1A000F3C39B /* public */ = {isa = PBXFileReference; lastKnownFileType = folder; path = public; sourceTree = "<group>"; };
+		52EE89A0934E5658C231DFCE /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; includeInIndex = 1; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		87206A05202AA1996A6D0312 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		97CF94E3DD1F24E92FB285FE /* ShareExtension.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
@@ -126,6 +132,7 @@
 			children = (
 				D43A4C306A9C1154753BBB36 /* NotificationService.swift */,
 				F635FCF2FBF945DAEE23E74F /* Info.plist */,
+				0AAB06132EA3FD663C10603F /* PrivacyInfo.xcprivacy */,
 			);
 			name = NotificationService;
 			path = NotificationService;
@@ -169,6 +176,7 @@
 				2FAD9762203C412B000D30F8 /* config.xml */,
 				50B271D01FEDC1A000F3C39B /* public */,
 				3105300A9319DF88D460A2F8 /* RiricaSharePlugin.swift */,
+				52EE89A0934E5658C231DFCE /* PrivacyInfo.xcprivacy */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -179,6 +187,7 @@
 				E857E4EC9D3D6510DF3FB31E /* ShareViewController.swift */,
 				FE57846C38BE8B00959748F3 /* Info.plist */,
 				97CF94E3DD1F24E92FB285FE /* ShareExtension.entitlements */,
+				1FF9463410E82056B2B0DD8E /* PrivacyInfo.xcprivacy */,
 			);
 			name = ShareExtension;
 			path = ShareExtension;
@@ -296,6 +305,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				1ED4A0296438B24491597393 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -310,6 +320,7 @@
 				50379B232058CBB4000EE86E /* capacitor.config.json in Resources */,
 				504EC30D1FED79650016851F /* Main.storyboard in Resources */,
 				2FAD9763203C412B000D30F8 /* config.xml in Resources */,
+				9A225DE72D6D293C94444F9D /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -317,6 +328,7 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C1B94240356BC3F4363E552E /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
