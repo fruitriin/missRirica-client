@@ -15,6 +15,7 @@
 | 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+配布対応まで実装済み（iOS 実機の共有シートも確認済み。残: Android 共有シートの実操作、Phase C） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 大部分実装済み（2026-12-02。12 variant の統合・ビルド・同梱と /api/meta による自動判定まで稼働。残: variant の手動上書き UI、variant ごとの起動確認マトリクス） |
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 計画済み（2026-12-01 起案。variant ミスマッチ報告の自動収集（relay 相乗り）と同梱更新チケットの週次自動起票。Plan 0009 実装後に着手。要オーナー確認3点） |
+| 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工。ソースマップ着手時に合わせて行う） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
 
 オーナーリクエスト:

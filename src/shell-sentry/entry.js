@@ -76,6 +76,16 @@ export function initSentry({ release, environment }) {
 	}, SentryBrowser.init);
 }
 
+/**
+ * 以後のすべてのイベントに付けるタグ（variant・接続先など）。値が無いものは付けない。
+ * 「この variant だけ」「このサーバーだけ」で起きているかを issue の一覧から絞れるようにする
+ */
+export function setRiricaTags(tags) {
+	for (const [key, value] of Object.entries(tags)) {
+		if (typeof value === 'string' && value !== '') Sentry.setTag(key, value);
+	}
+}
+
 export function captureTestError() {
 	Sentry.captureException(new Error('MissRirica: Sentry のテスト送信'));
 }

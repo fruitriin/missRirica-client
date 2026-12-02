@@ -1059,6 +1059,16 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			pushDiag('rejection', e.reason?.stack ?? e.reason);
 		});
 		installBootErrorRescue(instanceUrl, variantName, variant.version);
+		// エラー報告がオンなら、以後のすべてのイベントに variant と接続先のタグを付ける
+		{
+			let host = instanceUrl;
+			try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
+			startErrorReporting().then((mod) => mod?.setRiricaTags({
+				variant: variantName,
+				variant_version: variant.version,
+				server_host: host,
+			}));
+		}
 		// 入力イベントのトレース: click 合成が止まる不具合の切り分け用。
 		// フリーズ中にタップ → 3本指診断で、click/pointer が発火しているかを見る
 		const riricaInputTrace = [];
@@ -1301,6 +1311,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
 				notifyVersionMismatch(instanceUrl, meta.version, variantName, variant.version);
+				startErrorReporting().then((mod) => mod?.setRiricaTags({ server_version: meta.version }));
 				const iconUrl = meta.iconUrl != null ? new URL(meta.iconUrl, instanceUrl).href : null;
 				for (const entry of loadAccounts()) {
 					if (entry.instanceUrl !== instanceUrl) continue;
