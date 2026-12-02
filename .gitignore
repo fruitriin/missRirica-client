@@ -43,3 +43,4 @@ CLAUDE.local.md
 .claude/addf/dashboard/
 # --- /ADDF Framework ---
 frontends/
+android/key.properties

@@ -122,6 +122,20 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Android は `adb shell am start -a android.intent.action.VIEW -d 'missririca://share?text=hello'`
 - iOS の共有シート掲載（Share Extension）は Phase B（未実装。Plan 0012 参照）
 
+## Android の署名とテスト配布（2026-12-02 整備）
+
+- リリース署名鍵: `~/.keystores/missririca-upload.jks`（リポジトリ外。パスワードは 1Password）。
+  資格情報は `android/key.properties`（gitignore 対象）で、無ければ未署名で組める
+- この鍵は Play のアップロード鍵リセット（2026-12-04 12:11 有効化）で登録した新鍵と同一。
+  Play 提出・Firebase App Distribution の両方に使う
+- テスト配布（Firebase App Distribution）: `./gradlew assembleRelease` 後に
+  `firebase appdistribution:distribute android/app/build/outputs/apk/release/app-release.apk
+  --app 1:1011229749297:android:23b814f2f86ee372aa2510 --project missririca
+  --release-notes "..." --testers "..."`（テスター招待を伴うため実行はオーナー）
+- Play 本提出は 1.x の削除理由（対象 API レベル未達）が解消済みであること（Capacitor 7 の
+  targetSdk で満たす）。versionCode は 20000 から 2.0 系を開始
+- APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）
+
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
 - fork 側の重い操作（rebase・統合）は submodule `misskey/` または worktree で行う
