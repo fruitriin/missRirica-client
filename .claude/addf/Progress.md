@@ -132,6 +132,10 @@ frontend の上側が潜る → config で insetsHandling disable、MainActivity
 **次の自分へ**: 9 で未確認: 共有シート（.onOpenURL 経由）、通知 NSE、Sentry（@sentry/capacitor は 9 公式未対応）、
 Android の帯色（未追従）、R8（リリース版）。確認後に capacitor-9 を 2.0 へマージするかオーナーに聞く。
 **気になっていること**: なし
+**追記（00:00）**: 実機で共有シート・画像付き通知・Sentry（iOS/Android とも、iOS はネイティブ経由で
+デバイス情報付き）すべて OK。Android の帯はテーマに自動追従していた。Sentry の課題一覧は取り込みに
+数分遅れることがあり、「届いていない」と早合点して iOS の enableNative を切りかけた（未コミットで戻した）。
+件数はイベント詳細の時刻で判断すること。残り: R8（リリース版を FAD で）、capacitor-9 の 2.0 へのマージ判断
 
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
