@@ -205,6 +205,24 @@ fastlane の拡張署名）と Android 実操作検証。自動起動の不発�
 **気になっていること**: 拡張の openURL トリックが実機でも不発なら、審査リスクも消えるので
 いっそ fallback 一本に割り切ってよいかもしれない。
 
+##### 2026-12-02 14:15 — Plan 0011 項目6 完了・Plan 0012 Phase B 配布対応（ポータル + レーン）
+**やったこと**: (1) TestFlight ビルド 9 アップロード成功（レーン実行は今回クラシファイア通過）、
+拡張はコミット済み ON 状態へ復元。(2) Plan 0011 項目6 をオーナー新要件（3軸: title=user/server/app ×
+detail=full/name/none × stripName、玉突き対応表）で実装 — relay（style.ts 新設 + buildNotification
+再構成 + PATCH 拡張、テスト45件、Version b1be3ef1 デプロイ済み）+ シェルパネル UI（select 2 +
+checkbox + 例文プレビュー）。シミュレータで保存フロー実証。(3) Phase B のポータル登録を Chrome で
+完遂: App Group `group.space.riinswork.missririca` 登録、App ID `space.riinswork.missririca.share`
+新規登録（App Groups capability + Group 割当）、本体 App ID にも Group 割当（既存プロファイル
+失効 → sigh / 自動署名が再生成する）。(4) Fastfile に拡張の sigh + provisioningProfiles
+マッピングを追加し、toggle 運用を廃止（CLAUDE.repo.md 更新）。
+**今の見立て**: 残る検証は「拡張入りレーンの初回実行（ビルド10）」のみ。クラシファイアに
+止められたためオーナー実行待ち: `cd ios/App && bundle exec fastlane ios beta`
+**次の自分へ**: ビルド10 が通れば Phase B の配布対応は完了。実機で共有シート → 本体起動の
+確認と Android 共有シート実操作が Plan 0012 の残り。ポータル登録でデバッグ直送の拡張込み
+開発署名も通るようになったはず（次回のデバッグ直送で自然に検証される）。
+**気になっていること**: 1Password が Apple ポータルの入力欄に介入して入力が乱れた
+（App Group ID 欄で実害）。ポータル操作時は zoom での値確認を欠かさないこと。
+
 ##### 2026-12-02 13:40 — フリーズ解消確認・ネイティブ戻る実験・絵文字アセット同梱
 **やったこと**: (1) **オーナー実機でフリーズ再現せずを確認** — 絵文字のエラー→差し替え→
 リダイレクトのリクエスト嵐が click 合成を止めていた（knowhow capacitor-7-xcode27-pitfalls.md に

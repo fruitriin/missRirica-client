@@ -51,6 +51,17 @@ platform :ios do
       api_key: api_key,
       app_identifier: app_identifier,
     )
+    app_profile_name = lane_context[SharedValues::SIGH_NAME]
+
+    # ShareExtension（Plan 0012 Phase B）: 拡張の Bundle ID にも App Store 用
+    # プロファイルを取得する（App ID と App Group はポータル登録済み 2026-12-02）。
+    # これにより toggle_share_extension.rb での一時除外は不要になった
+    ext_identifier = "#{app_identifier}.share"
+    get_provisioning_profile(
+      api_key: api_key,
+      app_identifier: ext_identifier,
+    )
+    ext_profile_name = lane_context[SharedValues::SIGH_NAME]
 
     # archive 段階の自動署名更新用の認証（match は使わない — Plan 0007 項目1）。
     # gym は xcargs を exportArchive にもそのまま引き渡すため、export_xcargs に同じ認証を
@@ -79,7 +90,8 @@ platform :ios do
       export_options: {
         signingCertificate: "Apple Distribution",
         provisioningProfiles: {
-          app_identifier => lane_context[SharedValues::SIGH_NAME],
+          app_identifier => app_profile_name,
+          ext_identifier => ext_profile_name,
         },
       },
     )

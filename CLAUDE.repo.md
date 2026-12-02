@@ -93,10 +93,12 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `fastlane/.env.example` を `.env` にコピーして App Store Connect API キー
   （key id / issuer id / .p8 パス）を記入する。`.env` と `.p8` はコミット禁止（.gitignore / .claudeignore 対象）
 - 実行: `npm run build` 済みの状態で `cd ios/App && bundle exec fastlane ios beta`
-  - **ShareExtension（Plan 0012 Phase B）が有効な間の注意**: App Group と拡張 Bundle ID の
-    ポータル登録・レーンの拡張署名対応が済むまで、アーカイブ前に
-    `bundle exec ruby toggle_share_extension.rb off` で拡張を外し、アップロード後に
-    `... on` で復元する（off のままの pbxproj / App.entitlements はコミットしない）
+  - **ShareExtension（Plan 0012 Phase B）**: ポータル登録（App Group
+    `group.space.riinswork.missririca` と App ID `space.riinswork.missririca.share`、
+    両 App ID への Group 割当）とレーンの拡張署名（sigh 2本 + provisioningProfiles
+    マッピング）は 2026-12-02 に対応済みで、**toggle_share_extension.rb による一時除外は
+    不要になった**（スクリプト自体は切り分け用に残置。off のままの pbxproj /
+    App.entitlements はコミットしない、は従来どおり）
   - **リリース前チェック**: `capacitor.config.json` に開発用の `server` ブロック
     （webview-dev-mode スキル参照）が残っていないこと。残っているとレーンが
     `ensure_no_dev_server_url` ガードで中断する（解除手順もスキルに記載）
