@@ -78,6 +78,11 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - push 中継（`relay/`、Cloudflare Workers。URL: https://missririca-push-relay.riinsworkspace.workers.dev）:
   `cd relay && npm test`（RFC 8291 テストベクタ等）/ `npm run deploy` / `npm run tail`。
   FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）
+- 通知文面シミュレータ: `cd relay && npm run preview:notify` で
+  `relay/tools/notify-preview/dist/notify-preview.html` を生成する（relay の buildNotification を
+  esbuild でそのまま埋め込む 1 枚の HTML。通知の種類 × タイトル × 内容 × 絵文字除去を一覧表示）。
+  文面ロジック（relay/src/fcm.ts・style.ts）を変えたら再生成して公開版
+  （https://claude.ai/artifact/Hnjo1XgD3PgCXLCasX4VMi）を同じファイルで上書きする
 - アセット再生成: `assets/logo.png`（1024px。`assets/icon.png` と同一で、ツールが読むのは logo.png）を
   差し替えて `npx @capacitor/assets generate --iconBackgroundColor '#1f2d23' --splashBackgroundColor '#1f2d23' --splashBackgroundColorDark '#16211a'`
   （2026-12-01 時点 @capacitor/assets 3.x。出力先は ios の Assets.xcassets と android の res。実行後に `npm run sync`）

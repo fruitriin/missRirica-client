@@ -1,0 +1,406 @@
+<title>MissRirica 通知文面シミュレータ</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* レイアウト: 左に入力パネル（狭い画面では上）、右に通知の種類ごとの 3×3 マトリクス（ロック画面風の壁紙の上に iOS 風バナー） */
+:root {
+	--bg: #f3f5f0;
+	--panel: #ffffff;
+	--fg: #1c241e;
+	--muted: #5d6a60;
+	--line: #d9e0d6;
+	--accent: #5f8a00;
+	--accent-soft: #e8f2d0;
+	--wall-a: #b9d39a;
+	--wall-b: #6f9a7c;
+	--banner: rgba(250, 250, 248, 0.82);
+	--banner-fg: #111111;
+	--banner-sub: #3c3c43;
+	--chip: rgba(0, 0, 0, 0.06);
+	--font-ui: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", "Yu Gothic UI", sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme="light"]) {
+		--bg: #141a16; --panel: #1c241f; --fg: #e4ebe2; --muted: #98a596; --line: #2f3a32;
+		--accent: #a6d608; --accent-soft: #2a3818; --wall-a: #23402c; --wall-b: #0f1d16;
+		--banner: rgba(44, 46, 45, 0.82); --banner-fg: #f2f2f2; --banner-sub: #c7c7cc; --chip: rgba(255, 255, 255, 0.1);
+		color-scheme: dark;
+	}
+}
+:root[data-theme="dark"] {
+	--bg: #141a16; --panel: #1c241f; --fg: #e4ebe2; --muted: #98a596; --line: #2f3a32;
+	--accent: #a6d608; --accent-soft: #2a3818; --wall-a: #23402c; --wall-b: #0f1d16;
+	--banner: rgba(44, 46, 45, 0.82); --banner-fg: #f2f2f2; --banner-sub: #c7c7cc; --chip: rgba(255, 255, 255, 0.1);
+	color-scheme: dark;
+}
+
+body {
+	background: var(--bg);
+	color: var(--fg);
+	font-family: var(--font-ui);
+	line-height: 1.55;
+}
+.page {
+	display: grid;
+	grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+	gap: 24px;
+	padding-block: 20px 40px;
+	padding-left: max(16px, env(safe-area-inset-left, 0px));
+	padding-right: max(16px, env(safe-area-inset-right, 0px));
+	max-width: 1500px;
+	margin: 0 auto;
+}
+@media (max-width: 860px) {
+	.page { grid-template-columns: minmax(0, 1fr); }
+}
+
+header.top { grid-column: 1 / -1; display: grid; gap: 4px; }
+header.top h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.01em; text-wrap: balance; }
+header.top p { margin: 0; color: var(--muted); max-width: 70ch; }
+
+/* 入力パネル */
+aside.controls {
+	align-self: start;
+	position: sticky;
+	top: calc(env(safe-area-inset-top, 0px) + 12px);
+	display: grid;
+	gap: 16px;
+	padding: 16px;
+	background: var(--panel);
+	border: 1px solid var(--line);
+	border-radius: 12px;
+}
+@media (max-width: 860px) {
+	aside.controls { position: static; }
+}
+fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; min-width: 0; }
+legend {
+	padding: 0; margin-bottom: 6px;
+	font-size: 0.75rem; font-weight: 600; letter-spacing: 0.06em; color: var(--muted);
+}
+.types { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
+.check { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+.check input { accent-color: var(--accent); }
+.field { display: grid; gap: 4px; font-size: 0.85rem; }
+.field span { color: var(--muted); }
+.field input, .field textarea {
+	font: inherit; font-size: 0.9rem;
+	padding: 6px 8px;
+	border: 1px solid var(--line); border-radius: 8px;
+	background: var(--bg); color: var(--fg);
+	min-width: 0;
+}
+.field textarea { resize: vertical; min-height: 56px; }
+input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.seg { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg label { flex: 1; text-align: center; font-size: 0.85rem; padding: 6px 4px; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg label:has(input:checked) { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
+.seg label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.hint { margin: 0; font-size: 0.78rem; color: var(--muted); }
+
+/* 結果 */
+main { display: grid; gap: 28px; min-width: 0; }
+section.type { display: grid; gap: 10px; min-width: 0; }
+section.type h2 { margin: 0; font-size: 1.05rem; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color: var(--muted); font-weight: 400; }
+.wall {
+	border-radius: 16px;
+	padding: 14px;
+	background:
+		radial-gradient(120% 90% at 10% 0%, var(--wall-a), transparent 60%),
+		radial-gradient(110% 100% at 100% 100%, var(--wall-b), transparent 65%),
+		linear-gradient(160deg, var(--wall-a), var(--wall-b));
+	overflow-x: auto;
+}
+.matrix {
+	display: grid;
+	grid-template-columns: 7.5em repeat(3, minmax(220px, 1fr));
+	gap: 10px;
+	min-width: 760px;
+}
+.axis {
+	font-size: 0.72rem; font-weight: 600; letter-spacing: 0.05em;
+	color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+	align-self: center;
+}
+.axis.col { text-align: left; padding-left: 4px; }
+.cell { display: grid; gap: 8px; align-content: start; min-width: 0; }
+
+/* iOS 風バナー */
+.banner {
+	display: grid;
+	grid-template-columns: 38px minmax(0, 1fr) auto;
+	gap: 0 10px;
+	padding: 11px 12px;
+	border-radius: 20px;
+	background: var(--banner);
+	-webkit-backdrop-filter: blur(18px) saturate(1.4);
+	backdrop-filter: blur(18px) saturate(1.4);
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+	color: var(--banner-fg);
+	min-width: 0;
+}
+.app-icon {
+	grid-row: 1 / span 3;
+	width: 38px; height: 38px; border-radius: 9px;
+	background: linear-gradient(145deg, #2c4433, #1f2d23);
+	color: #c9ee55;
+	display: grid; place-items: center;
+	font-size: 0.72rem; font-weight: 800; letter-spacing: 0.02em;
+	align-self: start;
+}
+.b-title {
+	grid-column: 2; font-size: 0.86rem; font-weight: 600;
+	white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.b-time { grid-column: 3; grid-row: 1; font-size: 0.72rem; color: var(--banner-sub); }
+.b-body {
+	grid-column: 2 / span 2; font-size: 0.84rem; color: var(--banner-fg);
+	display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+	overflow-wrap: anywhere;
+}
+.b-empty { grid-column: 2 / span 2; font-size: 0.72rem; color: var(--banner-sub); font-style: italic; }
+.thumb {
+	grid-column: 3; grid-row: 2 / span 2; align-self: start;
+	width: 36px; height: 36px; border-radius: 8px; margin-top: 2px;
+	background: var(--chip); display: grid; place-items: center;
+	font-size: 1.1rem; overflow: hidden;
+}
+.thumb.avatar { border-radius: 50%; background: linear-gradient(135deg, #f4b8c8, #a5c8f0); }
+.thumb small { font-size: 0.5rem; font-family: var(--font-mono); padding: 2px; text-align: center; line-height: 1.1; }
+.variant-label {
+	font-size: 0.66rem; font-weight: 600; letter-spacing: 0.05em;
+	color: #ffffff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+	margin-bottom: -4px;
+}
+.raw {
+	grid-column: 1 / -1; margin-top: 6px;
+	font-family: var(--font-mono); font-size: 0.66rem; color: var(--banner-sub);
+	white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.empty-state { padding: 24px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) {
+	.banner { transition: background-color 0.2s; }
+}
+</style>
+
+<div class="page">
+	<header class="top">
+		<h1>MissRirica 通知文面シミュレータ</h1>
+		<p>relay の文面組み立て処理（<code>buildNotification</code>）をそのまま動かしています。通知の種類ごとに「タイトル × 内容」の 9 通りを並べます。タイトルは 1 行、本文は 4 行で切れる iOS の表示に合わせています。</p>
+	</header>
+
+	<aside class="controls" aria-label="入力">
+		<fieldset>
+			<legend>通知の種類</legend>
+			<div class="types" id="types"></div>
+		</fieldset>
+
+		<fieldset>
+			<legend>名前のカスタム絵文字を取り除く</legend>
+			<div class="seg" role="radiogroup">
+				<label><input type="radio" name="strip" id="strip-off" value="off" checked>オフ</label>
+				<label><input type="radio" name="strip" id="strip-on" value="on">オン</label>
+				<label><input type="radio" name="strip" id="strip-both" value="both">両方並べる</label>
+			</div>
+		</fieldset>
+
+		<fieldset>
+			<legend>通知の中身</legend>
+			<label class="field"><span>相手の表示名</span><input id="in-name" value="リン:cat_can::neko@misskey.io:"></label>
+			<label class="field"><span>相手のユーザー名</span><input id="in-username" value="fruitriin"></label>
+			<label class="field"><span>ノートの本文</span><textarea id="in-text">今月中にストア掲載までいきたいなー
+そしたらテストじゃなくて普通に使えるようになるよ</textarea></label>
+			<label class="check"><input type="checkbox" id="in-cw-on">内容注意（CW）を付ける</label>
+			<label class="field"><span>CW の注釈</span><input id="in-cw" value="ネタバレ注意"></label>
+			<label class="field"><span>リアクション（Unicode）</span><input id="in-reaction" value="🎉"></label>
+			<label class="field"><span>リアクション（カスタム絵文字）</span><input id="in-reaction-custom" value=":ablobcat_ojigi@misskey.7ka.org:"></label>
+			<label class="field"><span>サーバー名（タイトル＝サーバー名のとき）</span><input id="in-server" value="みすてむず いず みすきーしすてむず"></label>
+		</fieldset>
+
+		<fieldset>
+			<legend>表示</legend>
+			<label class="check"><input type="checkbox" id="opt-thumb" checked>添付画像を出す（Android）</label>
+			<label class="check"><input type="checkbox" id="opt-raw">生の文字列を並べて出す</label>
+			<p class="hint">添付画像は、リアクションなら絵文字、それ以外は相手のアバターです。iOS は通知サービス拡張を入れるまで表示されません。</p>
+		</fieldset>
+	</aside>
+
+	<main id="results" aria-live="polite"></main>
+</div>
+
+<script>
+/*__RELAY_BUNDLE__*/
+</script>
+<script>
+(() => {
+	const { buildNotification } = window.RelayPreview;
+
+	const TYPES = [
+		{ key: 'mention', label: 'メンション', type: 'mention', on: true },
+		{ key: 'reply', label: '返信', type: 'reply' },
+		{ key: 'quote', label: '引用', type: 'quote' },
+		{ key: 'renote', label: 'リノート', type: 'renote' },
+		{ key: 'reaction-uni', label: 'リアクション（Unicode）', type: 'reaction', reaction: 'uni' },
+		{ key: 'reaction-custom', label: 'リアクション（カスタム）', type: 'reaction', reaction: 'custom', on: true },
+		{ key: 'follow', label: 'フォロー', type: 'follow', on: true },
+		{ key: 'receiveFollowRequest', label: 'フォロー申請', type: 'receiveFollowRequest' },
+		{ key: 'followRequestAccepted', label: 'フォロー承認', type: 'followRequestAccepted' },
+		{ key: 'other', label: 'その他（未知の種類）', type: 'achievementEarned' },
+	];
+	const TITLES = [['user', '相手の名前'], ['server', 'サーバー名'], ['app', 'アプリ名のみ']];
+	const DETAILS = [['full', '本文まで出す'], ['name', '相手まで出す'], ['none', '内容を伏せる']];
+
+	const $ = (id) => document.getElementById(id);
+	const typesEl = $('types');
+	for (const t of TYPES) {
+		const label = document.createElement('label');
+		label.className = 'check';
+		const cb = document.createElement('input');
+		cb.type = 'checkbox';
+		cb.id = `type-${t.key}`;
+		cb.value = t.key;
+		cb.checked = t.on === true;
+		label.append(cb, t.label);
+		typesEl.appendChild(label);
+	}
+
+	function payloadFor(t) {
+		const reaction = t.reaction === 'uni' ? $('in-reaction').value
+			: t.reaction === 'custom' ? $('in-reaction-custom').value : undefined;
+		const note = { text: $('in-text').value };
+		if ($('in-cw-on').checked) note.cw = $('in-cw').value;
+		const body = {
+			type: t.type,
+			user: { name: $('in-name').value || null, username: $('in-username').value || 'user' },
+		};
+		if (!['follow', 'receiveFollowRequest', 'followRequestAccepted', 'achievementEarned'].includes(t.type)) body.note = note;
+		if (reaction !== undefined) body.reaction = reaction;
+		return { json: JSON.stringify({ type: 'notification', body }), reaction };
+	}
+
+	function thumbFor(t, reaction) {
+		const thumb = document.createElement('div');
+		thumb.className = 'thumb';
+		if (t.type === 'reaction') {
+			if (reaction && /^:.*:$/.test(reaction)) {
+				const s = document.createElement('small');
+				s.textContent = reaction.replace(/^:|:$/g, '').split('@')[0];
+				thumb.appendChild(s);
+			} else {
+				thumb.textContent = reaction || '';
+			}
+		} else if (t.type !== 'achievementEarned') {
+			thumb.classList.add('avatar');
+			thumb.setAttribute('aria-label', 'アバター');
+		} else {
+			return null;
+		}
+		return thumb;
+	}
+
+	function banner(t, style) {
+		const { json, reaction } = payloadFor(t);
+		const n = buildNotification(json, style);
+		const el = document.createElement('div');
+		el.className = 'banner';
+		const icon = document.createElement('div');
+		icon.className = 'app-icon';
+		icon.textContent = 'MR';
+		const title = document.createElement('div');
+		title.className = 'b-title';
+		title.textContent = n.title;
+		title.title = n.title;
+		const time = document.createElement('div');
+		time.className = 'b-time';
+		time.textContent = '今';
+		el.append(icon, title, time);
+		if (n.body !== '') {
+			const body = document.createElement('div');
+			body.className = 'b-body';
+			body.textContent = n.body;
+			el.appendChild(body);
+		} else {
+			const empty = document.createElement('div');
+			empty.className = 'b-empty';
+			empty.textContent = '（本文なし・タイトルのみ表示）';
+			el.appendChild(empty);
+		}
+		if ($('opt-thumb').checked) {
+			const th = thumbFor(t, reaction);
+			if (th) el.appendChild(th);
+		}
+		if ($('opt-raw').checked) {
+			const raw = document.createElement('div');
+			raw.className = 'raw';
+			raw.textContent = `title: ${JSON.stringify(n.title)}\nbody:  ${JSON.stringify(n.body)}`;
+			el.appendChild(raw);
+		}
+		return el;
+	}
+
+	function render() {
+		const results = $('results');
+		results.textContent = '';
+		const selected = TYPES.filter((t) => $(`type-${t.key}`).checked);
+		if (selected.length === 0) {
+			const empty = document.createElement('p');
+			empty.className = 'empty-state';
+			empty.textContent = '左の「通知の種類」から、見たい種類を 1 つ以上選んでください。';
+			results.appendChild(empty);
+			return;
+		}
+		const stripMode = document.querySelector('input[name="strip"]:checked').value;
+		const strips = stripMode === 'both' ? [false, true] : [stripMode === 'on'];
+		const serverName = $('in-server').value || undefined;
+
+		for (const t of selected) {
+			const section = document.createElement('section');
+			section.className = 'type';
+			const h = document.createElement('h2');
+			const code = document.createElement('code');
+			code.textContent = t.type;
+			h.append(t.label, code);
+			const wall = document.createElement('div');
+			wall.className = 'wall';
+			const matrix = document.createElement('div');
+			matrix.className = 'matrix';
+			matrix.appendChild(document.createElement('div'));
+			for (const [, label] of DETAILS) {
+				const a = document.createElement('div');
+				a.className = 'axis col';
+				a.textContent = `内容: ${label}`;
+				matrix.appendChild(a);
+			}
+			for (const [titleKey, titleLabel] of TITLES) {
+				const a = document.createElement('div');
+				a.className = 'axis';
+				a.textContent = `タイトル: ${titleLabel}`;
+				matrix.appendChild(a);
+				for (const [detailKey] of DETAILS) {
+					const cell = document.createElement('div');
+					cell.className = 'cell';
+					for (const stripName of strips) {
+						if (strips.length > 1) {
+							const v = document.createElement('div');
+							v.className = 'variant-label';
+							v.textContent = stripName ? '絵文字を取り除く: オン' : '絵文字を取り除く: オフ';
+							cell.appendChild(v);
+						}
+						cell.appendChild(banner(t, { title: titleKey, detail: detailKey, stripName, serverName }));
+					}
+					matrix.appendChild(cell);
+				}
+			}
+			wall.appendChild(matrix);
+			section.append(h, wall);
+			results.appendChild(section);
+		}
+	}
+
+	document.querySelector('.controls').addEventListener('input', render);
+	document.querySelector('.controls').addEventListener('change', render);
+	render();
+})();
+</script>

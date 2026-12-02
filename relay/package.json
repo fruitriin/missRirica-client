@@ -5,7 +5,8 @@
 	"scripts": {
 		"test": "vitest run",
 		"deploy": "wrangler deploy",
-		"tail": "wrangler tail"
+		"tail": "wrangler tail",
+		"preview:notify": "node tools/build-notify-preview.mjs"
 	},
 	"devDependencies": {
 		"@cloudflare/workers-types": "^4.0.0",
