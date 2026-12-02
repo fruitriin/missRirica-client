@@ -44,6 +44,12 @@ class ViewController: CAPBridgeViewController {
 		// 戻るはネイティブのエッジスワイプで行う。pushState だけの SPA でも発火することを
 		// 実機で確認済み（2026-12-02）。シェル（launcher.js）の JS 実装は撤去した
 		webView?.allowsBackForwardNavigationGestures = true
+		// WebView の外側スクロールのバウンスを止める。WKWebView は中身が画面に収まっていても
+		// 引っ張るとページ全体が動く（共有ページで「スクロールできてしまう」。2026-12-02
+		// 実機報告）。Misskey のスクロールはページ内側のスクロール領域（_pageScrollable）で
+		// 行われるので外側のバウンスは不要。中身が本当に長いページはこれまでどおり
+		// スクロールできる（bounces は「余白への引っ張り」だけを止める）
+		webView?.scrollView.bounces = false
 		constrainWebViewIfReady()
 	}
 
