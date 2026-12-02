@@ -1,6 +1,6 @@
 # Plan 0012: シェアリンク対応（URL スキーマとアクションシートから投稿画面へ）
 
-## 実装状況: Phase A + B + 画像共有 実装済み（2026-12-02）— Phase A（スキーマ・ActionSheet 選択・/share 着地）に加え、iOS Share Extension（App Group + RiricaShare ローカルプラグイン）と画像共有（拡張/Android から受領 → 選択アカウントのドライブへアップロード → fileIds で添付）を実装。シミュレータ E2E: 写真アプリ → 共有シートの MissRirica → アプリへ戻る（コールドスタート / resume の両経路）→ 選択 → 画像添付の投稿フォーム → dev1 へ実投稿まで確認。
+## 実装状況: Phase A + B + 画像共有 実装済み・**Phase B の配布対応も完了**（2026-12-02）— Phase A（スキーマ・ActionSheet 選択・/share 着地）に加え、iOS Share Extension（App Group + RiricaShare ローカルプラグイン）と画像共有（拡張/Android から受領 → 選択アカウントのドライブへアップロード → fileIds で添付）を実装。シミュレータ E2E: 写真アプリ → 共有シートの MissRirica → アプリへ戻る（コールドスタート / resume の両経路）→ 選択 → 画像添付の投稿フォーム → dev1 へ実投稿まで確認。配布対応: ポータルに App Group `group.space.riinswork.missririca` と App ID `space.riinswork.missririca.share` を登録し両 App ID に Group を割当（Chrome 代行）、fastlane に拡張の sigh + provisioningProfiles マッピングを追加。**TestFlight ビルド 10 で拡張込みアップロード成功 — toggle_share_extension.rb の毎回実行は不要になった**。残: 実機での共有シート動作確認（拡張→本体自動起動含む）、Android 共有シート実操作、Phase C（共有先既定記憶）。
 **既知の制限**: 拡張 → 本体の自動起動（responder chain openURL）はシミュレータで不発。拡張は「MissRirica を開くと投稿画面になります」と案内し、ユーザーがアプリを開くと着地する（実機での自動起動は TestFlight で要確認）。
 **残作業**: TestFlight 配布対応 — Apple Developer ポータルでの App Group 識別子（group.space.riinswork.missririca）と拡張 Bundle ID（space.riinswork.missririca.share）の登録、fastlane レーンの拡張署名（sigh）対応。Android の共有シート実操作検証（ビルドは通過）。
 
