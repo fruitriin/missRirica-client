@@ -19,8 +19,17 @@
 ## 項目
 
 ### 1. Capacitor の更新（8 か 9）と targetSdk 36
-- 比較の観点: リリース時期、既定の targetSdk、iOS の最低版と SPM、破壊的変更、
-  使用プラグイン（@capacitor-firebase/messaging・@sentry/capacitor・action-sheet・app）の対応
+- 比較の結果（2026-12-02 調査。npm・公式移行ガイド・GitHub で確認）:
+  - 8: 8.6.3（2026-11-25）。targetSdk/compileSdk 36・minSdk 24・AGP 8.13・Gradle 8.14・JDK 21・
+    iOS 15+・Xcode 26+。公式ポリシー上 Maintenance（2027-05-30 まで）
+  - 9: 9.0.0（2026-11-30 正式版、パッチ未発行）。targetSdk 37・minSdk 26・AGP 9・Gradle 9・
+    iOS 16+・Xcode 27+。iOS の起動点が SwiftUI に変わり、URL 受け取りは App.swift へ移る
+    （このアプリの独自 ViewController と SceneDelegate の URL 処理に直撃）。Android は release で R8 既定有効
+  - プラグイン: 8 は全プラグインに正式対応版あり（firebase/messaging 8.7.0、action-sheet 8.1.1、
+    app 8.1.2、@sentry/capacitor 4.6.0）。9 は @sentry/capacitor が公式未対応（draft PR 段階）、
+    capacitor-firebase 9.0.0 は未公開（v8 で動く旨のメンテナ発言あり）
+  - 推奨: いまは 8（8.6.3）へ上げて Play 要件（targetSdk 36）を満たし、9 は Sentry と
+    capacitor-firebase の対応を待って 2027 年前半に別 Plan で行う
 - 更新後に iOS / Android の実機で、ログイン→TL・通知・共有シート・Sentry を確認する
 
 ### 2. プライバシー
