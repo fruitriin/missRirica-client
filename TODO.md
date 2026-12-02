@@ -10,7 +10,7 @@
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
 | 高 | - | [0011-per-account-notification-filters-and-reaction-emoji.md](.claude/addf/plans/0011-per-account-notification-filters-and-reaction-emoji.md) | ほぼ完了（2026-12-02。フィルタ・文面スタイル・絵文字/添付画像・iOS NSE（通信通知でアバター表示）まで実装し、iOS 実機で確認。TestFlight ビルド 14 に収録。残: ビルド 14 での実機確認、Android 実機での通知画像確認） |
-| 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-02。Sentry プロジェクト作成・オプトインのエラー報告・バージョン不一致の報告まで実装し、Web と iOS 実機で受信確認。残: Android での確認、3本指診断のドキュメント化） |
+| 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-02。Sentry プロジェクト作成・オプトインのエラー報告・バージョン不一致の報告まで実装し、Web・iOS・Android の実機で受信確認。残: 3本指診断のドキュメント化） |
 | 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+配布対応まで実装済み（iOS 実機の共有シートも確認済み。残: Android 共有シートの実操作、Phase C） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 大部分実装済み（2026-12-02。12 variant の統合・ビルド・同梱と /api/meta による自動判定まで稼働。残: variant の手動上書き UI、variant ごとの起動確認マトリクス） |
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 計画済み（2026-12-01 起案。variant ミスマッチ報告の自動収集（relay 相乗り）と同梱更新チケットの週次自動起票。Plan 0009 実装後に着手。要オーナー確認3点） |

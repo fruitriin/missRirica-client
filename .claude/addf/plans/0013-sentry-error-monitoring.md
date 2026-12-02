@@ -1,6 +1,6 @@
 # Plan 0013: Sentry によるエラー監視の恒久化（+ サーバー向けテレメトリの遮断）
 
-## 実装状況: 大部分実装済み（2026-12-02）— Sentry プロジェクト作成（riins-workspace-cp / missririca、Capacitor、エラー監視のみ、IP を保存しない設定オン）、シェルへの @sentry/capacitor 4.6.0 組み込み（オプトイン・既定オフ・スクラブ）、バージョン不一致の警告送信まで実装し、Web と iOS 実機からの受信を確認。残: Android での受信確認、3本指診断のドキュメント化、レーンの release 作成（任意）
+## 実装状況: 大部分実装済み（2026-12-02）— Sentry プロジェクト作成（riins-workspace-cp / missririca、Capacitor、エラー監視のみ、IP を保存しない設定オン）、シェルへの @sentry/capacitor 4.6.0 組み込み（オプトイン・既定オフ・スクラブ）、バージョン不一致の警告送信まで実装し、Web と iOS 実機からの受信を確認。残: 3本指診断のドキュメント化、レーンの release 作成（任意）
 
 ### 2026-12-02 の実装メモ
 - SDK は `src/shell-sentry/entry.js` を build-shell が esbuild で `www/sentry.js` にまとめ、
@@ -66,8 +66,8 @@
 
 - [x] standalone でサーバー設定の Sentry が初期化されない
 - [ ] シェル経由で JS エラー・ネイティブクラッシュが Sentry に届く（テストイベントで確認）
-  - Web と iOS 実機（ネイティブ SDK 経由、デバイス情報付き）でテストイベントの受信を確認済み。
-    ネイティブクラッシュそのものと Android は未確認
+  - Web・iOS 実機・Android 実機（Pixel 5a、Android 14）でテストイベントの受信を確認済み
+    （実機はネイティブ SDK 経由でデバイス情報付き）。ネイティブクラッシュそのものは未確認
 - [x] オプトイン設定が効く（オフなら一切送信しない。オフのときは SDK を読み込まない作り）
 - [ ] 3本指診断が恒久機能としてドキュメント化されている（CLAUDE.repo.md）
 
