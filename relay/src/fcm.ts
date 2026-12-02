@@ -105,7 +105,10 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 		// 120 字の切り詰めで印が消えないよう、切ったあとに付ける
 		const fileCount = Array.isArray(n.note?.files) ? n.note.files.length
 			: Array.isArray(n.note?.fileIds) ? n.note.fileIds.length : 0;
-		const truncated = Array.from(String(rawText)).slice(0, 120).join('');
+		// Misskey は push の本文を getNoteSummary に置き換え、末尾に「 (📎n)」を付けて送ってくる。
+		// こちらで付け直す印と二重にならないよう、元の印は外してから切り詰める
+		const textBody = String(rawText).replace(/\s*\(📎\d+\)\s*$/u, '');
+		const truncated = Array.from(textBody).slice(0, 120).join('');
 		const fileMark = fileCount > 0 ? `📎${fileCount}` : '';
 		const noteText: string = truncated !== '' && fileMark !== '' ? `${truncated} ${fileMark}`
 			: truncated !== '' ? truncated

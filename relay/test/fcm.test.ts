@@ -117,6 +117,12 @@ describe('buildNotification + style（自分の名前・略称・添付ファイ
 		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: null, files: [{}] } });
 		expect(buildNotification(p).body).toBe('📎 ファイル 1 件');
 	});
+	it('Misskey の要約が付けた「 (📎n)」は外して二重にしない', () => {
+		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: 'てすと (📎1)', files: [{}] } });
+		expect(buildNotification(p).body).toBe('てすと 📎1');
+		const onlyFile = wrap({ type: 'mention', user: { username: 'u' }, note: { text: ' (📎2)', files: [{}, {}] } });
+		expect(buildNotification(onlyFile).body).toBe('📎 ファイル 2 件');
+	});
 	it('長文でも📎は切り詰めで消えない', () => {
 		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: 'あ'.repeat(300), files: [{}] } });
 		expect(buildNotification(p).body.endsWith(' 📎1')).toBe(true);
