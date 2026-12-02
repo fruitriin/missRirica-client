@@ -7,7 +7,8 @@ import Capacitor
 // WebView 自体を上側 safe area 内に収めて「ブラウザと同じ座標系」を作る。
 // これにより 100dvh / env() / fixed / sticky のすべてがブラウザと同じ意味になる。
 // 下端は画面端まで広げたままにし、ホームインジケータ回避は本家の
-// env(safe-area-inset-bottom) 対応に任せる（Safari と同じ）。
+// env(safe-area-inset-bottom) 対応に任せる（Safari と同じ）。キーボード表示中は
+// 下端をキーボードの上端に追従させる（keyboardLayoutGuide）。
 class ViewController: CAPBridgeViewController {
 	private var themeColorObservation: NSKeyValueObservation?
 	private var didConstrainWebView = false
@@ -56,11 +57,17 @@ class ViewController: CAPBridgeViewController {
 		didConstrainWebView = true
 
 		webView.translatesAutoresizingMaskIntoConstraints = false
+		// 下端はキーボードの上端に追従させる。キーボードが出ると WebView 自体が縮むので、
+		// WebKit が入力欄を見せるために WebView の外側スクロールをずらす動き（共有ページなどで
+		// 画面が微妙にずれる。2026-12-02 実機報告）が起きなくなり、100dvh / 100% の
+		// レイアウトもキーボードの上に収まる。キーボードが無いときは従来どおり画面の
+		// 下端まで（ホームインジケータ回避は本家の env(safe-area-inset-bottom) 対応に任せる）
+		superview.keyboardLayoutGuide.usesBottomSafeArea = false
 		NSLayoutConstraint.activate([
 			webView.topAnchor.constraint(equalTo: superview.safeAreaLayoutGuide.topAnchor),
 			webView.leadingAnchor.constraint(equalTo: superview.leadingAnchor),
 			webView.trailingAnchor.constraint(equalTo: superview.trailingAnchor),
-			webView.bottomAnchor.constraint(equalTo: superview.bottomAnchor),
+			webView.bottomAnchor.constraint(equalTo: superview.keyboardLayoutGuide.topAnchor),
 		])
 	}
 }
