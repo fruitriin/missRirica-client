@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0D9E990FF2B8AAF4674AAED3 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87206A05202AA1996A6D0312 /* Foundation.framework */; };
 		2FAD9763203C412B000D30F8 /* config.xml in Resources */ = {isa = PBXBuildFile; fileRef = 2FAD9762203C412B000D30F8 /* config.xml */; };
 		3277BD0D08C9652BE08DF513 /* RiricaSharePlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3105300A9319DF88D460A2F8 /* RiricaSharePlugin.swift */; };
 		4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */ = {isa = PBXBuildFile; productRef = 4D22ABE82AF431CB00220026 /* CapApp-SPM */; };
@@ -18,13 +19,22 @@
 		504EC3121FED79650016851F /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 504EC3101FED79650016851F /* LaunchScreen.storyboard */; };
 		50B271D11FEDC1A000F3C39B /* public in Resources */ = {isa = PBXBuildFile; fileRef = 50B271D01FEDC1A000F3C39B /* public */; };
 		50E677F1EDB49C73EB3A1AF7 /* ShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4B64BB6672C24DD4E2E3437D /* ShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		7B915A6F9DBDAAE970DDCDBC /* NotificationService.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F626F61AA759B53DBDE60708 /* NotificationService.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		86BD7B37D22D825E1E0C384E /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 87206A05202AA1996A6D0312 /* Foundation.framework */; };
+		A26E81FA243680CB84177986 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D43A4C306A9C1154753BBB36 /* NotificationService.swift */; };
 		D5A1B2C3D4E5F60708091001 /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = D5A1B2C3D4E5F60708091002 /* GoogleService-Info.plist */; };
 		D5A1B2C3D4E5F60708091007 /* ViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A1B2C3D4E5F60708091008 /* ViewController.swift */; };
 		F2AAA8E151F9597361D65DB2 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E857E4EC9D3D6510DF3FB31E /* ShareViewController.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		AF1BA29D42D222CC24158B71 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7C8275FD2DA21E2C3E9C14D7;
+			remoteInfo = NotificationService;
+		};
 		D0BD727C5BDD3C60EB68AAB6 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 504EC2FC1FED79650016851F /* Project object */;
@@ -42,6 +52,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				50E677F1EDB49C73EB3A1AF7 /* ShareExtension.appex in Embed Foundation Extensions */,
+				7B915A6F9DBDAAE970DDCDBC /* NotificationService.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -64,10 +75,13 @@
 		87206A05202AA1996A6D0312 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
 		958DCC722DB07C7200EA8C5F /* debug.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = debug.xcconfig; path = ../debug.xcconfig; sourceTree = SOURCE_ROOT; };
 		97CF94E3DD1F24E92FB285FE /* ShareExtension.entitlements */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
+		D43A4C306A9C1154753BBB36 /* NotificationService.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		D5A1B2C3D4E5F60708091002 /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 		D5A1B2C3D4E5F60708091003 /* App.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
 		D5A1B2C3D4E5F60708091008 /* ViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewController.swift; sourceTree = "<group>"; };
 		E857E4EC9D3D6510DF3FB31E /* ShareViewController.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		F626F61AA759B53DBDE60708 /* NotificationService.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NotificationService.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		F635FCF2FBF945DAEE23E74F /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		FE57846C38BE8B00959748F3 /* Info.plist */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -77,6 +91,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		7BD2E0CA9E79613C4AD4B118 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0D9E990FF2B8AAF4674AAED3 /* Foundation.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -99,6 +121,16 @@
 			name = iOS;
 			sourceTree = "<group>";
 		};
+		37C89D574E1D1B33C1D8FEA9 /* NotificationService */ = {
+			isa = PBXGroup;
+			children = (
+				D43A4C306A9C1154753BBB36 /* NotificationService.swift */,
+				F635FCF2FBF945DAEE23E74F /* Info.plist */,
+			);
+			name = NotificationService;
+			path = NotificationService;
+			sourceTree = "<group>";
+		};
 		504EC2FB1FED79650016851F = {
 			isa = PBXGroup;
 			children = (
@@ -107,6 +139,7 @@
 				504EC3051FED79650016851F /* Products */,
 				DF0BF99358151FE37541EA61 /* Frameworks */,
 				A8F195093EE4DFFD6047F19B /* ShareExtension */,
+				37C89D574E1D1B33C1D8FEA9 /* NotificationService */,
 			);
 			sourceTree = "<group>";
 		};
@@ -115,6 +148,7 @@
 			children = (
 				504EC3041FED79650016851F /* App.app */,
 				4B64BB6672C24DD4E2E3437D /* ShareExtension.appex */,
+				F626F61AA759B53DBDE60708 /* NotificationService.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -174,6 +208,7 @@
 			);
 			dependencies = (
 				B636E63FBFD743A9CCD7DE2E /* PBXTargetDependency */,
+				56785C655363E3425EC8AE72 /* PBXTargetDependency */,
 			);
 			name = App;
 			packageProductDependencies = (
@@ -198,6 +233,23 @@
 			name = ShareExtension;
 			productName = ShareExtension;
 			productReference = 4B64BB6672C24DD4E2E3437D /* ShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		7C8275FD2DA21E2C3E9C14D7 /* NotificationService */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 4F0A1AEAD36520F68BA0A5C8 /* Build configuration list for PBXNativeTarget "NotificationService" */;
+			buildPhases = (
+				3B47C6921B2ACCB6EB28A728 /* Sources */,
+				7BD2E0CA9E79613C4AD4B118 /* Frameworks */,
+				ACA5BC5F7A0E14076107D9F9 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NotificationService;
+			productName = NotificationService;
+			productReference = F626F61AA759B53DBDE60708 /* NotificationService.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
@@ -234,6 +286,7 @@
 			targets = (
 				504EC3031FED79650016851F /* App */,
 				543B122BA50A9173F9D66951 /* ShareExtension */,
+				7C8275FD2DA21E2C3E9C14D7 /* NotificationService */,
 			);
 		};
 /* End PBXProject section */
@@ -260,9 +313,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		ACA5BC5F7A0E14076107D9F9 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		3B47C6921B2ACCB6EB28A728 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A26E81FA243680CB84177986 /* NotificationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		504EC3001FED79650016851F /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -285,6 +353,12 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		56785C655363E3425EC8AE72 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = NotificationService;
+			target = 7C8275FD2DA21E2C3E9C14D7 /* NotificationService */;
+			targetProxy = AF1BA29D42D222CC24158B71 /* PBXContainerItemProxy */;
+		};
 		B636E63FBFD743A9CCD7DE2E /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			name = ShareExtension;
@@ -492,6 +566,47 @@
 			};
 			name = Release;
 		};
+		8D0D3616C3A6866E0CC95AE2 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4Z474DZ677;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NotificationService/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = space.riinswork.missririca.nse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		E071C59D6D2643E2A0968E10 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CLANG_ENABLE_OBJC_WEAK = NO;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 4Z474DZ677;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = NotificationService/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.2;
+				MARKETING_VERSION = 2.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = space.riinswork.missririca.nse;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
 		F9556F3A08290A5FAA68E536 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -516,6 +631,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		4F0A1AEAD36520F68BA0A5C8 /* Build configuration list for PBXNativeTarget "NotificationService" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E071C59D6D2643E2A0968E10 /* Release */,
+				8D0D3616C3A6866E0CC95AE2 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
 		504EC2FF1FED79650016851F /* Build configuration list for PBXProject "App" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

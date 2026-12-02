@@ -150,6 +150,30 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 	return fallback;
 }
 
+/** iOS の通知サービス拡張（NSE）が通信通知（送り主のアバターをアイコン位置に出す）に使う送り主の情報 */
+export interface NotificationSender {
+	id: string;
+	name: string;
+	avatarUrl?: string;
+}
+
+/** 通知ペイロードから送り主を取り出す（無ければ null）。アバターは https のみ */
+export function extractSender(payloadJson: string): NotificationSender | null {
+	try {
+		const parsed = JSON.parse(payloadJson);
+		const user = parsed?.body?.user;
+		if (user == null || typeof user.id !== 'string') return null;
+		const name = typeof user.name === 'string' && user.name !== '' ? user.name
+			: typeof user.username === 'string' ? `@${user.username}` : '';
+		if (name === '') return null;
+		const sender: NotificationSender = { id: user.id, name };
+		if (typeof user.avatarUrl === 'string' && user.avatarUrl.startsWith('https://')) sender.avatarUrl = user.avatarUrl;
+		return sender;
+	} catch {
+		return null;
+	}
+}
+
 export interface FcmSendResult {
 	ok: boolean;
 	/** トークン失効（アプリ削除等）。購読を掃除すべき状態 */
@@ -164,7 +188,7 @@ export interface FcmSendResult {
  * imageUrl があれば通知画像に設定する（Android はそのまま表示。iOS は
  * mutable-content を立てるので、NSE を追加すれば添付画像として表示できる）。
  */
-export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle): Promise<FcmSendResult> {
+export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle, sender?: NotificationSender | null): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
 	const { title, body } = buildNotification(payloadJson, style);
 
@@ -187,14 +211,24 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 			message: {
 				token: fcmToken,
 				notification: imageUrl != null ? { title, body, image: imageUrl } : { title, body },
-				data: { payload: dataPayload },
+				// ririca_* は iOS の NSE 用（APNs ペイロードの最上位キーとして届く）。
+				// sender があれば通信通知（アイコン位置に送り主のアバター）、image は添付画像
+				data: {
+					payload: dataPayload,
+					...(imageUrl != null ? { ririca_image: imageUrl } : {}),
+					...(sender != null ? {
+						ririca_sender_id: sender.id,
+						ririca_sender_name: sender.name,
+						...(sender.avatarUrl != null ? { ririca_sender_avatar: sender.avatarUrl } : {}),
+					} : {}),
+				},
 				android: { priority: 'HIGH' },
 				apns: {
 					headers: { 'apns-priority': '10' },
-					...(imageUrl != null ? {
+					...(imageUrl != null || sender != null ? {
 						payload: { aps: { 'mutable-content': 1 } },
-						fcm_options: { image: imageUrl },
 					} : {}),
+					...(imageUrl != null ? { fcm_options: { image: imageUrl } } : {}),
 				},
 			},
 		}),

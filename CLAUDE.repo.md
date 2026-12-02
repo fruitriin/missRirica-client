@@ -104,6 +104,12 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     マッピング）は 2026-12-02 に対応済みで、**toggle_share_extension.rb による一時除外は
     不要になった**（スクリプト自体は切り分け用に残置。off のままの pbxproj /
     App.entitlements はコミットしない、は従来どおり）
+  - **NotificationService（通知サービス拡張、Plan 0011 項目5）**: Bundle ID
+    `space.riinswork.missririca.nse`。レーンは拡張用プロファイルも sigh で取り、export に
+    マッピングする。本体は通信通知の権限（`com.apple.developer.usernotifications.communication`）と
+    Info.plist の `NSUserActivityTypes: INSendMessageIntent` を持つ。ターゲットは
+    `add_notification_service.rb`（冪等）で追加した。動作確認は実機で行う
+    （`xcrun simctl push` では拡張が呼ばれず、シミュレータには実配送も届かなかった。2026-12-02）
   - **リリース前チェック**: `capacitor.config.json` に開発用の `server` ブロック
     （webview-dev-mode スキル参照）が残っていないこと。残っているとレーンが
     `ensure_no_dev_server_url` ガードで中断する（解除手順もスキルに記載）

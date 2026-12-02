@@ -8,7 +8,7 @@
 // 購読が消えた/失効したときは 410 を返し、Misskey 側の購読掃除に任せる。
 
 import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
-import { sendToFcm, type ServiceAccount } from './fcm';
+import { extractSender, sendToFcm, type ServiceAccount } from './fcm';
 import { sanitizeFilters, shouldDeliver, type NotificationFilters } from './filter';
 import { sanitizeStyle, type NotificationStyle } from './style';
 import { resolveNotificationImage } from './emoji';
@@ -179,13 +179,16 @@ export default {
 			try {
 				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
 				// リアクション通知なら絵文字の画像 URL を添える（解決失敗は null = 画像なし）
-				const imageUrl = await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS);
+				// 「内容を伏せる」設定のときは、送り主も画像も端末へ送らない（ロック画面に出さない）
+				const hideContent = sub.style?.detail === 'none';
+				const imageUrl = hideContent ? null : await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS);
+				const sender = hideContent ? null : extractSender(payload);
 				// style.serverName 未設定（旧シェル）の保険としてインスタンスのホスト名を使う
 				let style = sub.style;
 				if (style != null && style.title === 'server' && style.serverName == null) {
 					try { style = { ...style, serverName: new URL(sub.instanceUrl).hostname }; } catch { /* instanceUrl 不正時はそのまま */ }
 				}
-				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl, style);
+				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl, style, sender);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
 						// 実配送できた購読は TTL を外して確定にする

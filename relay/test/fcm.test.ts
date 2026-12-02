@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNotification } from '../src/fcm';
+import { buildNotification, extractSender } from '../src/fcm';
 
 const wrap = (body: unknown) => JSON.stringify({ type: 'notification', body });
 
@@ -120,5 +120,20 @@ describe('buildNotification + style（自分の名前・略称・添付ファイ
 	it('長文でも📎は切り詰めで消えない', () => {
 		const p = wrap({ type: 'mention', user: { username: 'u' }, note: { text: 'あ'.repeat(300), files: [{}] } });
 		expect(buildNotification(p).body.endsWith(' 📎1')).toBe(true);
+	});
+});
+
+describe('extractSender（NSE の通信通知用）', () => {
+	it('名前・ID・https のアバターを取り出す', () => {
+		const p = wrap({ type: 'mention', user: { id: 'u1', name: 'リン', username: 'riin', avatarUrl: 'https://x/a.webp' } });
+		expect(extractSender(p)).toEqual({ id: 'u1', name: 'リン', avatarUrl: 'https://x/a.webp' });
+	});
+	it('表示名が無ければ @username、http のアバターは捨てる', () => {
+		const p = wrap({ type: 'follow', user: { id: 'u2', name: null, username: 'bob', avatarUrl: 'http://x/a.png' } });
+		expect(extractSender(p)).toEqual({ id: 'u2', name: '@bob' });
+	});
+	it('送り主の無い通知は null', () => {
+		expect(extractSender(wrap({ type: 'achievementEarned' }))).toBeNull();
+		expect(extractSender('not json')).toBeNull();
 	});
 });

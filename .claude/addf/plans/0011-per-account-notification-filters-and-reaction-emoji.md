@@ -69,6 +69,14 @@ iOS では Notification Service Extension なしに破棄できない）ため�
 
 ### 項目5: 通知アイコンのアバター化（オーナー指示 2026-12-02）
 
+> **実装状況（2026-12-02 夕）**: 実装済み・実機での表示確認待ち。relay は data に
+> ririca_image / ririca_sender_id / ririca_sender_name / ririca_sender_avatar を載せ、送り主が
+> いれば mutable-content を立てる（「内容を伏せる」設定では送り主も画像も送らない）。
+> NotificationService 拡張が添付画像（SVG は不可なので twemoji の PNG のみ）と
+> INSendMessageIntent による通信通知（表示名 = relay が組んだタイトル）を作る。本体に通信通知の
+> 権限と NSUserActivityTypes。開発署名は自動署名で通過、fastlane に拡張のプロファイルを追加。
+> simctl push では拡張が動かず、シミュレータは検証不能だった
+
 - **relay（実装済み）**: メンション・返信・フォロー等、相手ユーザーのいる通知は
   `body.user.avatarUrl` を FCM の image に設定する（リアクションは従来どおり絵文字画像）。
   Android は FCM の image が通知サムネイルとして出るため relay デプロイだけで効く

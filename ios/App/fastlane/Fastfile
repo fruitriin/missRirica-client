@@ -63,6 +63,14 @@ platform :ios do
     )
     ext_profile_name = lane_context[SharedValues::SIGH_NAME]
 
+    # 通知サービス拡張（Plan 0011 項目5。通知画像と、送り主のアバターをアイコン位置に出す通信通知）
+    nse_identifier = "#{app_identifier}.nse"
+    get_provisioning_profile(
+      api_key: api_key,
+      app_identifier: nse_identifier,
+    )
+    nse_profile_name = lane_context[SharedValues::SIGH_NAME]
+
     # archive 段階の自動署名更新用の認証（match は使わない — Plan 0007 項目1）。
     # gym は xcargs を exportArchive にもそのまま引き渡すため、export_xcargs に同じ認証を
     # 入れると引数が二重になり xcodebuild が拒否する（初回実行 2026-12-01 で実証）
@@ -92,6 +100,7 @@ platform :ios do
         provisioningProfiles: {
           app_identifier => app_profile_name,
           ext_identifier => ext_profile_name,
+          nse_identifier => nse_profile_name,
         },
       },
     )
