@@ -51,7 +51,13 @@ class NotificationService: UNNotificationServiceExtension {
 				if let avatarString = info["ririca_sender_avatar"] as? String,
 				   let avatarURL = URL(string: avatarString),
 				   let data = await Self.download(avatarURL) {
-					avatar = INImage(imageData: data)
+					// アイコン位置の画像も PNG / JPEG にそろえる（WebP・アニメーションは先頭フレームの PNG）
+					let isPNGorJPEG = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) || data.starts(with: [0xFF, 0xD8, 0xFF])
+					if let normalized = isPNGorJPEG ? data : Self.firstFramePNG(data) {
+						avatar = INImage(imageData: normalized)
+					} else {
+						log.error("avatar decode failed")
+					}
 				}
 				let displayName = content.title.isEmpty ? senderName : content.title
 				let sender = INPerson(
