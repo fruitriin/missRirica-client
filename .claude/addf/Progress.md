@@ -100,7 +100,7 @@
 - [x] 項目4（自動分）: 台帳 frontendVariant・/api/meta からの自動推奨（MISTEMS/-io/近い版）・boot の variant 解決。**残: 手動上書き UI**
 - [x] 退行ゲート: 2026.11.1 variant（既定）で従来どおり起動
 - [x] 検証: ブラウザ E2E + iPhone 17 Pro で dev1 ログイン → mistems variant 自動選択 → MISTEMS frontend 起動を確認
-- [ ] lint・コミット・push・CLAUDE.repo.md 手順追記
+- [x] lint・コミット・push・CLAUDE.repo.md 手順追記
 
 #### 日記
 
@@ -385,8 +385,9 @@ Extension。Q5 の NSE と抱き合わせ推奨）。次の TestFlight にはこ
       本番で PATCH 疎通確認: フィルタ反映 200 / 不正トークン 403 / テスト購読は削除済み）
 - [x] TestFlight ビルド 7 アップロード（タブ分割・通知パネル・設定導線・絶対パス修正・
       12 variant を収録。処理完了は App Store Connect で確認）
-- [ ] 実機・実配送の確認（残）: 実機でのフィルタ動作、リアクション絵文字画像の Android 表示
-      （iOS は Q5 の NSE 判断待ち）、dev1 での実プッシュ E2E
+- [ ] 実機・実配送の確認（残）: リアクション絵文字画像の Android 表示
+      （iOS は 2026-12-02 に本番 misskey.systems の実配送で確認済み。dev1 は VAPID subject が
+      http のため実プッシュ E2E 不可 — 本番で代替した）
 - [x] lint・コミット・push・Plan/TODO 反映
 - [x] 追加（オーナー協議 2026-12-02）: 設定の二重化回避 — クライアント側は触らず役割分担で解消。
       シェルのパネルは「この端末に通知を送る」マスター主役 + 種別は「詳細」折りたたみ
@@ -449,7 +450,7 @@ notifyFilters を購読再作成時に PATCH で引き継ぐ改修を検討
       で発火元ボタン直後へ移動 + scrollIntoView（1a3be30dc5）。Playwright で検証済み
       （375×550 でスクロール到達・各ボタン直下にエラー表示）
 - [x] ②③ Plan 0011 起案・TODO 登録（要オーナー確認3点: 既定値 / 種別の粒度 / iOS NSE の扱い）
-- [ ] コミット・報告
+- [x] コミット・報告
 
 #### 日記
 
@@ -477,10 +478,9 @@ www への反映は次の build:shell / TestFlight レーンで乗る（シェ�
 - [x] (2) fork 側: アカウントメニューの「アカウントを管理」を「リリカメニューへ戻る」
       （ti-arrow-back-up）に変更。ririca/token-signin へ commit 7e7f70837b・push 済み →
       統合スクリプトで ririca-main 再生成済み（ririca-main の force push は未実施 — 手動運用）
-- [ ] (2) build:frontend → sync → シミュレータでメニュー表示を確認
-- [ ] (3) シェル背景のリリカ全身画像 — **素材待ち**（リポジトリ内に全身画像が無い。
-      オーナーに提供を依頼中。届いたら launcher.css に配置）
-- [ ] lint・スクリーンショット送付・コミット
+- [x] (2) build:frontend → sync → シミュレータでメニュー表示を確認
+- [x] (3) シェル背景のリリカ全身画像（素材受領後に ririca-hero.png として配置、248e4f1e1a）
+- [x] lint・スクリーンショット送付・コミット
 
 #### 日記
 
