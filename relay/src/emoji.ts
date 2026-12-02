@@ -82,6 +82,21 @@ export async function resolveCustomEmojiUrl(
 	return resolved;
 }
 
+/** 添付ファイルのうち、閲覧注意でない最初の画像の URL（サムネイル優先）。無ければ null */
+export function firstAttachedImageUrl(files: unknown): string | null {
+	if (!Array.isArray(files)) return null;
+	for (const file of files) {
+		if (file == null || typeof file !== 'object') continue;
+		const f = file as { type?: unknown; isSensitive?: unknown; thumbnailUrl?: unknown; url?: unknown };
+		if (typeof f.type !== 'string' || !f.type.startsWith('image/')) continue;
+		if (f.isSensitive === true) continue;
+		for (const candidate of [f.thumbnailUrl, f.url]) {
+			if (typeof candidate === 'string' && /^https?:\/\//.test(candidate)) return candidate;
+		}
+	}
+	return null;
+}
+
 /**
  * 通知に添える画像の URL を決める。
  * - リアクション通知: その絵文字（カスタム絵文字は /api/emoji、Unicode は twemoji）
@@ -96,7 +111,12 @@ export async function resolveNotificationImage(
 ): Promise<string | null> {
 	let parsed: {
 		type?: unknown;
-		body?: { type?: unknown; reaction?: unknown; user?: { avatarUrl?: unknown } };
+		body?: {
+			type?: unknown;
+			reaction?: unknown;
+			user?: { avatarUrl?: unknown };
+			note?: { files?: unknown };
+		};
 	} | null = null;
 	try {
 		parsed = JSON.parse(payloadJson);
@@ -111,6 +131,11 @@ export async function resolveNotificationImage(
 		if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
 		return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
 	}
+
+	// ノートに画像が添付されていれば、その画像（サムネイル優先）を出す。
+	// 閲覧注意（isSensitive）の画像はロック画面に出さないので飛ばす
+	const fileImage = firstAttachedImageUrl(parsed.body?.note?.files);
+	if (fileImage != null) return fileImage;
 
 	const avatarUrl = parsed.body?.user?.avatarUrl;
 	if (typeof avatarUrl === 'string' && /^https?:\/\//.test(avatarUrl)) return avatarUrl;

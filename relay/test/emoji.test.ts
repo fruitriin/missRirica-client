@@ -92,6 +92,27 @@ describe('resolveNotificationImage', () => {
 		expect(await resolveNotificationImage(reactionPayload(':gone:'), 'https://example.com', cache)).toBeNull();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
+	it('添付画像があればアバターより優先する（サムネイル優先・閲覧注意と画像以外は飛ばす）', async () => {
+		const payload = (files: unknown[]) => JSON.stringify({ type: 'notification', body: {
+			type: 'reply',
+			user: { avatarUrl: 'https://example.com/avatar.webp' },
+			note: { files },
+		} });
+		const cache = memoryCache();
+		expect(await resolveNotificationImage(payload([
+			{ type: 'video/mp4', url: 'https://example.com/v.mp4', thumbnailUrl: 'https://example.com/v.webp' },
+			{ type: 'image/png', isSensitive: true, url: 'https://example.com/nsfw.png' },
+			{ type: 'image/jpeg', url: 'https://example.com/a.jpg', thumbnailUrl: 'https://example.com/a-thumb.webp' },
+		]), 'https://example.com', cache)).toBe('https://example.com/a-thumb.webp');
+		// 閲覧注意しか無ければアバターに戻る
+		expect(await resolveNotificationImage(payload([
+			{ type: 'image/png', isSensitive: true, url: 'https://example.com/nsfw.png' },
+		]), 'https://example.com', cache)).toBe('https://example.com/avatar.webp');
+		// サムネイルが無ければ本体
+		expect(await resolveNotificationImage(payload([
+			{ type: 'image/gif', url: 'https://example.com/b.gif', thumbnailUrl: null },
+		]), 'https://example.com', cache)).toBe('https://example.com/b.gif');
+	});
 	it('リモート絵文字は API を引かずインスタンスの /emoji/ 画像ルートを返す', async () => {
 		const fetchMock = vi.fn(async () => new Response('should not be called', { status: 500 }));
 		vi.stubGlobal('fetch', fetchMock);
