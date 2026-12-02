@@ -149,6 +149,16 @@ Sentry（reportBootError）と画面の「詳細」に出す（5f609a84ec、9beb
 Sentry MCP/CLI のセットアップをサブエージェントに委譲中（コミットは親がまとめて行う）。
 **気になっていること**: 起動エラーの真因は未特定（報告者はエラー報告オフ）。新しい救済画面の「詳細」で集める
 
+##### 2026-12-03 01:15 — io の起動エラーの真因を特定・修正し、TestFlight 18 / FAD に配布
+**やったこと**: オーナー実機の Sentry 報告（MISSRIRICA-7）のスタックから io bundle の API 呼び出しを読み、
+`credentials: 'include'` × misskey.io の CORS（ACAO * / Allow-Credentials なし）で全 API が止まっていたと特定。
+シェルの fetch の包みで別オリジン宛ての include を omit に書き換え（56daf432c5）、実機で開けることをオーナー確認。
+3 variant のコンフリクトは misskey/ の片付け後の再実行で自動解決（rerere + resolve-flavor.py）、12 本を fork に
+force push。オーナーが settings に `git -C misskey reset/clean/restore/push -f` の許可を追加（私は設定を編集しない）。
+Sentry CLI を認証済み、テスト由来 issue と MISSRIRICA-7 は解決済み。ソースマップ上げを Plan 0013 項目4に格上げ。
+**次の自分へ**: Plan 0014 の残り（審査アカウント・スクショ・ストア入力・AAB と R8 の確認）、Plan 0013 のソースマップ。
+**気になっていること**: R8（リリース版）の実機確認がまだ（FAD 版をオーナーが入れてから）
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
