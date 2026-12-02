@@ -889,6 +889,17 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		meta.setAttribute('property', 'instance_url');
 		meta.setAttribute('content', instanceUrl);
 		document.head.appendChild(meta);
+		// サーバー名（config.ts の instanceName）。本来はサーバーが返す HTML の og:site_name に
+		// 入っていて、無いとドメイン名になる（アカウントメニューのサーバーティッカーで接続中の
+		// サーバーだけドメイン表示だった。2026-12-02 オーナー報告）。台帳に保存した名前を入れる。
+		// そのサーバーで初めて起動するときは名前が未保存なので、従来どおりドメイン名になる
+		const savedName = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.instanceName)?.instanceName;
+		if (savedName) {
+			const siteName = document.createElement('meta');
+			siteName.setAttribute('property', 'og:site_name');
+			siteName.setAttribute('content', savedName);
+			document.head.appendChild(siteName);
+		}
 
 		// 本家 base.tsx のインライン定数相当（boot.js が LANGS / CLIENT_ENTRY を参照する）。
 		// variant の boot.js は build-shell のベース書き換えで /vite/<flavor>/ を自分の
