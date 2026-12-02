@@ -1,31 +1,31 @@
 {
-	"name": "missririca-client",
-	"version": "2.0.0-alpha.0",
-	"private": true,
-	"type": "module",
-	"scripts": {
-		"build:frontend": "cd misskey && pnpm install --frozen-lockfile && pnpm build",
-		"build:shell": "node script/build-shell.mjs",
-		"build": "npm run build:frontend && npm run build:shell",
-		"sync": "npm run build:shell && cap sync && node script/fix-capapp-spm.mjs",
-		"lint": "eslint script src",
-		"ios": "cap open ios",
-		"android": "cap open android"
-	},
-	"dependencies": {
-		"@capacitor-firebase/messaging": "^7.5.0",
-		"@capacitor/action-sheet": "^7.0.4",
-		"@capacitor/android": "^7.0.0",
-		"@capacitor/app": "^7.1.2",
-		"@capacitor/core": "^7.0.0",
-		"@capacitor/ios": "^7.0.0",
-		"@sentry/browser": "10.76.2",
-		"@sentry/capacitor": "4.6.0"
-	},
-	"devDependencies": {
-		"@capacitor/cli": "^7.0.0",
-		"@eslint/js": "^9.0.0",
-		"esbuild": "^0.28.2",
-		"eslint": "^9.0.0"
-	}
+  "name": "missririca-client",
+  "version": "2.0.0-alpha.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:frontend": "cd misskey && pnpm install --frozen-lockfile && pnpm build",
+    "build:shell": "node script/build-shell.mjs",
+    "build": "npm run build:frontend && npm run build:shell",
+    "sync": "npm run build:shell && cap sync && node script/fix-capapp-spm.mjs",
+    "lint": "eslint script src",
+    "ios": "cap open ios",
+    "android": "cap open android"
+  },
+  "dependencies": {
+    "@capacitor-firebase/messaging": "^8.7.0",
+    "@capacitor/action-sheet": "^8.0.0",
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/app": "^8.0.0",
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@sentry/browser": "10.76.2",
+    "@sentry/capacitor": "4.6.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0",
+    "@eslint/js": "^9.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.0.0"
+  }
 }
