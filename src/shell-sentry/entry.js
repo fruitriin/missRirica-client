@@ -99,6 +99,20 @@ export function reportVersionMismatch({ serverVersion, host, variant, variantVer
 	});
 }
 
+/**
+ * frontend の起動エラー（boot.js の「読み込みに失敗しました」画面）を送る。
+ * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。variant ごとに 1 issue にまとめる
+ */
+export function reportBootError({ details, host, variant, variantVersion }) {
+	Sentry.withScope((scope) => {
+		scope.setLevel('error');
+		scope.setFingerprint(['boot-error', variant]);
+		scope.setTags({ kind: 'boot-error', server_host: host, variant, variant_version: variantVersion });
+		scope.setExtra('details', details);
+		Sentry.captureMessage(`frontend の起動に失敗: ${variant}`);
+	});
+}
+
 export async function closeSentry() {
 	await Sentry.close(2000);
 }

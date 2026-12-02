@@ -733,6 +733,80 @@ async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
 	await switchIdbProfile(prevInstanceUrl, nextInstanceUrl);
 }
 
+// ---- 起動エラーの救済（2026-12-03 TestFlight で misskey.io の利用者が実際に陥った） ----
+// frontend の boot.js は起動中のエラーで画面全体を「読み込みに失敗しました」に差し替える。
+// そのボタン（リロード）とリンク（/flush・/cli・/bios・セーフモード）は MissRirica の中では
+// シェルの再起動になり、同じアカウント・同じ variant で同じエラーに戻るため、抜け出せなくなる。
+// エラー画面が出たら、シェル側の抜け道（ランチャへ戻る・このサーバーの保存データを消して開き直す）を
+// 画面の上に重ね、エラー報告がオンなら内容を Sentry に送る
+
+/** 接続先 1 つ分の frontend の保存データ（localStorage・IndexedDB・退避中のプロファイル）を消す */
+async function flushInstanceStorage(instanceUrl) {
+	for (const key of listFrontendKeys()) {
+		if (key !== 'account') localStorage.removeItem(key);
+	}
+	localStorage.removeItem(PROFILE_PREFIX + instanceUrl);
+	if (window.indexedDB?.deleteDatabase == null) return;
+	await Promise.allSettled([IDB_MAIN_DB, IDB_PROFILE_PREFIX + instanceUrl].map((name) => new Promise((resolve) => {
+		const req = window.indexedDB.deleteDatabase(name);
+		req.onsuccess = req.onerror = req.onblocked = () => resolve();
+	})));
+}
+
+function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
+	let shown = false;
+	const observer = new MutationObserver(() => {
+		const info = document.getElementById('errorInfo');
+		if (info == null || shown) return;
+		shown = true;
+		observer.disconnect();
+		// 少し待って、続けて追加されるエラーもまとめて送る
+		window.setTimeout(() => {
+			const details = [...document.querySelectorAll('#errors details code')]
+				.map((el) => el.textContent ?? '').join('\n').slice(0, 2000);
+			let host = instanceUrl;
+			try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
+			startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion }));
+		}, 1500);
+
+		const bar = document.createElement('div');
+		bar.id = 'ririca-rescue';
+		bar.setAttribute('style', [
+			'position:fixed', 'left:12px', 'right:12px', 'bottom:calc(env(safe-area-inset-bottom) + 12px)',
+			'z-index:2147483647', 'padding:14px', 'border-radius:14px', 'background:#1f2d23', 'color:#e4ebe2',
+			'font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif', 'box-shadow:0 6px 24px rgba(0,0,0,.4)',
+			'display:grid', 'gap:8px',
+		].join(';'));
+		const text = document.createElement('div');
+		text.textContent = 'MissRirica: このサーバーの画面を開けませんでした。下のボタンで抜け出せます。';
+		const mkButton = (label, primary, onClick) => {
+			const b = document.createElement('button');
+			b.type = 'button';
+			b.textContent = label;
+			b.setAttribute('style', `padding:12px;border-radius:10px;border:0;font:inherit;font-weight:600;${primary ? 'background:#a6d608;color:#1f2d23' : 'background:#33453a;color:#e4ebe2'}`);
+			// click が合成されない状態でも押せるよう、touchend でも反応させる
+			let done = false;
+			const run = (e) => { e.preventDefault(); if (done) return; done = true; onClick(); };
+			b.addEventListener('click', run);
+			b.addEventListener('touchend', run);
+			return b;
+		};
+		bar.append(
+			text,
+			mkButton('保存データを消して開き直す', true, async () => {
+				await flushInstanceStorage(instanceUrl);
+				location.reload();
+			}),
+			mkButton('ランチャに戻る', false, () => {
+				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
+				location.reload();
+			}),
+		);
+		document.body.appendChild(bar);
+	});
+	observer.observe(document.documentElement, { childList: true, subtree: true });
+}
+
 async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
 		const assets = await (await fetch('/ririca-assets.json')).json();
@@ -827,6 +901,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		window.addEventListener('unhandledrejection', (e) => {
 			pushDiag('rejection', e.reason?.stack ?? e.reason);
 		});
+		installBootErrorRescue(instanceUrl, variantName, variant.version);
 		// 入力イベントのトレース: click 合成が止まる不具合の切り分け用。
 		// フリーズ中にタップ → 3本指診断で、click/pointer が発火しているかを見る
 		const riricaInputTrace = [];
