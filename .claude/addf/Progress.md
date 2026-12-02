@@ -123,6 +123,16 @@ Sentry テスト送信・ステータスバーの文字色・Android のエッ�
 R8 は FAD のリリース版で確認する。
 **気になっていること**: SwiftUI ホスト下で子 VC の preferredStatusBarStyle が効くか（帯の色は効いていた）。
 
+##### 2026-12-02 23:50 — 9 のセーフエリア問題を解決（オーナー実機で OK）
+**やったこと**: iOS は SwiftUI 起動で UIKit 制約が効かず WebView がステータスバー裏へ → App.swift で
+`CapacitorView().ignoresSafeArea(.all, edges: .bottom)` + ZStack 背面の ThemeBand（theme-color を
+ViewController から渡す）。Android は Capacitor 9 の SystemBars native が新 WebView では env() 任せで
+frontend の上側が潜る → config で insetsHandling disable、MainActivity で上・左右を余白・下は WebView へ。
+文字色は従来どおり preferredStatusBarStyle で効いていた（オーナー確認）。611295b5b4
+**次の自分へ**: 9 で未確認: 共有シート（.onOpenURL 経由）、通知 NSE、Sentry（@sentry/capacitor は 9 公式未対応）、
+Android の帯色（未追従）、R8（リリース版）。確認後に capacitor-9 を 2.0 へマージするかオーナーに聞く。
+**気になっていること**: なし
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
