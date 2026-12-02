@@ -10,3 +10,6 @@ project(':capacitor-action-sheet').projectDir = new File('../node_modules/@capac
 
 include ':capacitor-app'
 project(':capacitor-app').projectDir = new File('../node_modules/@capacitor/app/android')
+
+include ':sentry-capacitor'
+project(':sentry-capacitor').projectDir = new File('../node_modules/@sentry/capacitor/android')

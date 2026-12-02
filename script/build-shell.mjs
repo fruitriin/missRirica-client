@@ -16,6 +16,7 @@
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as esbuild from 'esbuild';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
@@ -105,6 +106,20 @@ cpSync(shellSrc, wwwDir, { recursive: true });
 		.replace('src="/launcher.js"', `src="/launcher.js?v=${stamp}"`);
 	writeFileSync(indexPath, html);
 }
+
+// Sentry の SDK（Plan 0013）: シェルはバンドラ無しなので、SDK だけを ES モジュール 1 本にまとめる。
+// launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
+await esbuild.build({
+	entryPoints: [join(repoRoot, 'src', 'shell-sentry', 'entry.js')],
+	outfile: join(wwwDir, 'sentry.js'),
+	bundle: true,
+	format: 'esm',
+	platform: 'browser',
+	target: 'es2022',
+	minify: true,
+	legalComments: 'none',
+	logLevel: 'warning',
+});
 
 // 絵文字アセットの同梱（twemoji / fluent-emoji）: frontend はルート相対の
 // /twemoji/*.svg・/fluent-emoji/*.png を参照し、standalone ではシェルオリジンに来る。

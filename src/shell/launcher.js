@@ -23,6 +23,29 @@ const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（ses
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
+const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
+
+// エラー報告（Plan 0013）。オンのときだけ SDK（/sentry.js）を読み込んで初期化する。
+// frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
+let sentryModule = null;
+async function startErrorReporting() {
+	if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'on' || sentryModule != null) return sentryModule;
+	try {
+		sentryModule = await import('/sentry.js');
+		let release = 'missririca';
+		try {
+			const assets = await (await fetch('/ririca-assets.json')).json();
+			release = `missririca@${assets.shellVersion}`;
+		} catch { /* 版が取れなくても送信はする */ }
+		const platform = window.Capacitor?.getPlatform?.() ?? 'web';
+		sentryModule.initSentry({ release, environment: platform });
+	} catch (error) {
+		sentryModule = null;
+		console.log(`エラー報告の初期化に失敗しました: ${String(error)}`);
+	}
+	return sentryModule;
+}
+startErrorReporting();
 // push 中継（Plan 0003。relay/ 参照）
 const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
@@ -479,6 +502,12 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 	try { shown = JSON.parse(localStorage.getItem(VERSION_MISMATCH_SHOWN_KEY) ?? '{}') ?? {}; } catch { shown = {}; }
 	if (shown[instanceUrl] === shownKey) return;
 	showSystemToast(`サーバー（${serverVersion}）とバージョンが一致しません。同梱の ${bundledBase} で動作しています`);
+	// エラー報告がオンなら Sentry にも送る（同梱を足すべきバージョンの把握用。オフなら何もしない）
+	startErrorReporting().then((mod) => {
+		let host = instanceUrl;
+		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
+		mod?.reportVersionMismatch({ serverVersion, host, variant: variantName, variantVersion });
+	});
 	shown[instanceUrl] = shownKey;
 	try { localStorage.setItem(VERSION_MISMATCH_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても続ける */ }
 }
@@ -1327,6 +1356,56 @@ function buildTransferGuide(accounts) {
 }
 
 // アカウントタブ上部の「すべてのアカウントの通知の文面（既定）」パネル
+/** エラー報告のオン/オフ（Plan 0013）。既定オフで、オンにした端末だけ Sentry へ送る */
+function buildErrorReportingPanel() {
+	const details = document.createElement('details');
+	details.className = 'notify-default error-reporting';
+	const summary = document.createElement('summary');
+	summary.textContent = 'エラー報告';
+	const row = document.createElement('label');
+	row.className = 'notify-style-row';
+	const cb = document.createElement('input');
+	cb.type = 'checkbox';
+	cb.checked = localStorage.getItem(ERROR_REPORTING_KEY) === 'on';
+	row.append(cb, ' アプリのエラーを開発者に送る');
+	const note = document.createElement('p');
+	note.className = 'notify-note';
+	note.textContent = 'エラーの内容と発生した画面、サーバーとアプリのバージョンが合わないときはサーバー名とそのバージョンを送ります（Sentry 経由）。ノートの本文・アカウント・トークンは送りません。オフに戻すと、アプリを再起動したあとから送らなくなります。';
+	const testBtn = document.createElement('button');
+	testBtn.type = 'button';
+	testBtn.className = 'secondary';
+	testBtn.textContent = 'テスト送信';
+	testBtn.hidden = !cb.checked;
+	const status = document.createElement('p');
+	status.className = 'notify-status';
+	status.hidden = true;
+	cb.addEventListener('change', async () => {
+		if (cb.checked) {
+			localStorage.setItem(ERROR_REPORTING_KEY, 'on');
+			await startErrorReporting();
+		} else {
+			localStorage.removeItem(ERROR_REPORTING_KEY);
+			// 送信を止める（SDK の破棄は再起動で完了する）
+			if (sentryModule != null) await sentryModule.closeSentry();
+			sentryModule = null;
+		}
+		testBtn.hidden = !cb.checked;
+	});
+	testBtn.addEventListener('click', async () => {
+		const mod = await startErrorReporting();
+		status.hidden = false;
+		if (mod == null) {
+			status.textContent = 'エラー報告を初期化できませんでした';
+			return;
+		}
+		mod.captureTestError();
+		status.textContent = 'テストのエラーを送りました';
+		window.setTimeout(() => { status.hidden = true; }, 1800);
+	});
+	details.append(summary, row, note, testBtn, status);
+	return details;
+}
+
 function buildNotifyDefaultPanel() {
 	const details = document.createElement('details');
 	details.className = 'notify-default';
@@ -1522,6 +1601,7 @@ function renderAccountList() {
 		accountsEl.appendChild(buildNotifyDefaultPanel());
 	}
 	accountsEl.appendChild(buildTransferGuide(accounts));
+	accountsEl.appendChild(buildErrorReportingPanel());
 
 	// サーバーごとにグルーピングして表示する（必須要項5）
 	const byServer = new Map();

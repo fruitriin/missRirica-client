@@ -14,7 +14,7 @@ export default [
 		},
 	},
 	{
-		files: ['src/shell/**/*.js'],
+		files: ['src/shell/**/*.js', 'src/shell-sentry/**/*.js'],
 		languageOptions: {
 			ecmaVersion: 2024,
 			sourceType: 'module',
