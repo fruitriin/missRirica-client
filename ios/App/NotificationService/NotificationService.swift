@@ -1,6 +1,12 @@
 import UIKit
 import UserNotifications
 import Intents
+import ImageIO
+import UniformTypeIdentifiers
+import os
+
+/// 実機の Console / idevicesyslog で追えるよう、各段階の結果を public で出す（URL・本文は出さない）
+private let log = Logger(subsystem: "space.riinswork.missririca.nse", category: "nse")
 
 /// 通知サービス拡張（Plan 0011 項目5）。relay（FCM）が APNs ペイロードの最上位に載せる
 /// ririca_* キーを読んで、通知を次の2点で組み直す:
@@ -27,10 +33,15 @@ class NotificationService: UNNotificationServiceExtension {
 			var result: UNNotificationContent = content
 
 			// 1. 添付画像
+			var attachments: [UNNotificationAttachment] = []
 			if let imageString = info["ririca_image"] as? String,
-			   let imageURL = URL(string: imageString),
-			   let attachment = await Self.downloadAttachment(imageURL) {
-				content.attachments = [attachment]
+			   let imageURL = URL(string: imageString) {
+				if let attachment = await Self.downloadAttachment(imageURL) {
+					attachments = [attachment]
+					content.attachments = attachments
+				}
+			} else {
+				log.notice("no ririca_image")
 			}
 
 			// 2. 通信通知（送り主のアバターをアイコン位置へ）
@@ -67,11 +78,24 @@ class NotificationService: UNNotificationServiceExtension {
 				let interaction = INInteraction(intent: intent, response: nil)
 				interaction.direction = .incoming
 				try? await interaction.donate()
-				if let updated = try? content.updating(from: intent) {
-					result = updated
+				do {
+					let updated = try content.updating(from: intent)
+					log.notice("updating(from:) ok, attachments \(updated.attachments.count, privacy: .public)")
+					// 通信通知への差し替えで添付が落ちる場合に備えて付け直す
+					if updated.attachments.isEmpty && !attachments.isEmpty,
+					   let mutable = updated.mutableCopy() as? UNMutableNotificationContent {
+						mutable.attachments = attachments
+						result = mutable
+						log.notice("reattached after updating")
+					} else {
+						result = updated
+					}
+				} catch {
+					log.error("updating(from:) failed: \(String(describing: error), privacy: .public)")
 				}
 			}
 
+			log.notice("deliver attachments \(result.attachments.count, privacy: .public)")
 			contentHandler(result)
 		}
 	}
@@ -83,11 +107,32 @@ class NotificationService: UNNotificationServiceExtension {
 	}
 
 	private static func download(_ url: URL) async -> Data? {
-		guard url.scheme == "https" else { return nil }
-		guard let (data, response) = try? await URLSession.shared.data(from: url),
-			  (response as? HTTPURLResponse)?.statusCode == 200,
-			  data.count < 5_000_000 else { return nil }
-		return data
+		guard url.scheme == "https" else {
+			log.error("download skipped: not https")
+			return nil
+		}
+		do {
+			let (data, response) = try await URLSession.shared.data(from: url)
+			let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+			let type = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type") ?? "?"
+			log.notice("download status \(status, privacy: .public) type \(type, privacy: .public) bytes \(data.count, privacy: .public)")
+			guard status == 200, data.count < 5_000_000 else { return nil }
+			return data
+		} catch {
+			log.error("download failed: \(String(describing: error), privacy: .public)")
+			return nil
+		}
+	}
+
+	/// 先頭フレームを PNG にする。UIImage で読めなければ ImageIO で直接読む（アニメーション WebP など）
+	private static func firstFramePNG(_ data: Data) -> Data? {
+		if let png = UIImage(data: data)?.pngData() { return png }
+		guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+			  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
+		let out = NSMutableData()
+		guard let dest = CGImageDestinationCreateWithData(out, UTType.png.identifier as CFString, 1, nil) else { return nil }
+		CGImageDestinationAddImage(dest, image, nil)
+		return CGImageDestinationFinalize(dest) ? out as Data : nil
 	}
 
 	/// 画像を一時ファイルに保存して添付にする（拡張子が無いと iOS が種類を判定できないので補う）。
@@ -100,15 +145,28 @@ class NotificationService: UNNotificationServiceExtension {
 		if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { ext = "png" }
 		else if data.starts(with: [0x47, 0x49, 0x46]) { ext = "gif" }
 		else if data.starts(with: [0xFF, 0xD8, 0xFF]) { ext = "jpg" }
-		else if data.starts(with: [0x3C]) { return nil } // SVG は使えない
+		else if data.starts(with: [0x3C]) { // SVG は使えない
+			log.error("attachment skipped: svg")
+			return nil
+		}
 		else {
-			// WebP・AVIF・HEIC など: UIImage で読めれば PNG に変換する
-			guard let image = UIImage(data: data), let png = image.pngData() else { return nil }
+			// WebP・AVIF・HEIC など: 先頭フレームを PNG に変換する
+			guard let png = firstFramePNG(data) else {
+				log.error("decode failed, head \(data.prefix(12).map { String(format: "%02x", $0) }.joined(), privacy: .public)")
+				return nil
+			}
 			data = png
 			ext = "png"
 		}
 		let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).\(ext)")
-		guard (try? data.write(to: file)) != nil else { return nil }
-		return try? UNNotificationAttachment(identifier: "image", url: file, options: nil)
+		do {
+			try data.write(to: file)
+			let attachment = try UNNotificationAttachment(identifier: "image", url: file, options: nil)
+			log.notice("attachment ok (\(ext, privacy: .public), \(data.count, privacy: .public) bytes)")
+			return attachment
+		} catch {
+			log.error("attachment failed (\(ext, privacy: .public)): \(String(describing: error), privacy: .public)")
+			return nil
+		}
 	}
 }
