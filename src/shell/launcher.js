@@ -858,6 +858,14 @@ const recentFetches = [];
 		try {
 			const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
 			label = `${init?.method ?? input?.method ?? 'GET'} ${u.host}${u.pathname}`;
+			// 別オリジン（接続先サーバー）への Cookie 付き通信は Cookie なしにする。
+			// io（MisskeyIO）の frontend は API を credentials: 'include' で呼ぶが、サーバーの CORS は
+			// Access-Control-Allow-Origin: * で Allow-Credentials を返さないため、別オリジンの
+			// MissRirica からは WebView が全部止める（TypeError: Load failed。2026-12-03 Sentry
+			// MISSRIRICA-7）。Misskey の API はトークンで認証するので Cookie は要らない
+			if (u.origin !== location.origin && init?.credentials === 'include') {
+				init = { ...init, credentials: 'omit' };
+			}
 		} catch { label = 'fetch'; }
 		try {
 			const res = await originalFetch(input, init);
