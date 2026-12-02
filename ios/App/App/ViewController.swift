@@ -1,17 +1,14 @@
 import UIKit
+import SwiftUI
 import WebKit
 import Capacitor
 
-// WebView をステータスバー（Dynamic Island）の下から開始させるブリッジ VC。
-// Misskey frontend は上側 safe-area を扱わない（ブラウザの UI が上を占める前提）ため、
-// WebView 自体を上側 safe area 内に収めて「ブラウザと同じ座標系」を作る。
-// これにより 100dvh / env() / fixed / sticky のすべてがブラウザと同じ意味になる。
-// 下端は画面端まで広げたままにし、ホームインジケータ回避は本家の
-// env(safe-area-inset-bottom) 対応に任せる（Safari と同じ）。キーボードはページの上に重ねる。
+// MissRirica のブリッジ VC。WebView の配置（上はセーフエリアの内側、下は画面の端まで）は
+// Capacitor 9 から SwiftUI（App.swift）が受け持つ。ここではステータスバー帯の色と文字色、
+// スクロールの挙動、ローカルプラグインの登録を行う。
 class ViewController: CAPBridgeViewController {
 	private var themeColorObservation: NSKeyValueObservation?
 	private var contentSizeObservation: NSKeyValueObservation?
-	private var didConstrainWebView = false
 
 	override func viewDidLoad() {
 		super.viewDidLoad()
@@ -27,21 +24,18 @@ class ViewController: CAPBridgeViewController {
 			}
 		}
 
-		constrainWebViewIfReady()
 	}
 
 	private static let launcherColor = UIColor(red: 0x1F / 255, green: 0x2D / 255, blue: 0x23 / 255, alpha: 1)
 	private var currentThemeColor: UIColor = ViewController.launcherColor
 
 	/// ステータスバー帯（WebView の外側）の色と、ステータスバーの文字色をテーマに合わせる。
-	/// Capacitor は `view = webView` にしているため、`view.backgroundColor` を変えても
-	/// 帯には映らない（2026-12-02 に判明: 帯がテーマに関係なく黒かった原因）。帯に映るのは
-	/// WebView の親とウィンドウの背景なので、そちらを塗る
+	/// 帯は SwiftUI 側（App.swift の ThemeBandBackground）が WebView の後ろに敷いているので、
+	/// その色を更新する
 	private func applyThemeColor(_ color: UIColor?) {
 		if let color { currentThemeColor = color }
 		let band = currentThemeColor
-		webView?.superview?.backgroundColor = band
-		view.window?.backgroundColor = band
+		ThemeBand.shared.color = Color(uiColor: band)
 		// 明るい帯なら黒文字、暗い帯なら白文字（PWA のステータスバーと同じ見え方）
 		var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
 		let style: UIStatusBarStyle
@@ -56,10 +50,6 @@ class ViewController: CAPBridgeViewController {
 		}
 	}
 
-	// NOTE: viewDidLoad の時点では webView はまだ view 階層に入っていない
-	// （superview == nil・frame .zero。Capacitor が後から addSubview + frame 設定する）ため、
-	// 制約はその後のフックで張る。capacitorDidLoad と viewWillAppear の両方から試み、
-	// 最初に親が付いていたタイミングで一度だけ適用する
 	override func capacitorDidLoad() {
 		super.capacitorDidLoad()
 		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
@@ -86,41 +76,11 @@ class ViewController: CAPBridgeViewController {
 				}
 			}
 		}
-		constrainWebViewIfReady()
 	}
 
-	override func viewWillAppear(_ animated: Bool) {
-		super.viewWillAppear(animated)
-		constrainWebViewIfReady()
-	}
-
-	// 初回の themeColor 通知は WebView に親・ウィンドウが付く前に来ることがあるので、
-	// 表示後にもう一度塗る
+	// 初回の themeColor 通知は表示前に来ることがあるので、表示後にもう一度塗る
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
-		constrainWebViewIfReady()
-		applyThemeColor(nil)
-	}
-
-	private func constrainWebViewIfReady() {
-		// Capacitor 9 では WebView の親が SwiftUI の入れ物になり、App.swift の .ignoresSafeArea() で
-		// 親のセーフエリアは 0 になる（2026-12-02 実機で WebView がステータスバーの裏まで広がった）。
-		// 上端は親ではなくウィンドウのセーフエリアに合わせるので、ウィンドウに付いてから張る
-		guard !didConstrainWebView, let webView, let superview = webView.superview,
-			  let window = webView.window else { return }
-		didConstrainWebView = true
-
-		webView.translatesAutoresizingMaskIntoConstraints = false
-		// 下端は画面端まで。キーボードはページの上に重ねる（半透明の裏にページが透ける、
-		// 通常の iOS アプリと同じ見え方）。WebView をキーボードの上端に追従させる方式は、
-		// 画面下部が押し上げられ、キーボードの裏が単色の帯になるため不採用
-		// （2026-12-02 実機で試して戻した）
-		NSLayoutConstraint.activate([
-			webView.topAnchor.constraint(equalTo: window.safeAreaLayoutGuide.topAnchor),
-			webView.leadingAnchor.constraint(equalTo: superview.leadingAnchor),
-			webView.trailingAnchor.constraint(equalTo: superview.trailingAnchor),
-			webView.bottomAnchor.constraint(equalTo: superview.bottomAnchor),
-		])
 		applyThemeColor(nil)
 	}
 }

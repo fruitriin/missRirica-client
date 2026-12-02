@@ -1,5 +1,10 @@
 {
 	"appId": "space.riinswork.missririca",
 	"appName": "MissRirica",
-	"webDir": "www"
+	"webDir": "www",
+	"plugins": {
+		"SystemBars": {
+			"insetsHandling": "disable"
+		}
+	}
 }

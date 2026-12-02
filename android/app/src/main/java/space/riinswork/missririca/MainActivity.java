@@ -7,6 +7,9 @@ import android.os.Bundle;
 import android.webkit.MimeTypeMap;
 
 import androidx.activity.EdgeToEdge;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONArray;
@@ -26,6 +29,31 @@ public class MainActivity extends BridgeActivity {
 		rewriteSendIntent(getIntent());
 		super.onCreate(savedInstanceState);
 		EdgeToEdge.enable(this);
+		applySafeAreaInsets();
+	}
+
+	/**
+	 * セーフエリアの扱い（Capacitor 9。capacitor.config.json で SystemBars の insetsHandling を
+	 * disable にして、代わりにここで行う）。Capacitor 標準の native モードは、新しい WebView では
+	 * セーフエリアを WebView の env() に任せるが、Misskey frontend は上側の safe-area を扱わないため、
+	 * 投稿フォームなどがステータスバーの裏に潜る（2026-12-02 実機）。iOS と同じく:
+	 * 上・左右はステータスバーとカットアウトの分だけ外側に余白を取り、下（ナビゲーションバー）は
+	 * WebView に渡して frontend の env(safe-area-inset-bottom) に任せる。キーボードが出ている間は
+	 * その高さだけ下を縮める（edge-to-edge では adjustResize が効かないため）
+	 */
+	private void applySafeAreaInsets() {
+		android.view.View decor = getWindow().getDecorView();
+		ViewCompat.setOnApplyWindowInsetsListener(decor, (v, insets) -> {
+			int barsType = WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+			Insets bars = insets.getInsets(barsType);
+			Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
+			boolean keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
+			v.setPadding(bars.left, bars.top, bars.right, keyboardVisible ? ime.bottom : 0);
+			return new WindowInsetsCompat.Builder(insets)
+				.setInsets(barsType, Insets.of(0, 0, 0, keyboardVisible ? 0 : bars.bottom))
+				.setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+				.build();
+		});
 	}
 
 	@Override
