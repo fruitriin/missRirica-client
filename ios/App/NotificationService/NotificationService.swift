@@ -127,6 +127,7 @@ class NotificationService: UNNotificationServiceExtension {
 	/// 先頭フレームを PNG にする。UIImage で読めなければ ImageIO で直接読む（アニメーション WebP など）
 	private static func firstFramePNG(_ data: Data) -> Data? {
 		if let png = UIImage(data: data)?.pngData() { return png }
+		log.notice("UIImage decode failed, falling back to ImageIO")
 		guard let source = CGImageSourceCreateWithData(data as CFData, nil),
 			  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else { return nil }
 		let out = NSMutableData()
