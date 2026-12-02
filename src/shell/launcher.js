@@ -655,6 +655,49 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			},
 		};
 
+		// 実機デバッグ用の診断（Web インスペクタ無しで原因を吸い上げる）:
+		// 直近の JS エラー・unhandledrejection を記録し、3本指 800ms 長押しで表示する。
+		// click が死んでいる状態でも touchstart は生きていることを実機動画で確認済み
+		const riricaDiagLog = [];
+		const pushDiag = (kind, message) => {
+			riricaDiagLog.push(`${new Date().toISOString().slice(11, 19)} [${kind}] ${String(message).slice(0, 200)}`);
+			if (riricaDiagLog.length > 8) riricaDiagLog.shift();
+		};
+		window.addEventListener('error', (e) => {
+			// リソース読み込みエラー（img 等）は別ハンドラが扱うので、JS エラーのみ記録
+			if (e.target !== window && e.message == null) return;
+			pushDiag('error', `${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}`);
+		});
+		window.addEventListener('unhandledrejection', (e) => {
+			pushDiag('rejection', e.reason?.stack ?? e.reason);
+		});
+		let diagTimer = null;
+		window.addEventListener('touchstart', (e) => {
+			if (e.touches.length !== 3) {
+				if (diagTimer != null) { window.clearTimeout(diagTimer); diagTimer = null; }
+				return;
+			}
+			diagTimer = window.setTimeout(() => {
+				const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+				const centerDesc = center == null ? 'null'
+					: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
+				const bodyLast = [...document.body.children].slice(-3)
+					.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
+				window.alert([
+					`診断 ${location.pathname}`,
+					`中央最前面: ${centerDesc}`,
+					`body末尾: ${bodyLast}`,
+					'--- 直近のエラー ---',
+					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
+				].join('\n'));
+			}, 800);
+		}, { passive: true, capture: true });
+		for (const type of ['touchend', 'touchcancel']) {
+			window.addEventListener(type, () => {
+				if (diagTimer != null) { window.clearTimeout(diagTimer); diagTimer = null; }
+			}, { passive: true, capture: true });
+		}
+
 		// ストレージ永続化のシム: WKWebView では navigator.storage.persist() が
 		// false や例外になり、設定画面の「設定の永続化」で有効にするとエラーが出る。
 		// アプリの WebView データは Safari のように勝手に追い出されないため、
