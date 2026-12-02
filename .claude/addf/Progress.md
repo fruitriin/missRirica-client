@@ -137,6 +137,18 @@ Android の帯色（未追従）、R8（リリース版）。確認後に capaci
 数分遅れることがあり、「届いていない」と早合点して iOS の enableNative を切りかけた（未コミットで戻した）。
 件数はイベント詳細の時刻で判断すること。残り: R8（リリース版を FAD で）、capacitor-9 の 2.0 へのマージ判断
 
+##### 2026-12-03 01:10 — TestFlight で misskey.io 利用者が起動エラー → variant 作り直しと救済
+**やったこと**: TestFlight 15 / FAD 配布後、misskey.io 利用者が boot.js の「読み込みに失敗しました」
+（SOMETHING_HAPPENED_IN_PROMISE）で操作不能に。同梱 io は mhq.3h、サーバーは io.3i（io/main は mhq.3i）。
+全 variant を fetch → 作り直し（9/12 成功。tempura・anatawa12・2026.6.0 は fork 修正 cd4a98351f/108e7a8803 が
+コンフリクト → 前回の成果物 frontends.bak/ で補った）。シェルに救済を実装: エラー画面を MutationObserver で
+検知し「保存データを消して開き直す／ランチャに戻る」を重ねる（boot.js のボタンは standalone では同じエラーへ
+戻るループ）、boot 前から unhandledrejection を拾い Error のスタック・Event の IDB エラーまで文字列化して
+Sentry（reportBootError）と画面の「詳細」に出す（5f609a84ec、9beb2b6550）。
+**次の自分へ**: 配布（TestFlight 16 / FAD）を実行中。3 variant のコンフリクト解消は別タスク。
+Sentry MCP/CLI のセットアップをサブエージェントに委譲中（コミットは親がまとめて行う）。
+**気になっていること**: 起動エラーの真因は未特定（報告者はエラー報告オフ）。新しい救済画面の「詳細」で集める
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
