@@ -24,15 +24,21 @@ end
 
 echo "==== [$flavor] pnpm install + build ===="
 cd misskey
+# pnpm 11 対策（build-flavor-only.sh と同じ。2026-12-02 に 2026.7.0 の全作り直しで再発）:
+# ignored build scripts で install が非ゼロ終了し、build 前の依存再検証も同じ理由で落ちるため、
+# verify-deps-before-run を .npmrc で切り、install の成否は build に委ねる
+printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
 pnpm install --frozen-lockfile; or begin
     # 古いタグでは lockfile 形式の都合で frozen が失敗することがある
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
-    pnpm install --no-frozen-lockfile; or exit 1
+    pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end
 pnpm build; or begin
+    rm -f .npmrc
     echo "[$flavor] pnpm build に失敗しました。" >&2
     exit 1
 end
+rm -f .npmrc
 cd $root
 
 echo "==== [$flavor] frontends/$flavor へ退避 ===="
