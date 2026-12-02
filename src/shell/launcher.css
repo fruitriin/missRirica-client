@@ -74,8 +74,8 @@
 	position: fixed;
 	inset: 0;
 	display: flex;
-	/* 中央寄せは .launcher-card の margin: auto が行う（align-items: center だと
-	   コンテンツが画面より高いとき上端が切れ、スクロールもできなくなる） */
+	/* カードは上揃え・左右中央（.launcher-card の margin: 0 auto）。align-items: center の
+	   縦中央寄せはコンテンツが画面より高いとき上端が切れ、スクロールもできなくなる */
 	overflow-y: auto;
 	-webkit-overflow-scrolling: touch;
 	padding: 24px;
@@ -92,7 +92,8 @@
 	content: '';
 	position: fixed;
 	inset: 0;
-	background: url('./ririca-hero.png') no-repeat right -8vw top calc(env(safe-area-inset-top) - 2vh) / auto min(68vh, 120vw);
+	/* 上端はアプリ名（h1）の下から。#launcher の上余白 24px + h1（1.6em × 行高）ぶん空ける */
+	background: url('./ririca-hero.png') no-repeat right -8vw top calc(env(safe-area-inset-top) + 24px + 2.4em) / auto min(68vh, 120vw);
 	opacity: 0.16;
 	pointer-events: none;
 	z-index: 0;
@@ -101,7 +102,7 @@
 .launcher-card {
 	width: 100%;
 	max-width: 420px;
-	margin: auto;
+	margin: 0 auto auto;
 	position: relative;
 	z-index: 1;
 }

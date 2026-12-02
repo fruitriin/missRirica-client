@@ -647,6 +647,55 @@ async function switchIdbProfile(prevInstanceUrl, nextInstanceUrl) {
 	await wipeOtherIdbDatabases();
 }
 
+// ---- 初回追加時のオンボーディング省略（オーナー要望 2026-12-02） -------------------
+// ヒントとコツ（store.tips: device スコープ = IndexedDB の pizzax::base）を全部既読にし、
+// 初期設定ウィザード（store.accountSetupWizard: account スコープ = サーバーのレジストリ
+// ['client','base'] とその IndexedDB キャッシュ）を -1（完了）にする。どちらも Misskey 本体の
+// 内部形式なので、失敗しても起動は続ける。ヒント一覧は同梱 variant の和集合
+// （古い版は知らないキーを無視し、将来増えたヒントは出るだけで壊れない）
+
+const ALL_TIPS = [
+	'abuses', 'clips', 'contactFormCategories', 'contactForms', 'deck', 'drive',
+	'llmModerationQueue', 'postForm', 'postFormUploader', 'timemachine',
+	'tl.global', 'tl.home', 'tl.local', 'tl.social', 'tl.vmimi-relay', 'tl.vmimi-relay-social',
+	'uploader', 'userLists',
+];
+
+function idbUpdate(db, key, update) {
+	return new Promise((resolve, reject) => {
+		const tx = db.transaction(IDB_STORE, 'readwrite');
+		const store = tx.objectStore(IDB_STORE);
+		const req = store.get(key);
+		req.onsuccess = () => store.put(update(req.result ?? {}), key);
+		tx.oncomplete = () => resolve();
+		tx.onerror = () => reject(tx.error);
+	});
+}
+
+async function skipOnboarding(instanceUrl, account) {
+	try {
+		const db = await idbOpen(IDB_MAIN_DB);
+		await idbUpdate(db, 'pizzax::base', (state) => ({
+			...state,
+			tips: { ...(state.tips ?? {}), ...Object.fromEntries(ALL_TIPS.map((t) => [t, true])) },
+		}));
+		await idbUpdate(db, `pizzax::base::cache::${account.id}`, (cache) => ({ ...cache, accountSetupWizard: -1 }));
+		db.close();
+	} catch (error) {
+		console.warn('ヒントの既読化に失敗しました', error);
+	}
+	try {
+		await fetch(`${instanceUrl}/api/i/registry/set`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ i: account.token, scope: ['client', 'base'], key: 'accountSetupWizard', value: -1 }),
+			signal: AbortSignal.timeout(10_000),
+		});
+	} catch (error) {
+		console.warn('初期設定ウィザードの省略に失敗しました', error);
+	}
+}
+
 // 接続先インスタンスが変わるときにストレージのプロファイルを入れ替える
 async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
 	if (prevInstanceUrl === nextInstanceUrl) return;
@@ -677,6 +726,12 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// frontend がモジュール評価で読む前に揃える。復元されたプロファイルの
 		// account より台帳の最新を正とする
 		if (account != null) {
+			const onboardEntry = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.account?.id === account.id);
+			if (onboardEntry?.skipOnboardingOnce === true) {
+				await skipOnboarding(instanceUrl, account);
+				delete onboardEntry.skipOnboardingOnce;
+				upsertAccount(onboardEntry);
+			}
 			localStorage.setItem('account', JSON.stringify(account));
 			localStorage.setItem(EXPECT_ACCOUNT_KEY, `${instanceUrl}#${account.id}`);
 		} else {
@@ -1582,6 +1637,9 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	// pushUnavailable は引き継がない（トークン種別が変わって通るようになりうるため）
 	const previous = loadAccounts().find((a) => a.id === entry.id);
 	if (previous?.push != null) entry.push = previous.push;
+	// MissRirica に初めて追加したアカウントは、次の起動でヒントとコツ・初期設定ウィザードを
+	// 済み扱いにする（再ログインでは付けない。オーナー要望 2026-12-02）
+	if (previous == null) entry.skipOnboardingOnce = true;
 	// native でログイン済み + 購読ありのアカウントを miauth / manual で再ログインしても
 	// 格下げしない: 購読の更新・解除にはネイティブトークンが要る（レビュー M1）
 	if (previous?.tokenKind === 'native' && tokenKind !== 'native' && previous.push != null) {
