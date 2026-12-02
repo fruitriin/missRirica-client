@@ -189,6 +189,10 @@ export default {
 					try { style = { ...style, serverName: new URL(sub.instanceUrl).hostname }; } catch { /* instanceUrl 不正時はそのまま */ }
 				}
 				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl, style, sender);
+				// 配送の追跡用（本文は出さない。種別・画像/送り主の有無・結果のみ）
+				let kind = '?';
+				try { kind = String(JSON.parse(payload)?.body?.type ?? JSON.parse(payload)?.type ?? '?'); } catch { /* 種別不明 */ }
+				console.log(`push ${id.slice(0, 6)}: type=${kind} image=${imageUrl != null} sender=${sender != null} fcm=${result.ok ? 'ok' : 'ng'}`);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
 						// 実配送できた購読は TTL を外して確定にする
