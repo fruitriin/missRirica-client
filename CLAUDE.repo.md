@@ -86,6 +86,18 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - アセット再生成: `assets/logo.png`（1024px。`assets/icon.png` と同一で、ツールが読むのは logo.png）を
   差し替えて `npx @capacitor/assets generate --iconBackgroundColor '#1f2d23' --splashBackgroundColor '#1f2d23' --splashBackgroundColorDark '#16211a'`
   （2026-12-01 時点 @capacitor/assets 3.x。出力先は ios の Assets.xcassets と android の res。実行後に `npm run sync`）
+- Sentry（組織 `riins-workspace-cp` / プロジェクト `missririca`、Plan 0013）:
+  - MCP: `.mcp.json` にホスト型 `https://mcp.sentry.dev/mcp/riins-workspace-cp/missririca`
+    （このプロジェクトに限定）を登録してある。認証は OAuth で、**オーナーが Claude Code の
+    `/mcp` から sentry を選んでブラウザでログインする**（トークンはファイルに書かない）。
+    issue・イベント・スタックトレースの検索と参照、トリアージ（解決・担当）、ドキュメント検索ができる。
+    Seer（AI の原因分析・修正案）は有料プランの機能で、無料の Developer プランでは使えない
+  - CLI: 新しい Sentry CLI（npm の `sentry`。旧 `@sentry/cli` の後継）を devDependency に入れてある。
+    `npx sentry issue list` / `issue view <ID>` / `event view` / `release create|finalize` /
+    `sourcemap upload` など。組織・プロジェクトの既定値はリポジトリ直下の `.sentryclirc`
+    （トークンなし）から読む。認証は**オーナーが `npx sentry auth login`（OAuth デバイスフロー）
+    で行い**、資格情報は `~/.config/sentry/cli.db` に保存される。CI では環境変数
+    `SENTRY_AUTH_TOKEN`（組織トークン `sntrys_...`）で渡す。`.sentryclirc` にトークンを書かない
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 

@@ -1,0 +1,7 @@
+# Sentry CLI（npm の sentry / 旧 @sentry/cli の両方が読む）の既定値。
+# 認証トークンはここに書かない。`npx sentry auth login`（OAuth）でログインするか、
+# CI では環境変数 SENTRY_AUTH_TOKEN で渡す。
+# url は sentry.io（SaaS）の既定値で足りるので書かない（US リージョンへは自動で振り分けられる）。
+[defaults]
+org=riins-workspace-cp
+project=missririca
