@@ -79,6 +79,26 @@ function loadAccounts() {
 
 function saveAccounts(accounts) {
 	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+	mirrorAccountsForShareSheet(accounts);
+}
+
+// iOS の共有シート（Share Extension）で送り先を選べるよう、台帳の表示用情報を
+// App Group へ写す。トークンは渡さない（拡張は選んで本体を開くだけ）。
+// Android 版プラグインは同名の空メソッドなので、ここでは OS 分岐しない
+function mirrorAccountsForShareSheet(accounts) {
+	const plugin = window.Capacitor?.Plugins?.RiricaShare;
+	if (plugin?.syncAccounts == null) return;
+	const mirrored = accounts.map((a) => {
+		let host = '';
+		try { host = new URL(a.instanceUrl).host; } catch { /* 不正 URL は空のまま */ }
+		return {
+			id: a.id,
+			label: a.name ? `${a.name}（@${a.username}）` : `@${a.username}`,
+			host,
+			avatarUrl: a.avatarUrl ?? undefined,
+		};
+	});
+	plugin.syncAccounts({ accounts: mirrored }).catch(() => { /* ミラーできなくても本体の動作に影響しない */ });
 }
 
 function upsertAccount(entry) {
@@ -1597,7 +1617,8 @@ function stashShare(urlShare, nativeShare) {
 	if (urlShare == null && nativeShare == null) return false;
 	const share = { ...(urlShare ?? {}) };
 	if (nativeShare != null) {
-		for (const key of ['text', 'url', 'title']) {
+		// account は iOS 共有シート内で選ばれた送り先（台帳 entry の id）
+		for (const key of ['text', 'url', 'title', 'account']) {
 			if (typeof nativeShare[key] === 'string' && nativeShare[key] !== '') share[key] = nativeShare[key];
 		}
 		if (Array.isArray(nativeShare.images) && nativeShare.images.length > 0) {
@@ -1796,6 +1817,8 @@ function startShell() {
 }
 
 (async () => {
+	// 共有シートの送り先一覧を最新の台帳に合わせる（この機能より前に保存された台帳も拾う）
+	mirrorAccountsForShareSheet(loadAccounts());
 	await setupNativeShare();
 	// 共有の着地（/share への遷移）を始めたら、このページでの通常起動はしない
 	if (await routeShare()) return;

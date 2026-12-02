@@ -14,11 +14,37 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 	public let jsName = "RiricaShare"
 	public let pluginMethods: [CAPPluginMethod] = [
 		CAPPluginMethod(name: "consumePendingShare", returnType: CAPPluginReturnPromise),
+		CAPPluginMethod(name: "syncAccounts", returnType: CAPPluginReturnPromise),
 	]
 
 	static let appGroup = "group.space.riinswork.missririca"
 	static let payloadKey = "pendingShare"
+	static let accountsKey = "shareAccounts"
 	static let inboxDir = "share-inbox"
+
+	/// 共有シート（拡張）で送り先を選べるよう、台帳の表示用情報だけを App Group へ写す。
+	/// トークンは渡さない（拡張は選択して本体を開くだけで、投稿は本体が行う）。
+	/// 形式: [{ id, label, host, avatarUrl? }]（シェルが表示順に並べて渡す）
+	@objc func syncAccounts(_ call: CAPPluginCall) {
+		guard let defaults = UserDefaults(suiteName: Self.appGroup) else {
+			call.reject("App Group を開けません")
+			return
+		}
+		let raw = call.getArray("accounts", JSObject.self) ?? []
+		var accounts: [[String: String]] = []
+		for item in raw {
+			guard let id = item["id"] as? String, let label = item["label"] as? String else { continue }
+			var entry: [String: String] = ["id": id, "label": label]
+			if let host = item["host"] as? String { entry["host"] = host }
+			if let avatar = item["avatarUrl"] as? String, avatar.hasPrefix("https://") { entry["avatarUrl"] = avatar }
+			accounts.append(entry)
+		}
+		if let data = try? JSONSerialization.data(withJSONObject: accounts),
+		   let json = String(data: data, encoding: .utf8) {
+			defaults.set(json, forKey: Self.accountsKey)
+		}
+		call.resolve()
+	}
 
 	@objc func consumePendingShare(_ call: CAPPluginCall) {
 		guard let defaults = UserDefaults(suiteName: Self.appGroup) else {
@@ -35,7 +61,8 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		defaults.removeObject(forKey: Self.payloadKey)
 
 		var share: [String: Any] = [:]
-		for key in ["text", "url", "title"] {
+		// account は拡張のシート内で選ばれた台帳 entry の id
+		for key in ["text", "url", "title", "account"] {
 			if let value = payload[key] as? String, !value.isEmpty { share[key] = value }
 		}
 

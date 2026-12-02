@@ -29,6 +29,16 @@ public class RiricaSharePlugin extends Plugin {
 	static final String PAYLOAD_KEY = "pendingShare";
 	static final String INBOX_DIR = "share-inbox";
 
+	/**
+	 * iOS では共有シート（拡張）に送り先一覧を写すためのメソッド。Android の共有は
+	 * 受けた時点でアプリが前面に出て本体側で選べるので、何もせずに成功を返す
+	 * （呼び出し側を OS で分岐させないための同名メソッド）。
+	 */
+	@PluginMethod
+	public void syncAccounts(PluginCall call) {
+		call.resolve();
+	}
+
 	@PluginMethod
 	public void consumePendingShare(PluginCall call) {
 		JSObject result = new JSObject();
