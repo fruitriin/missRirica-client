@@ -60,6 +60,8 @@ set -g merged_branches
 function integrate
     set -l branch $argv[1]
     set -l message $argv[2]
+    # 第3引数: resolve-flavor.py の既知コンフリクト解決モード（任意）
+    set -l resolver $argv[3]
     if not command git rev-parse --verify --quiet $branch >/dev/null
         echo "スキップ: ブランチ '$branch' は存在しません"
         set -ga skipped_branches $branch
@@ -75,6 +77,25 @@ function integrate
     set -l merge_status $status
     # CHANGELOG.md は毎回破棄するので、コンフリクト判定の前に解消
     command git checkout HEAD -- CHANGELOG.md 2>/dev/null
+    # 既知パターンの解決器が指定されていれば、プロンプトの前にまず試す
+    set -l auto_resolved 0
+    if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'; and test -n "$resolver"
+        echo "既知コンフリクトの自動解決を試みます: resolve-flavor.py $resolver"
+        python3 ../script/resolve-flavor.py $resolver
+        if not command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
+            set auto_resolved 1
+        end
+    end
+    # rerere が全コンフリクトを解決済み（マーカー残なし）なら、ステージして続行する
+    # （rerere は解決してもステージしないため add が要る。MISTEMS main-統合.sh のパターン）
+    if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
+        set -l conflicted (command git ls-files -u | command awk '{print $4}' | command sort -u)
+        if not command grep -q '^<<<<<<<' $conflicted 2>/dev/null
+            echo "rerere により自動解決済み: $conflicted"
+            command git add -- $conflicted
+            set auto_resolved 1
+        end
+    end
     # CHANGELOG.md 以外にコンフリクトが残っていたらストップ
     if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
         echo "コンフリクトが発生しました ($branch)。手動で解決し、git add まで済ませてください。"
@@ -90,7 +111,7 @@ function integrate
             echo "未解決のコンフリクトが残っています。スクリプトを終了します。" >&2
             exit 1
         end
-    else if test $merge_status -ne 0
+    else if test $merge_status -ne 0; and test $auto_resolved -eq 0
         # コンフリクト以外の merge 失敗（dirty tree 等）はそのまま止める
         command git cherry-pick --abort 2>/dev/null
         echo "merge/cherry-pick が失敗しました ($branch)。スクリプトを終了します。" >&2
@@ -125,8 +146,8 @@ git reset $BASE --hard
 integrate origin/ririca/instance-origin-decouple "apiUrl/wsOrigin を instance_url メタ由来にする"
 integrate origin/ririca/standalone-frontend "別オリジン配信時の ServiceWorker 登録をスキップ"
 
-integrate origin/ririca/store-compliance "standalone 配信時に寄付・アカウント作成導線を非表示（ストア規約対応）"
-integrate origin/ririca/token-signin "standalone 配信時のサインイン入口をシェルのランチャへ委譲"
+integrate origin/ririca/store-compliance "standalone 配信時に寄付・アカウント作成導線を非表示（ストア規約対応）" store-compliance
+integrate origin/ririca/token-signin "standalone 配信時のサインイン入口をシェルのランチャへ委譲" token-signin
 integrate origin/ririca/native-hooks "window.__ririca ブリッジ規約の汎用フックポイント"
 integrate origin/ririca/push-hooks "push 購読をフック経由で外部（シェル側）に委譲"
 integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"
