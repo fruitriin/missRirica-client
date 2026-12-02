@@ -671,6 +671,22 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		window.addEventListener('unhandledrejection', (e) => {
 			pushDiag('rejection', e.reason?.stack ?? e.reason);
 		});
+		// 入力イベントのトレース: click 合成が止まる不具合の切り分け用。
+		// フリーズ中にタップ → 3本指診断で、click/pointer が発火しているかを見る
+		const riricaInputTrace = [];
+		const pushTrace = (text) => {
+			riricaInputTrace.push(`${new Date().toISOString().slice(14, 23)} ${text}`);
+			if (riricaInputTrace.length > 24) riricaInputTrace.shift();
+		};
+		for (const type of ['touchstart', 'touchend', 'touchcancel']) {
+			window.addEventListener(type, (e) => pushTrace(`${type} n=${e.touches.length}`), { passive: true, capture: true });
+		}
+		for (const type of ['pointerdown', 'pointerup', 'click']) {
+			window.addEventListener(type, (e) => {
+				const t = e.target;
+				pushTrace(`${type} ${t?.tagName ?? '?'}${e.isTrusted ? '' : '(合成外)'}`);
+			}, { passive: true, capture: true });
+		}
 		let diagTimer = null;
 		window.addEventListener('touchstart', (e) => {
 			if (e.touches.length !== 3) {
@@ -687,6 +703,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					`診断 ${location.pathname}`,
 					`中央最前面: ${centerDesc}`,
 					`body末尾: ${bodyLast}`,
+					'--- 入力イベント（新しい順）---',
+					...(riricaInputTrace.length > 0 ? [...riricaInputTrace].reverse() : ['(なし)']),
 					'--- 直近のエラー ---',
 					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
 				].join('\n'));
