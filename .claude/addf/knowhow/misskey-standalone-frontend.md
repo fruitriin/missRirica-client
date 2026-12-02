@@ -23,8 +23,12 @@ Plan 0001（Phase 0 検証スパイク）で確立した、本家 frontend を�
   3. インライン定数 `VERSION` / `CLIENT_ENTRY` / `LANGS`（`<script>` で定義）
   4. `/vite/loader/style.css` と `/vite/loader/boot.js`
 - エントリ解決は `built/_frontend_vite_/manifest.json` の `isEntry` チャンク
-  （`src/_boot_.ts` のもの）から機械的に組める。CSS は entry の `css` + imports を再帰収集
-  （`HtmlTemplateService.collectViteAssetFiles` 相当）
+  （`src/_boot_.ts` のもの）から機械的に組める。CSS は entry の `css` + imports を**推移的に**
+  再帰収集する（`HtmlTemplateService.collectViteAssetFiles` 相当）。
+  **直下の imports だけで止めると2段目以降の chunk の CSS が漏れる**（2026-12-02 に実害:
+  build-shell.mjs が1段しか辿っておらず、通知トーストの MkNotification の CSS が欠けた。
+  TL では他画面の遅延読み込みが偶然同じ CSS を読むので顕在化せず、/share のような軽い
+  ページで素の HTML 表示として出た）。「ある画面でだけスタイルが無い」ときはまずここを疑う
 - `boot.js` は `/vite/${CLIENT_ENTRY.replace('scripts', lang)}` を**配信オリジン相対**で
   動的 import する（言語別バンドル方式）。つまり配信サーバーは `built/_frontend_vite_` を
   `/vite/` パスにマウントすれば locale 含めて全アセットが揃う

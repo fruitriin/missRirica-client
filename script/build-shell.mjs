@@ -49,10 +49,21 @@ function rewriteViteBase(dir, flavor) {
 function collectViteAssetFiles(manifest) {
 	const entryFile = Object.values(manifest).find((m) => m.isEntry);
 	if (entryFile == null) return { entryJs: null, css: [] };
-	const cssFiles = new Set(entryFile.css ?? []);
-	// エントリから静的 import される chunk の CSS も先読みリストに含める
-	for (const key of entryFile.imports ?? []) {
-		for (const css of manifest[key]?.css ?? []) cssFiles.add(css);
+	// エントリから静的 import で推移的に届く全 chunk の CSS を先読みリストに含める
+	// （HtmlTemplateService.collectViteAssetFiles 相当）。直下の import だけだと、
+	// 2段目以降の chunk の CSS（例: 通知トーストの MkNotification）が漏れる。
+	// 漏れた CSS は他の画面の遅延読み込みが偶然読むまで当たらず、/share のような
+	// 軽いページで通知トーストが素の HTML 表示になる（2026-12-02 実機で発覚）
+	const cssFiles = new Set();
+	const seen = new Set();
+	const stack = [Object.keys(manifest).find((k) => manifest[k] === entryFile)];
+	while (stack.length > 0) {
+		const key = stack.pop();
+		if (key == null || seen.has(key)) continue;
+		seen.add(key);
+		const chunk = manifest[key];
+		for (const css of chunk?.css ?? []) cssFiles.add(css);
+		for (const imported of chunk?.imports ?? []) stack.push(imported);
 	}
 	return { entryJs: entryFile.file, css: Array.from(cssFiles) };
 }
