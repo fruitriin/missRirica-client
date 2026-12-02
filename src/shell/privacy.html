@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+	<title>プライバシーポリシーと利用規約 — MissRirica</title>
+	<style>
+		:root { color-scheme: light dark; }
+		body {
+			margin: 0;
+			padding: calc(env(safe-area-inset-top) + 16px) 20px calc(env(safe-area-inset-bottom) + 32px);
+			font: 15px/1.7 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+			max-width: 44em;
+			margin-inline: auto;
+		}
+		h1 { font-size: 1.35rem; margin: 0 0 4px; }
+		h2 { font-size: 1.1rem; margin: 28px 0 6px; }
+		h3 { font-size: 1rem; margin: 18px 0 4px; }
+		p, li { margin: 6px 0; }
+		.meta { color: GrayText; font-size: 0.85rem; margin-bottom: 16px; }
+		.back { display: inline-block; margin-bottom: 12px; }
+		table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+		th, td { border: 1px solid color-mix(in srgb, CanvasText 20%, transparent); padding: 6px 8px; text-align: left; vertical-align: top; }
+	</style>
+</head>
+<body>
+	<a class="back" href="/" onclick="if (history.length > 1) { history.back(); return false; }">← 戻る</a>
+	<h1>MissRirica プライバシーポリシーと利用規約</h1>
+	<p class="meta">運営: 果物リン（Riin Fruit）／ 改定日: 2026-12-02（MissRirica 2.0 から適用）</p>
+
+	<h2>プライバシーポリシー</h2>
+	<p>MissRirica（以下「本アプリ」）は、Misskey のサーバーに接続して使うクライアントアプリです。本アプリが扱う情報と、その使い道を説明します。</p>
+
+	<h3>1. アカウントとログイン情報</h3>
+	<p>本アプリは独自のアカウントを作りません。ログインに使うトークンやアカウントの情報は端末の中にだけ保存し、接続先の Misskey サーバーとの通信にだけ使います。開発者のサーバーには送りません。投稿・タイムラインなどの内容は、接続先の Misskey サーバーとだけやり取りします。</p>
+
+	<h3>2. プッシュ通知（通知を有効にした場合）</h3>
+	<p>通知を届けるため、次の情報を開発者が運用する通知の中継サーバー（Cloudflare Workers 上で動作）に保存します。</p>
+	<ul>
+		<li>端末の通知用トークン（Firebase Cloud Messaging の登録トークン）</li>
+		<li>接続先の Misskey サーバーの URL と、通知の受信に使う暗号鍵</li>
+		<li>通知の設定（受け取る通知の種類、通知の文面の形式、文面に使う自分の表示名とサーバー名）</li>
+	</ul>
+	<p>Misskey サーバーから届く通知の内容は、中継サーバーで復号して通知の文面に組み立て、Google（Firebase Cloud Messaging）と Apple（Apple Push Notification service）を通じて端末へ届けます。通知の内容は中継サーバーに保存しません。通知に画像を表示するため、リアクションの絵文字・添付画像・送り主のアイコンの URL を通知に含めることがあります。</p>
+	<p>アカウントを削除するか通知をオフにすると、中継サーバーの登録を削除します。</p>
+
+	<h3>3. エラー報告（オンにした場合のみ）</h3>
+	<p>アプリの不具合を直すため、設定の「エラー報告」をオンにした端末に限り、エラーの情報を Sentry（Functional Software, Inc.）へ送ります。既定はオフです。</p>
+	<ul>
+		<li>送る情報: エラーの内容と発生箇所、端末の機種・OS・アプリの版、エラー直前の操作の記録（通信先の URL と画面の移動。URL のクエリは除く）、サーバーとアプリのバージョンが合わないときのサーバー名とそのバージョン</li>
+		<li>送らない情報: 投稿の本文、アカウント、トークン、パスワード</li>
+	</ul>
+	<p>IP アドレスは保存しない設定にしていますが、Sentry が通信元からおおまかな地域を推定して記録することがあります。エラー報告をオフにすると、それ以降は送りません。</p>
+
+	<h3>4. 第三者のサービス</h3>
+	<table>
+		<tr><th>サービス</th><th>使い道</th></tr>
+		<tr><td>接続先の Misskey サーバー</td><td>本アプリの主な機能。各サーバーの運営者のプライバシーポリシーが適用されます</td></tr>
+		<tr><td>Firebase Cloud Messaging（Google）</td><td>プッシュ通知の配送</td></tr>
+		<tr><td>Apple Push Notification service（Apple）</td><td>iOS へのプッシュ通知の配送</td></tr>
+		<tr><td>Cloudflare Workers（Cloudflare）</td><td>通知の中継サーバーの運用</td></tr>
+		<tr><td>Sentry（Functional Software）</td><td>エラー報告（オンにした場合のみ）</td></tr>
+	</table>
+	<p>本アプリは、広告の表示・利用者の追跡（トラッキング）を行いません。集めた情報を販売しません。</p>
+
+	<h2>利用規約</h2>
+	<p>本アプリを利用することにより、この利用規約に同意したものとみなします。</p>
+	<h3>有害なコンテンツについて</h3>
+	<p>本アプリを使って、倫理的に問題のある、法律に違反する、その他品位に反するコンテンツを投稿することを禁止します。人種差別的・性的・暴力的・脅迫的・嫌がらせ的な表現、プライバシーや著作権を侵害する内容などが含まれます。不適切なコンテンツやユーザーは、各サーバーの通報・ミュート・ブロックの機能で報告・非表示にできます。</p>
+	<h3>不当な使用について</h3>
+	<p>不正な手段でのアクセス、他人のアカウントの不正な使用、サービスの改ざん・妨害・悪用などを禁止します。</p>
+	<h3>その他</h3>
+	<p>本アプリの内容は予告なく変更し、提供を停止することがあります。本アプリの利用により生じた損害について、開発者は責任を負いません。このポリシーは必要に応じて改定し、改定後の内容は本アプリと公開ページに掲載します。</p>
+
+	<h2>問い合わせ</h2>
+	<p>nassii74@gmail.com</p>
+</body>
+</html>

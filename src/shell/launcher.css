@@ -566,3 +566,14 @@
 	font-size: 0.85em;
 	word-break: break-all;
 }
+
+/* プライバシーポリシーと利用規約へのリンク（リリース準備 Plan 0014） */
+.launcher-footer {
+	margin: 20px 0 0;
+	text-align: center;
+	font-size: 0.82rem;
+}
+.launcher-footer a {
+	color: inherit;
+	opacity: 0.75;
+}
