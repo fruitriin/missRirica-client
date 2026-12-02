@@ -39,6 +39,7 @@ export default [
 				FormData: 'readonly',
 				CustomEvent: 'readonly',
 				MutationObserver: 'readonly',
+				Event: 'readonly',
 			},
 		},
 	},

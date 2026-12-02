@@ -753,6 +753,43 @@ async function flushInstanceStorage(instanceUrl) {
 	})));
 }
 
+/**
+ * unhandledrejection / error の中身を、boot.js の画面（toString と JSON.stringify だけで、
+ * Error のスタックは消え、Event は「[object Event]」になる）より詳しく文字列にする。
+ * IndexedDB の失敗は Error ではなく Event（target.error に DOMException）で来ることが多い
+ */
+function describeFailure(reason) {
+	try {
+		if (reason instanceof Error) {
+			return `${reason.name}: ${reason.message}\n${(reason.stack ?? '').split('\n').slice(0, 8).join('\n')}`;
+		}
+		if (typeof Event !== 'undefined' && reason instanceof Event) {
+			const target = reason.target;
+			const targetName = target?.constructor?.name ?? 'unknown';
+			const inner = target?.error;
+			const innerText = inner != null ? ` / ${inner.name ?? ''}: ${inner.message ?? ''}` : '';
+			const source = target?.source?.name ?? target?.transaction?.db?.name ?? '';
+			return `Event(${reason.type}) on ${targetName}${source ? ` [${source}]` : ''}${innerText}`;
+		}
+		if (typeof reason === 'object' && reason !== null) {
+			return `${reason.constructor?.name ?? 'Object'}: ${JSON.stringify(reason).slice(0, 300)}`;
+		}
+		return String(reason);
+	} catch {
+		return String(reason);
+	}
+}
+
+/** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う） */
+const bootFailures = [];
+window.addEventListener('unhandledrejection', (e) => {
+	if (bootFailures.length < 6) bootFailures.push(`[promise] ${describeFailure(e.reason)}`);
+});
+window.addEventListener('error', (e) => {
+	if (e.message == null || bootFailures.length >= 6) return;
+	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
+});
+
 function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 	let shown = false;
 	const observer = new MutationObserver(() => {
@@ -760,10 +797,13 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 		if (info == null || shown) return;
 		shown = true;
 		observer.disconnect();
+		const detailBox = document.createElement('pre');
 		// 少し待って、続けて追加されるエラーもまとめて送る
 		window.setTimeout(() => {
-			const details = [...document.querySelectorAll('#errors details code')]
-				.map((el) => el.textContent ?? '').join('\n').slice(0, 2000);
+			const screenText = [...document.querySelectorAll('#errors details code')]
+				.map((el) => el.textContent ?? '').join('\n');
+			const details = `${bootFailures.join('\n')}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 4000);
+			detailBox.textContent = bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText;
 			let host = instanceUrl;
 			try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
 			startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion }));
@@ -791,8 +831,16 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 			b.addEventListener('touchend', run);
 			return b;
 		};
+		// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
+		const detail = document.createElement('details');
+		const summary = document.createElement('summary');
+		summary.textContent = '詳細（不具合の報告に使えます）';
+		detailBox.setAttribute('style', 'margin:6px 0 0;max-height:30vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:11px/1.4 ui-monospace,Menlo,monospace;opacity:.85');
+		detailBox.textContent = bootFailures.join('\n\n') || '（記録なし）';
+		detail.append(summary, detailBox);
 		bar.append(
 			text,
+			detail,
 			mkButton('保存データを消して開き直す', true, async () => {
 				await flushInstanceStorage(instanceUrl);
 				location.reload();
