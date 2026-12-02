@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.webkit.MimeTypeMap;
 
+import androidx.activity.EdgeToEdge;
 import com.getcapacitor.BridgeActivity;
 
 import org.json.JSONArray;
@@ -24,6 +25,7 @@ public class MainActivity extends BridgeActivity {
 		registerPlugin(RiricaSharePlugin.class);
 		rewriteSendIntent(getIntent());
 		super.onCreate(savedInstanceState);
+		EdgeToEdge.enable(this);
 	}
 
 	@Override
