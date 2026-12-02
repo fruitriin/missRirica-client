@@ -87,6 +87,31 @@
 
 ## タスク
 
+### 現在のタスク: Plan 0014 — 本番配布の準備（2026-12-02 着手）
+
+#### サブタスクチェックリスト
+
+- [x] プライバシーマニフェスト（本体・共有シート拡張・通知サービス拡張、87a3578bcd）
+- [x] プライバシーポリシー 2.0 版をアプリに同梱（014bddaa1f）、riinswork.space 側も書き換え
+      （~/workspace/fruitriin の 38d7c57。**push＝Vercel 公開はオーナー確認待ち**）
+- [x] GitHub デフォルトブランチを 2.0 へ（Q3）、TestFlight は現テスター（Q4）
+- [ ] Capacitor 9 へ更新（ブランチ `capacitor-9`。オーナー判断「2 系は未リリースなので大胆に 9 で」）
+- [ ] 審査用デモアカウント（1.x は misskey.io のトークンを審査メモに記載していた。2.0 は ID/PW 推奨）
+- [ ] 説明文・スクリーンショットの作り直し、データ セーフティ / プライバシー表示の回答案、AAB
+
+#### 日記
+
+##### 2026-12-02 23:20 — Capacitor 9 への挑戦を開始
+**やったこと**: 8/9 比較（Plan 0014 に記録）。推奨は 8 だったが、オーナーが「本番未リリースだから
+9 でよい、ブランチを切って戻れるなら大胆に」と判断。2.0 の 33772ab5ad からブランチ `capacitor-9` を切る。
+**今の見立て**: 9 の重い点は (1) iOS 起動点の SwiftUI 化（独自 ViewController＝セーフエリア制約・
+theme-color のステータスバー、SceneDelegate の URL 受け取り＝missririca:// 共有導線が影響）、
+(2) @sentry/capacitor が 9 公式未対応（iOS Package.swift は capacitor-swift-pm <9。CLI 9 の sync が
+依存を書き換える設計）、(3) Android の R8 既定有効・minSdk 26・targetSdk 37・EdgeToEdge。
+**次の自分へ**: `npm i -D @capacitor/cli@9` → `npx cap migrate` → iOS/Android ビルド → 実機で
+ログイン・TL・通知（NSE）・共有シート・Sentry テスト送信を確認。だめなら 2.0 に戻って 8 で行く。
+**気になっていること**: fruitriin リポジトリの push（ポリシー公開）が未承認のまま。
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
