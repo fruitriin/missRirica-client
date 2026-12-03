@@ -47,6 +47,8 @@ async function startErrorReporting() {
 	return sentryModule;
 }
 startErrorReporting();
+// 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
+const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
 // push 中継（Plan 0003。relay/ 参照）
 const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
@@ -65,6 +67,9 @@ const miauthInstanceInput = document.getElementById('instance-url-miauth');
 const tabsEl = document.getElementById('launcher-tabs');
 const tabAccountsEl = document.getElementById('tab-accounts');
 const tabConnectEl = document.getElementById('tab-connect');
+const tabNotifyEl = document.getElementById('tab-notify');
+const notifyListEl = document.getElementById('notify-list');
+const signupButton = document.getElementById('signup-button');
 const errorEl = document.getElementById('launcher-error');
 const signinUsernameInput = document.getElementById('signin-username');
 const signinPasswordInput = document.getElementById('signin-password');
@@ -1025,7 +1030,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				location.reload();
 			},
 			// Misskey 側の通知設定画面からの導線（fork の standalone 分岐が呼ぶ）。
-			// ランチャのアカウントタブを開き、使用中アカウントの通知パネルを展開する
+			// Riricaメニューの通知タブを開き、使用中アカウントの通知設定を展開する
 			openNotificationSettings() {
 				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 				sessionStorage.setItem(OPEN_NOTIFY_KEY, '1');
@@ -1758,13 +1763,13 @@ function buildNotifyDefaultPanel() {
 			: `${failed} 件のアカウントで適用に失敗しました。通信できる状態でもう一度変更してください`;
 		if (failed === 0) window.setTimeout(() => { status.hidden = true; }, 1800);
 		// 個別パネルの表示（既定に従う側）を追従させる
-		for (const panel of accountsEl.querySelectorAll('.notify-panel')) {
+		for (const panel of notifyListEl.querySelectorAll('.notify-panel')) {
 			panel.dispatchEvent(new CustomEvent('ririca-notify-default-changed'));
 		}
 	});
 	const note = document.createElement('p');
 	note.className = 'notify-note';
-	note.textContent = '個別に設定したアカウント以外に適用されます。アカウントごとの設定は各アカウントの🔔から変えられます。';
+	note.textContent = '個別に設定したアカウント以外に適用されます。アカウントごとの設定は下の一覧から変えられます。';
 	details.append(summary, controls.el, note, status);
 	return details;
 }
@@ -1773,7 +1778,6 @@ function buildNotifyPanel(entry) {
 	const panel = document.createElement('div');
 	panel.className = 'notify-panel';
 	panel.dataset.entryId = entry.id;
-	panel.hidden = true;
 
 	const current = entry.notifyFilters ?? {};
 	const enabled = current.enabled !== false;
@@ -1824,6 +1828,8 @@ function buildNotifyPanel(entry) {
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			entry.notifyFilters = filters;
 			upsertAccount(entry);
+			// 通知タブの見出しの「オン / オフ」を追従させる
+			panel.dispatchEvent(new CustomEvent('ririca-notify-saved', { bubbles: true }));
 			status.textContent = '保存しました';
 			window.setTimeout(() => { status.hidden = true; }, 1500);
 		} catch (error) {
@@ -1904,24 +1910,126 @@ function buildNotifyPanel(entry) {
 	return panel;
 }
 
-// ---- ランチャのタブ（アカウント / 新しい接続） ------------------------------
+// ---- ランチャのタブ（アカウント / 通知 / ログイン） ---------------------------
+// タブ名と section の対応。'connect' はログインのタブ（id は従来の tab-connect のまま）
 
 let currentTab = 'accounts';
 
 function selectTab(name) {
 	currentTab = name;
 	tabAccountsEl.hidden = name !== 'accounts';
+	tabNotifyEl.hidden = name !== 'notify';
 	tabConnectEl.hidden = name !== 'connect';
 	for (const button of tabsEl.querySelectorAll('.launcher-tab')) {
 		button.classList.toggle('is-active', button.dataset.tab === name);
 	}
 }
 
-// アカウントが無いときはタブを出さず「新しい接続」だけを見せる
+// アカウントが無いときはタブを出さず「ログイン」だけを見せる
 function updateLauncherTabs() {
 	const hasAccounts = loadAccounts().length > 0;
 	tabsEl.hidden = !hasAccounts;
 	selectTab(hasAccounts ? currentTab : 'connect');
+}
+
+// 台帳のアバター URL を http(s) のものだけ通す（javascript: 等を img に入れない）
+function safeAvatarUrlOf(entry) {
+	try {
+		const u = new URL(entry.avatarUrl ?? '');
+		if (u.protocol === 'https:' || u.protocol === 'http:') return u.href;
+	} catch { /* avatar なし扱い */ }
+	return null;
+}
+
+// 通知タブ: 文面の既定（全アカウント共通）と、アカウントごとの通知設定を並べる。
+// アカウントごとの設定は折りたたみで、見出しにアバター・名前・サーバーを出して
+// どのアカウントの設定かが分かるようにする（オーナー要望 2026-12-03）
+function renderNotifyList(accounts) {
+	notifyListEl.textContent = '';
+	if (accounts.length === 0) return;
+	const hasPush = accounts.some((a) => a.push != null);
+	if (hasPush) {
+		notifyListEl.appendChild(buildNotifyDefaultPanel());
+	} else {
+		const empty = document.createElement('p');
+		empty.className = 'notify-note';
+		empty.textContent = '通知を受け取れるアカウントがありません。プッシュ通知は、パスワードでログインしたアカウントで受け取れます。';
+		notifyListEl.appendChild(empty);
+	}
+
+	const heading = document.createElement('h2');
+	heading.className = 'notify-list-heading';
+	heading.textContent = 'アカウントごとの通知設定';
+	notifyListEl.appendChild(heading);
+
+	for (const entry of accounts) {
+		const item = document.createElement('details');
+		item.className = 'notify-account';
+		item.dataset.entryId = entry.id;
+		const summary = document.createElement('summary');
+		const avatarUrl = safeAvatarUrlOf(entry);
+		if (avatarUrl) {
+			const avatar = document.createElement('img');
+			avatar.className = 'account-avatar';
+			avatar.src = avatarUrl;
+			avatar.alt = '';
+			summary.appendChild(avatar);
+		}
+		const label = document.createElement('span');
+		label.className = 'notify-account-label';
+		const name = document.createElement('span');
+		name.textContent = entry.name ? `${entry.name}（@${entry.username}）` : `@${entry.username}`;
+		const host = document.createElement('span');
+		host.className = 'notify-account-host';
+		host.textContent = displayHost(entry.instanceUrl);
+		label.append(name, host);
+		summary.appendChild(label);
+		item.appendChild(summary);
+
+		if (entry.push != null) {
+			const state = document.createElement('span');
+			state.className = 'notify-account-state';
+			const renderState = () => {
+				const off = entry.notifyFilters?.enabled === false;
+				state.textContent = off ? 'オフ' : 'オン';
+				state.classList.toggle('is-off', off);
+			};
+			renderState();
+			summary.appendChild(state);
+			item.appendChild(buildNotifyPanel(entry));
+			item.addEventListener('ririca-notify-saved', renderState);
+		} else {
+			// MiAuth・手動トークン（または購読に失敗した）アカウントは設定できない理由を出す
+			const state = document.createElement('span');
+			state.className = 'account-note';
+			state.textContent = '通知オフ';
+			summary.appendChild(state);
+			const note = document.createElement('p');
+			note.className = 'notify-note notify-unavailable';
+			// パスワードログインなのに購読が無いのは、通知の許可が無いか登録に失敗したとき
+			// （アカウントを開くたびに登録を試し直す — bootApp の ensurePushSubscription）
+			note.textContent = entry.tokenKind === 'native' && !entry.pushUnavailable
+				? 'この端末では、まだ通知を受け取る登録ができていません。端末の設定で MissRirica の通知を許可してから、「アカウント」タブでこのアカウントを開き直すと登録します。'
+				: 'このアカウントはプッシュ通知を受け取れないログイン方法で追加されています。「ログイン」タブからパスワードでログインし直すと、通知を受け取れるようになります。';
+			item.appendChild(note);
+		}
+		notifyListEl.appendChild(item);
+	}
+}
+
+// 通知タブを開き、指定アカウント（無ければ通知を受け取れる最初のアカウント）の設定を展開する。
+// アカウント行の🔔と、Misskey の設定画面からの導線（__ririca.openNotificationSettings）が使う
+function openNotifySettingsFor(entryId) {
+	selectTab('notify');
+	const byId = entryId != null
+		? notifyListEl.querySelector(`.notify-account[data-entry-id="${window.CSS.escape(entryId)}"]`)
+		: null;
+	// :has() は古い Android WebView で使えないため、JS で探す
+	const items = [...notifyListEl.querySelectorAll('.notify-account')];
+	const item = byId ?? items.find((el) => el.querySelector('.notify-panel') != null) ?? items[0];
+	if (item == null) return;
+	item.open = true;
+	item.scrollIntoView({ block: 'start' });
 }
 
 function renderAccountList() {
@@ -1929,12 +2037,9 @@ function renderAccountList() {
 	const activeId = localStorage.getItem(ACTIVE_KEY);
 	accountsEl.textContent = '';
 	accountsEl.hidden = accounts.length === 0;
+	renderNotifyList(accounts);
 	if (accounts.length === 0) return;
 
-	// 通知の文面の既定（全アカウント共通）。通知の購読があるアカウントがあるときだけ出す
-	if (accounts.some((a) => a.push != null)) {
-		accountsEl.appendChild(buildNotifyDefaultPanel());
-	}
 	accountsEl.appendChild(buildTransferGuide(accounts));
 	accountsEl.appendChild(buildErrorReportingPanel());
 
@@ -1986,11 +2091,7 @@ function renderAccountList() {
 			const openButton = document.createElement('button');
 			openButton.type = 'button';
 			openButton.className = 'account-open';
-			let safeAvatarUrl = null;
-			try {
-				const u = new URL(entry.avatarUrl ?? '');
-				if (u.protocol === 'https:' || u.protocol === 'http:') safeAvatarUrl = u.href;
-			} catch { /* avatar なし扱い */ }
+			const safeAvatarUrl = safeAvatarUrlOf(entry);
 			if (safeAvatarUrl) {
 				const avatar = document.createElement('img');
 				avatar.className = 'account-avatar';
@@ -2021,19 +2122,16 @@ function renderAccountList() {
 			});
 			row.appendChild(openButton);
 
-			// 通知設定は relay に購読があるアカウントだけ（MiAuth・手動トークンは購読不可）
-			let notifyPanel = null;
+			// 通知設定は relay に購読があるアカウントだけ（MiAuth・手動トークンは購読不可）。
+			// 設定そのものは「通知」タブにあり、🔔はそのアカウントの設定へ移る近道
 			if (entry.push != null) {
-				notifyPanel = buildNotifyPanel(entry);
 				const notifyButton = document.createElement('button');
 				notifyButton.type = 'button';
 				notifyButton.className = 'account-notify';
 				notifyButton.textContent = '🔔';
-				notifyButton.setAttribute('aria-label', '通知設定');
-				notifyButton.title = '通知設定';
-				notifyButton.addEventListener('click', () => {
-					notifyPanel.hidden = !notifyPanel.hidden;
-				});
+				notifyButton.setAttribute('aria-label', `@${entry.username} の通知設定を開く`);
+				notifyButton.title = '通知設定を開く';
+				notifyButton.addEventListener('click', () => openNotifySettingsFor(entry.id));
 				row.appendChild(notifyButton);
 			}
 
@@ -2047,14 +2145,13 @@ function renderAccountList() {
 					unsubscribePush(entry).finally(() => {
 						removeAccount(entry.id);
 						renderAccountList();
-						updateLauncherTabs(); // 最後の1件を消したら「新しい接続」へ切り替える
+						updateLauncherTabs(); // 最後の1件を消したら「ログイン」へ切り替える
 					});
 				}
 			});
 			row.appendChild(deleteButton);
 
 			group.appendChild(row);
-			if (notifyPanel != null) group.appendChild(notifyPanel);
 		}
 		accountsEl.appendChild(group);
 	}
@@ -2170,14 +2267,30 @@ async function handlePasswordSignin() {
 			location.reload();
 			return;
 		}
-		if (json?.finished === false && json.next === 'totp') {
+		// 2 段階認証: signin-flow は確認コード（token）なしだと next: 'totp' を返す。
+		// パスキー（セキュリティキー）も登録したアカウントでは 'passkey' を返すが、Misskey は
+		// 認証アプリを有効にしないとパスキーを登録できない（i/2fa/register-key）ため、
+		// 本家 Web の「確認コードを使う」と同じく password + token で送り直せば通る
+		// （SigninApiService は token があればパスキーより先に TOTP で検証する）
+		if (json?.finished === false && (json.next === 'totp' || json.next === 'passkey')) {
 			signinOtpRow.hidden = false;
 			signinOtpInput.focus();
-			throw new Error('2段階認証の確認コードを入力して、もう一度「ログイン」を押してください。');
+			throw new Error(json.next === 'passkey'
+				? 'このアカウントにはパスキーが登録されています。アプリではパスキーを使えないため、認証アプリの確認コード（またはバックアップコード）を入力して、もう一度「ログイン」を押してください。'
+				: '2 段階認証の確認コードを入力して、もう一度「ログイン」を押してください。');
 		}
-		if (json?.finished === false && json.next === 'passkey') {
-			throw new Error('パスキー必須のアカウントにはまだ対応していません。アクセストークンでのログインをご利用ください。');
+		// signin-flow の失敗は message なしで error.id だけを返すので、主なものを言葉にする。
+		// 確認コードの誤りは本家では専用の id（cdf1235b…）、古い版や io ではパスワード誤りと同じ id
+		const errorId = json?.error?.id;
+		if (errorId === 'cdf1235b-ac71-46d4-a3a6-84ccce48df6f') {
+			throw new Error('確認コードが正しくありません。認証アプリに表示されている最新のコードを入力してください。');
 		}
+		if (errorId === '932c904e-9460-45b7-9ce6-7ed33be7eb2c') {
+			throw new Error(otp !== ''
+				? 'パスワードか確認コードが正しくありません。確認コードは認証アプリに表示されている最新のものを入力してください。'
+				: 'ユーザー名かパスワードが正しくありません。');
+		}
+		if (errorId === '6cc579cc-885d-43d8-95c2-b8c7fc963280') throw new Error('このサーバーにそのユーザー名のアカウントが見つかりません。');
 		throw new Error(json?.error?.message ?? `ログインに失敗しました（HTTP ${status}）。`);
 	} catch (error) {
 		showError(error instanceof TypeError
@@ -2328,6 +2441,11 @@ function showLauncher() {
 		formEl.addEventListener('submit', handleSubmit);
 		miauthButton.addEventListener('click', handleMiauth);
 		signinButton.addEventListener('click', handlePasswordSignin);
+		// 新規ユーザー登録はサーバーごとに Web で行うので、サーバー一覧の外部サイトを開く。
+		// MiAuth と同じく _blank は Capacitor がシステムブラウザへ逃がす
+		signupButton.addEventListener('click', () => {
+			window.open(SIGNUP_GUIDE_URL, '_blank', 'noopener');
+		});
 		// MiAuth 側の URL 欄は ID/PW 側と同じ値を引き回す（読み取りは #instance-url に一本化し、
 		// どちらに入力しても相互に反映する）
 		instanceInput.addEventListener('input', () => {
@@ -2672,18 +2790,11 @@ function startShell() {
 
 	if (forceLauncher || signedOutInApp) {
 		showLauncher();
-		// 通知設定への直行導線（__ririca.openNotificationSettings）: 使用中アカウントの
-		// 通知パネルを開いて見える位置へスクロールする
+		// 通知設定への直行導線（__ririca.openNotificationSettings）: 通知タブで使用中
+		// アカウントの設定を開いて見える位置へスクロールする
 		if (sessionStorage.getItem(OPEN_NOTIFY_KEY) === '1') {
 			sessionStorage.removeItem(OPEN_NOTIFY_KEY);
-			selectTab('accounts');
-			const activeId = localStorage.getItem(ACTIVE_KEY);
-			const panel = (activeId != null ? accountsEl.querySelector(`.notify-panel[data-entry-id="${window.CSS.escape(activeId)}"]`) : null)
-				?? accountsEl.querySelector('.notify-panel');
-			if (panel != null) {
-				panel.hidden = false;
-				panel.scrollIntoView({ block: 'center' });
-			}
+			openNotifySettingsFor(localStorage.getItem(ACTIVE_KEY));
 		}
 	} else if (activeEntry != null) {
 		if (activeEntry.frontendVariant == null) {

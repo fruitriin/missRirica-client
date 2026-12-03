@@ -280,7 +280,7 @@
 	display: none !important;
 }
 
-/* ランチャのタブ（アカウント / 新しい接続） */
+/* ランチャのタブ（アカウント / 通知 / ログイン） */
 .launcher-tabs {
 	display: flex;
 	gap: 6px;
@@ -317,13 +317,88 @@
 	font-size: 0.9em;
 }
 
-/* アカウント別の通知設定パネル（Plan 0011） */
-.notify-panel {
-	margin: -4px 0 12px;
-	padding: 10px 12px;
+/* 通知タブ: アカウントごとの通知設定（折りたたみ。見出しにアバター・名前・サーバー） */
+.notify-list-heading {
+	margin: 16px 0 8px;
+	font-size: 0.8em;
+	font-weight: normal;
+	opacity: 0.7;
+	border-bottom: 1px solid #4a5a4e;
+	padding-bottom: 4px;
+}
+
+.notify-account {
+	margin-bottom: 8px;
 	border: 1px solid #4a5a4e;
 	border-radius: 8px;
 	background: #16211a;
+	scroll-margin-top: 12px;
+}
+
+.notify-account[open] {
+	border-color: #6b7f5c;
+}
+
+.notify-account > summary {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 12px;
+	cursor: pointer;
+	list-style: none;
+	font-size: 0.95em;
+}
+
+.notify-account > summary::-webkit-details-marker {
+	display: none;
+}
+
+/* 開閉の目印（▸ / ▾）。summary の既定マーカーは消して右端に置く */
+.notify-account > summary::after {
+	content: '▸';
+	flex: none;
+	color: #8a9684;
+}
+
+.notify-account[open] > summary::after {
+	content: '▾';
+}
+
+.notify-account-label {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.notify-account-host {
+	font-size: 0.78em;
+	color: #8a9684;
+}
+
+.notify-account-state {
+	flex: none;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: #2c4a1e;
+	color: #a6d442;
+	font-size: 0.72em;
+}
+
+.notify-account-state.is-off {
+	background: #3a3426;
+	color: #c9b98a;
+}
+
+.notify-account .notify-unavailable {
+	margin: 0;
+	padding: 0 12px 12px;
+}
+
+/* アカウント別の通知設定パネル（Plan 0011）。通知タブの折りたたみの中に入る */
+.notify-panel {
+	padding: 10px 12px 12px;
+	border-top: 1px solid #3c4a39;
 	font-size: 0.85em;
 }
 
@@ -509,6 +584,60 @@
 
 #miauth-button {
 	margin-top: 10px;
+}
+
+/* パスワード欄の下の注記（2 段階認証・パスキー） */
+.launcher-signin-note {
+	margin: -8px 0 8px;
+}
+
+.launcher-signin-note + .launcher-signin-note {
+	margin-top: 6px;
+}
+
+/* 新規ユーザー登録（外部サイトへの案内） */
+.launcher-signup {
+	margin-top: 24px;
+}
+
+.launcher-signup #signup-button {
+	margin-top: 0;
+}
+
+/* よくある質問 */
+.launcher-faq {
+	margin: 20px 0 0;
+	padding: 12px 14px;
+	border: 1px solid #3c4a39;
+	border-radius: 10px;
+	background: rgba(20, 28, 18, 0.6);
+	font-size: 13px;
+	line-height: 1.7;
+}
+
+.launcher-faq summary {
+	cursor: pointer;
+	color: #b9c4b4;
+	font-weight: 600;
+}
+
+.launcher-faq dl {
+	margin: 8px 0 0;
+}
+
+.launcher-faq dt {
+	margin-top: 10px;
+	font-weight: 600;
+	color: #cfe3a8;
+}
+
+.launcher-faq dt::before {
+	content: 'Q. ';
+}
+
+.launcher-faq dd {
+	margin: 2px 0 0;
+	color: #b9c4b4;
 }
 
 .launcher-secondary {

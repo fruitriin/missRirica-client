@@ -21,13 +21,17 @@
 	<div id="launcher" hidden>
 		<main class="launcher-card">
 			<h1>MissRirica</h1>
-			<!-- アカウントが1つ以上あるときだけタブを出す（ゼロなら「新しい接続」のみ表示） -->
+			<!-- アカウントが1つ以上あるときだけタブを出す（ゼロなら「ログイン」のみ表示） -->
 			<nav id="launcher-tabs" class="launcher-tabs" hidden>
 				<button type="button" class="launcher-tab" data-tab="accounts">アカウント</button>
-				<button type="button" class="launcher-tab" data-tab="connect">新しい接続</button>
+				<button type="button" class="launcher-tab" data-tab="notify">通知</button>
+				<button type="button" class="launcher-tab" data-tab="connect">ログイン</button>
 			</nav>
 			<section id="tab-accounts" hidden>
 				<div id="account-list" hidden></div>
+			</section>
+			<section id="tab-notify" hidden>
+				<div id="notify-list"></div>
 			</section>
 			<section id="tab-connect" hidden>
 			<form id="launcher-form">
@@ -46,9 +50,12 @@
 					<input id="signin-password" type="password" autocomplete="current-password">
 				</label>
 				<label id="signin-otp-row" hidden>
-					確認コード（2段階認証）
-					<input id="signin-otp" type="text" inputmode="numeric" autocomplete="one-time-code">
+					確認コード（2 段階認証）
+					<!-- バックアップコード（英数字）も受け付けるため inputmode は numeric にしない -->
+					<input id="signin-otp" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" placeholder="認証アプリの 6 桁の数字">
 				</label>
+				<p class="launcher-note launcher-signin-note">2 段階認証（認証アプリのワンタイムパスワード）を設定しているアカウントでもログインできます。必要なときは確認コードの入力欄が出ます。</p>
+				<p class="launcher-note launcher-signin-note">パスキーではログインできません。パスキーは各サーバーの Web サイトに結び付いているため、アプリからは使えない仕組みです。</p>
 				<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
 				<p class="launcher-sep">または</p>
 				<label>
@@ -58,7 +65,7 @@
 				</label>
 				<button id="miauth-button" type="button" class="launcher-secondary">ブラウザで承認してログイン（MiAuth）</button>
 				<p id="miauth-status" class="launcher-status" hidden></p>
-				<p class="launcher-note">プッシュ通知を受け取れるのはパスワードログインだけです（Misskey の仕様）。パスキー必須のアカウントは MiAuth かアクセストークンでログインしてください（通知は使えません）。</p>
+				<p class="launcher-note">プッシュ通知を受け取れるのは、パスワードでログインしたアカウントだけです（Misskey の仕様）。</p>
 				<details class="launcher-alt">
 					<summary>アクセストークンでログイン（手動）</summary>
 					<label>
@@ -78,6 +85,24 @@
 					<button id="connect-button" type="submit" class="launcher-secondary">トークンで接続</button>
 				</details>
 			</form>
+			<!-- アカウントを持っていない人向け。登録はサーバーごとに Web で行うので、サーバー一覧の
+			     外部サイトへ案内する（開き方は MiAuth と同じく外部ブラウザ） -->
+			<div class="launcher-signup">
+				<p class="launcher-sep">アカウントをお持ちでない方</p>
+				<button id="signup-button" type="button" class="launcher-secondary">新規ユーザー登録 <span aria-hidden="true">↗</span></button>
+				<p class="launcher-note">外部サイト（servers.misskey.ink）がブラウザで開きます。サーバーの一覧から登録先を選び、そのサーバーの Web サイトで登録してから、ここでログインしてください。</p>
+			</div>
+			<details class="launcher-faq">
+				<summary>よくある質問</summary>
+				<dl>
+					<dt>パスキーしか登録していない場合は？</dt>
+					<dd>Misskey では、パスキー（セキュリティキー）を登録する前に 2 段階認証（認証アプリ）を有効にする仕組みになっています。そのため、パスキーを登録したアカウントでは認証アプリも設定済みです。ユーザー名・パスワードと、認証アプリに表示される確認コードでログインできます。「パスワードレスログイン」をオンにしていても、この方法でログインできます。</dd>
+					<dt>認証アプリが手元にないときは？</dt>
+					<dd>2 段階認証を有効にしたときに表示されたバックアップコードを、確認コードの欄に入力してもログインできます（1 つのコードは 1 回だけ使えます）。</dd>
+					<dt>パスワードを忘れたときは？</dt>
+					<dd>サーバーの Web サイトのログイン画面にある「パスワードを忘れた」から再設定できます（確認済みのメールアドレスを登録している場合）。</dd>
+				</dl>
+			</details>
 			</section>
 			<p id="launcher-error" class="launcher-error" hidden></p>
 			<p class="launcher-footer"><a href="/privacy.html">プライバシーポリシーと利用規約</a></p>
