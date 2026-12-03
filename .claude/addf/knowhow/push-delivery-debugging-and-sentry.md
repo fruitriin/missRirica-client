@@ -54,6 +54,26 @@ status: active
   配信物を変えたくないときは `--no-rewrite` + `--release` + `--url-prefix` で上げる。
   sources が `../../../packages/...` の相対のままでも、スタックにはその文字列とソースの抜粋が出る
 
+### wasurenainder から移植した APNs・シミュレータの知見（2026-12-03。MissRirica では未検証）
+- **APNs の認証キー（.p8）は環境ごとに効く範囲が決まっていることがある**。wasurenainder では
+  同じキーで production に送ると `403 BadEnvironmentKeyInToken`、sandbox に送ると `400 BadDeviceToken`
+  （＝認証は通った）と非対称になり、作り直したキーでは逆になった。Apple は 2025 年に
+  Sandbox のみ / Production のみ / 両方 を選べるキーを導入しており、既存の両用キーも引き続き使える
+  （下の参照）。MissRirica は FCM に APNs キーを登録して配送している。デバッグ直送（aps development＝sandbox）と
+  TestFlight・App Store（production）の両方に届くには、キーが両方をカバーしている必要がある。
+  キーを作り直すときは環境の選択を確かめる。「片方のビルドだけ届かない」ときはまずこれを疑う。
+  切り分けは全部 0 のダミーのデバイストークンで両ホストに送り、403 か 400 かを見る（wasurenainder の手法）
+- **シミュレータの通知許可が「許可しない」になっていると、通知は黙って捨てられる**（`simctl push` も
+  ローカル通知も、デリゲートが一切呼ばれない）。許可状態はアプリの上書きインストールでは戻らず、
+  `xcrun simctl uninstall booted space.riinswork.missririca` でだけリセットされる
+- **`simctl push` は `content-available`（サイレント push）を届けられない**。UIBackgroundModes を
+  正しく宣言していても、シミュレータ側が background_fetch の起動要求として拒否する。受信経路は実機で確かめる
+- **秘密の値を出さずに形だけ確かめる**（relay の `FCM_SERVICE_ACCOUNT` や .p8 を疑うとき）:
+  `echo "length=${#val}"`（長さだけ）と `case "$val" in "-----BEGIN PRIVATE KEY-----"*) echo yes;; *) echo no;; esac`
+  （先頭・末尾の一致の真偽だけ）。ローカルの .p8 は `openssl ec -in <file> -noout -text` の成否で
+  EC P-256 として読めるかを確かめられる（`-noout` を必ず付ける）。PEM のヘッダ・フッタが欠けた鍵は
+  ライブラリによって「アルゴリズムが合わない」という分かりにくいエラーになる
+
 ## プロジェクトへの適用
 - 通知の不具合報告を受けたら、まず relay の tail と idevicesyslog を同時に取り、上の順で切り分ける
 - 実機検証中はシミュレータや PC のブラウザで同じアカウントを開きっぱなしにしない
@@ -66,3 +86,7 @@ status: active
 ## 参照
 - misskey/packages/backend/src/core/NotificationService.ts（2 秒待ちと既読判定）
 - misskey/packages/frontend/src/ui/_common_/common.vue、components/MkStreamingNotificationsTimeline.vue
+- 出典（移植した節）: wasurenainder の `.claude/addf/knowhow/apns-key-environment-scope-mismatch.md`・
+  `apns-signing-key-pem-armor-missing.md`・`ios-simulator-notification-action-automation-limits.md`
+- APNs キーの環境の選択: https://developer.apple.com/news/?id=wy4tb0uo 、
+  https://documentation.onesignal.com/docs/ios-p8-token-based-connection-to-apns

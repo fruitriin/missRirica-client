@@ -5,6 +5,7 @@ last_verified: 2026-12-01
 depends_on:
   - file: ios/App/fastlane/Fastfile
   - file: ios/App/Gemfile
+  - file: .claude/skills/asc/SKILL.md
 status: active
 ---
 
@@ -65,6 +66,32 @@ fastlane や Xcode のメジャーアップデートで無効になりうる（�
   処理完了前の連続実行で番号が衝突しうる）。2回目実行（ビルド 1 → 2 の自動採番成功、
   2026-12-01）は初回ビルドの処理完了後だったため、この点は未確認のまま
 
+### wasurenainder で実測された App Store Connect まわりの罠（2026-12-03 移植。MissRirica では未検証）
+
+同じオーナーの wasurenainder（fastlane + match 構成）で踏んだもののうち、MissRirica のレーンにも
+当てはまりうるもの。確かめ方は `.claude/skills/asc/SKILL.md`。
+
+- **「Successfully distributed build to Internal testers」はグループへの紐付けを保証しない**。
+  `upload_to_testflight` の処理完了の表示でしかなく、wasurenainder では `groups:` 未指定のとき
+  新ビルドがどの Beta Group にも入らず、TestFlight アプリに出なかった（2 回）。
+  `groups: ["<内部グループ名>"]` を明示したら紐付いた。MissRirica の Fastfile も `groups:` を
+  指定していない（2026-12-03 時点。これまで実機に届いているのは、内部グループの自動配布の設定が
+  効いているためとみられる）。新ビルドが出ないときは `asc testflight groups list --build-id <ID>` で確かめる
+- **内部グループが 1 つも無いと、アップロードは成功してもどこにも配信されない**。
+  `asc testflight groups list --app <APP_ID> --internal` が空なら作る
+- **「A required agreement is missing or has expired」**: Apple の契約が未同意・期限切れのとき
+  App Store Connect API が返し、レーンは最初の `latest_testflight_build_number` で落ちる。
+  同意はアカウントの持ち主だけができる。同意後も反映はエンドポイントごとにずれ、
+  `asc builds list` が通ってから fastlane が通るまで約 10 分かかった（5 分おきに再試行すれば通る）。
+  失敗理由はログの末尾ではなく全体を grep する（末尾は fastlane のリリースノートで押し出される）
+- **環境変数 `APP_STORE_CONNECT_API_KEY_PATH` は fastlane が `api_key_path` として自動で拾う**。
+  `app_store_connect_api_key` の結果を `api_key:` で渡す設計と併用すると
+  「Unresolved conflict between options: 'api_key_path' and 'api_key'」で落ちる。
+  MissRirica が `ASC_KEY_ID` / `ASC_ISSUER_ID` / `ASC_KEY_PATH` という独自名にしているのはこの衝突を避ける意味でも正しい。
+  fastlane 標準名に寄せないこと
+- **fastlane の `sh(...)` は `/bin/sh -c` で動く**ので、プロセス置換 `<(...)` などの bash 拡張は
+  レーンを実際に流したときに初めて落ちる（`.claude/addf/knowhow/macos-shell-pitfalls.md`）
+
 ## プロジェクトへの適用
 
 - 実行経路は CLAUDE.repo.md「TestFlight 配布（fastlane — Plan 0007）」節が正。
@@ -84,3 +111,5 @@ fastlane や Xcode のメジャーアップデートで無効になりうる（�
 - [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md) — `npm run sync` が必要な理由
   （CapApp-SPM の tools version）と iOS ビルドの前提
 - .claude/addf/plans/0007-fastlane-testflight.md
+- `.claude/skills/asc/SKILL.md` — App Store Connect の状態を asc で確かめる
+- 出典（移植した節）: wasurenainder の `.claude/addf/knowhow/testflight-first-upload-checklist.md`
