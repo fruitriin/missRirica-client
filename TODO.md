@@ -9,12 +9,12 @@
 
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
-| 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱・Capacitor 9（targetSdk 37）済み。残: ポリシー公開、審査アカウント、掲載情報、AAB と R8） |
+| 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱と公開・Capacitor 9（targetSdk 37）・ストア文面の下書き済み。残: 審査アカウントとメモ、スクリーンショット、ストア入力、AAB の内部テスト提出、R8 の実機確認） |
 | 高 | - | [0011-per-account-notification-filters-and-reaction-emoji.md](.claude/addf/plans/0011-per-account-notification-filters-and-reaction-emoji.md) | ほぼ完了（2026-12-02。フィルタ・文面スタイル・絵文字/添付画像・iOS NSE（通信通知でアバター表示）まで実装し、iOS 実機で確認。TestFlight ビルド 14 に収録。残: ビルド 14 での実機確認、Android 実機での通知画像確認） |
-| 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-02。Sentry プロジェクト作成・オプトインのエラー報告・バージョン不一致の報告まで実装し、Web・iOS・Android の実機で受信確認。残: 3本指診断のドキュメント化） |
-| 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+配布対応まで実装済み（iOS 実機の共有シートも確認済み。残: Android 共有シートの実操作、Phase C） |
+| 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-03。オプトインのエラー報告・バージョン不一致と起動エラーの報告・全イベントのタグ・MCP/CLI 導入まで。残: variant のソースマップを Sentry へ、3本指診断のドキュメント化、ネイティブクラッシュの確認） |
+| 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+動画+配布対応まで実装済み（2026-12-03。iOS・Android とも実機の共有シートで確認。動画はネイティブでアップロードし、上限超えは予想サイズを見せて圧縮。残: Phase C） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 大部分実装済み（2026-12-02。12 variant の統合・ビルド・同梱と /api/meta による自動判定まで稼働。残: variant の手動上書き UI、variant ごとの起動確認マトリクス） |
-| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 計画済み（2026-12-01 起案。variant ミスマッチ報告の自動収集（relay 相乗り）と同梱更新チケットの週次自動起票。Plan 0009 実装後に着手。要オーナー確認3点） |
+| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 要書き直し（2026-12-03。不一致報告の収集は Sentry（Plan 0013、server_version ごとの issue）で置き換え済み。残る「同梱更新チケットの週次自動起票」だけに計画を書き直す） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工。ソースマップ着手時に合わせて行う） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |
 
