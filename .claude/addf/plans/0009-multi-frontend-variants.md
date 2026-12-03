@@ -1,6 +1,6 @@
 # Plan 0009: マルチ frontend 同梱とバージョン切り替え（upstream 主要版 / misskey-io / MISTEMS）
 
-## 実装状況: 大部分実装済み（2026-12-02）— upstream 月次タグ・io・mistems・tempura・taiyme・anatawa12 の 12 variant を統合（cherry-pick + rerere）・ビルド・同梱し、/api/meta からの自動判定で起動する。残: variant の手動上書き UI、variant ごとの起動確認マトリクス
+## 実装状況: 大部分実装済み（2026-12-02）— upstream 月次タグ・io・mistems・tempura・taiyme・anatawa12 の 12 variant を統合（cherry-pick + rerere）・ビルド・同梱し、/api/meta からの自動判定で起動する。残: 実サーバーでの起動確認（io と mistems 以外）
 
 > 出典: オーナー指示（2026-12-01、「misskey-dev/misskey の主要バージョンと misskey-io/misskey と
 > MISTEMS latest を同梱してバージョン切り替える仕組みについて計画して」）
@@ -155,10 +155,14 @@
 ## 完了条件
 
 - [x] 3 flavor の統合ブランチと ビルドが再現可能な手順で生成できる（CLAUDE.repo.md 記載。実際は 12 flavor）
-- [ ] ランチャで接続ごとに variant を選べ、/api/meta からの自動推奨が効く
-  - 自動推奨は実装済み。手動で選ぶ UI が未実装
+- [x] ランチャで接続ごとに variant を選べ、/api/meta からの自動推奨が効く
+  - 2026-12-03: Riricaメニューのサーバー見出しの下に「表示バージョン」（自動 / 各 variant）を追加（125aae8dda）
 - [ ] 検証マトリクスの起動確認が通る（各 variant × 代表インスタンス）
-  - mistems と 2026.11.1 は確認済み。ほかの variant は未確認
+  - 2026-12-03: 12 variant すべてを手動選択で dev1（MISTEMS 2026.12.0-alpha）に向けて起動し、タイムラインまで
+    表示されることを確認（Playwright）。tempura は boot.js が本体を DOMContentLoaded の中で始めるため、
+    読み込み後に注入するシェルでは起動しなかった → シェルで評価中の DOMContentLoaded 登録を即時実行に
+  - 実サーバー（各 variant の本来の接続先）での確認は io（misskey.io）・mistems（misskey.systems）のみ。
+    ほかは代表インスタンスでの確認が残る
 - [x] 3 系統同梱後のアプリサイズが実測・記録されている（ストア配布上限に抵触しないこと。
   12 variant で www 約 380MB・APK 約 125MB、CLAUDE.repo.md に記載）
 

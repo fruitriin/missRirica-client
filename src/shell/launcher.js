@@ -1273,13 +1273,30 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			document.head.appendChild(link);
 		}
 
-		await new Promise((resolve, reject) => {
-			const script = document.createElement('script');
-			script.src = `/vite/${variantName}/loader/boot.js`;
-			script.onload = resolve;
-			script.onerror = () => reject(new Error('loader（boot.js）を読み込めませんでした。'));
-			document.head.appendChild(script);
-		});
+		// tempura などの boot.js は本体を DOMContentLoaded の中で始める。シェルが boot.js を読むのは
+		// ページの読み込み後なので、そのままではイベントが二度と来ず起動しない（2026-12-03 variant の
+		// 起動確認で判明）。boot.js の評価中に登録された DOMContentLoaded の処理はその場で呼ぶ
+		const originalAddEventListener = document.addEventListener;
+		if (document.readyState !== 'loading') {
+			document.addEventListener = function (type, listener, options) {
+				if (type === 'DOMContentLoaded' && typeof listener === 'function') {
+					queueMicrotask(() => listener.call(document, new Event('DOMContentLoaded')));
+					return undefined;
+				}
+				return originalAddEventListener.call(this, type, listener, options);
+			};
+		}
+		try {
+			await new Promise((resolve, reject) => {
+				const script = document.createElement('script');
+				script.src = `/vite/${variantName}/loader/boot.js`;
+				script.onload = resolve;
+				script.onerror = () => reject(new Error('loader（boot.js）を読み込めませんでした。'));
+				document.head.appendChild(script);
+			});
+		} finally {
+			document.addEventListener = originalAddEventListener;
+		}
 
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
