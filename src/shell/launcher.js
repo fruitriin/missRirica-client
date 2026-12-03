@@ -327,6 +327,22 @@ async function subscribePush(entry) {
 
 let fcmWarned = false;
 
+// 通知の許可を求める（購読はしない）。ダイアログが出るのは OS がまだ確認していないときだけで、
+// 許可・拒否済みなら今の状態を返すだけになる。web（開発プレビュー）では何もしない
+async function requestNotificationPermission() {
+	try {
+		const cap = window.Capacitor;
+		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return null;
+		const messaging = cap.Plugins?.FirebaseMessaging ?? cap.registerPlugin?.('FirebaseMessaging');
+		if (messaging == null) return null;
+		const perm = await messaging.requestPermissions();
+		return perm?.receive ?? null;
+	} catch (error) {
+		console.log(`通知の許可の確認に失敗しました: ${String(error)}`);
+		return null;
+	}
+}
+
 const PENDING_UNSUB_KEY = 'ririca:pendingUnsubs';
 
 async function unsubscribePush(entry) {
@@ -1924,6 +1940,35 @@ function showConnectView(view) {
 	connectStartEl.hidden = view !== 'start';
 	connectSigninEl.hidden = view !== 'signin';
 	errorEl.hidden = true;
+	updateCenteredLayout();
+}
+
+// よくある質問のパネル（dialog）。画面の上に重ねて開き、ログイン・新規登録のボタンを動かさない。
+// showModal なので Esc で閉じ、フォーカスはパネルの中に留まり、閉じると「よくある質問」のボタンへ戻る
+function setupFaqDialog() {
+	const dialog = document.getElementById('faq-dialog');
+	const openButton = document.getElementById('faq-open');
+	const closeButton = document.getElementById('faq-close');
+	if (dialog == null || openButton == null || closeButton == null) return;
+	openButton.addEventListener('click', () => {
+		if (typeof dialog.showModal === 'function') dialog.showModal();
+		else dialog.setAttribute('open', '');
+		// 開いたら閉じるボタンに置く（スクリーンリーダーで最初に閉じ方が分かるように）
+		closeButton.focus();
+	});
+	closeButton.addEventListener('click', () => dialog.close());
+	// 背景（パネルの外）のタップで閉じる。パネルの中のクリックは dialog 自身には届かない
+	// （.faq-sheet が dialog の中身を覆っているため、target が dialog なら外側）
+	dialog.addEventListener('click', (event) => {
+		if (event.target === dialog) dialog.close();
+	});
+	dialog.addEventListener('close', () => openButton.focus());
+}
+
+// ログインのタブの最初の画面だけ、ボタンを画面の縦の中央あたりに置く配置にする
+// （入力画面やほかのタブは上詰めのまま。launcher.css の #launcher.is-connect-start）
+function updateCenteredLayout() {
+	launcherEl.classList.toggle('is-connect-start', currentTab === 'connect' && !connectStartEl.hidden);
 }
 
 function selectTab(name) {
@@ -1936,6 +1981,7 @@ function selectTab(name) {
 	for (const button of tabsEl.querySelectorAll('.launcher-tab')) {
 		button.classList.toggle('is-active', button.dataset.tab === name);
 	}
+	updateCenteredLayout();
 }
 
 // アカウントが無いときはタブを出さず「ログイン」だけを見せる
@@ -2219,6 +2265,10 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	upsertAccount(entry);
 	localStorage.setItem(ACTIVE_KEY, entry.id);
 	sessionStorage.removeItem(VISITOR_KEY);
+	// 通知の許可は、アカウントを台帳に加えたこの時点で求める（アカウントゼロの起動では求めない）。
+	// パスワードログインは下の購読（subscribePush）の中で求める。MiAuth・トークンのアカウントは
+	// 購読できないが、ログインの直後に許可を確かめておく（ダイアログは OS が未確認のときだけ出る）
+	if (entry.tokenKind !== 'native') await requestNotificationPermission();
 	// 通知の購読（権限ダイアログが出るため、リロード前に待つ）。購読済みならトークン確認のみ
 	await ensurePushSubscription(entry);
 }
@@ -2466,6 +2516,7 @@ function showLauncher() {
 			if (miauthButton.dataset.waiting === '1') miauthCancelled = true;
 			showConnectView('start');
 		});
+		setupFaqDialog();
 		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
 		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
 			el.addEventListener('keydown', (event) => {
