@@ -167,7 +167,7 @@ Sentry CLI を認証済み、テスト由来 issue と MISSRIRICA-7 は解決済
 （AVAssetExportSession.estimatedOutputFileLengthInBytes）を ActionSheet で出し圧縮（e9c4e87175）。
 実機で 363MB → 480p 予想 80MB / 実際 79MB、添付まで成功。キーボードの裏に進み具合が隠れる件は
 blur と上部表示で解消（e4461dc893）。
-**次の自分へ**: Android の圧縮（Media3 Transformer、予想は目標ビットレート×長さ）。Android 実機は未検証。
+**次の自分へ**: Android の圧縮も実装し実機で OK（0643db1e46、2026-12-03 オーナー確認）。残りは配布と push。
 **気になっていること**: なし
 
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
