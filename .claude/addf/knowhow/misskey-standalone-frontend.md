@@ -167,3 +167,11 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
   （toString / JSON.stringify）だけでは「Promise のエラー」としか分からない
 - Playwright の Chromium は misskey.io の Cloudflare に弾かれ、Cookie の有無に関係なく通信できない。
   misskey.io 宛ての検証は実機で行う
+
+## パスキーと通知は両立しない（2026-12-03 検討）
+
+- 通知の登録（sw/register）は本人のログインのトークン（signin-flow）しか受け付けない。MiAuth・手動トークンは不可
+- パスキーは発行元のドメインに結び付く。WebView（capacitor://localhost）では使えず、ネイティブ API も
+  各サーバーの apple-app-site-association / assetlinks.json での宣言が要るので、任意のサーバーには現実的でない
+- パスキーでのログイン自体は MiAuth（外部ブラウザ＝サーバー本来のドメイン）で可能。ただしトークンはアプリ用なので通知は使えない
+- 両立には本家への提案（権限付きのアプリ用トークンで sw/register を許す）か、自分のサーバーへの変更が要る
