@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!-- Google Play のフィーチャー グラフィック（1024×500。Plan 0016）。render.mjs --feature で PNG にする -->
+<style>
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: 1024px; height: 500px; overflow: hidden; }
+	body {
+		font-family: 'Hiragino Sans', sans-serif; color: #dfddcc; position: relative;
+		background:
+			radial-gradient(ellipse 60% 80% at 90% 100%, rgba(166, 212, 66, 0.32), transparent 70%),
+			linear-gradient(160deg, #2a3d2f 0%, #1f2d23 50%, #16211a 100%);
+	}
+	body::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(223, 221, 204, 0.07) 1.2px, transparent 1.3px); background-size: 24px 24px; }
+	.text { position: absolute; left: 64px; top: 50%; transform: translateY(-50%); width: 560px; }
+	.name { font-weight: 800; font-size: 72px; color: #a6d442; letter-spacing: 0.01em; }
+	.tag { margin-top: 10px; font-weight: 800; font-size: 34px; line-height: 1.4; }
+	.sub { margin-top: 14px; font-weight: 500; font-size: 20px; color: #b9c4b4; }
+	.ririca { position: absolute; right: -40px; bottom: -120px; width: 520px; filter: drop-shadow(0 10px 20px rgba(0,0,0,0.45)); }
+	.chip { position: absolute; display: flex; align-items: center; gap: 8px; background: rgba(43,56,48,0.92); border: 2px solid #4a5a4e; border-radius: 999px; padding: 6px 16px 6px 10px; font-weight: 700; font-size: 24px; box-shadow: 0 8px 20px rgba(0,0,0,0.4); }
+	.chip.mine { background: rgba(166,212,66,0.22); border-color: #a6d442; }
+	.chip img { width: 36px; height: 36px; }
+</style>
+</head>
+<body>
+<div class="text">
+	<div class="name">MissRirica</div>
+	<div class="tag">リアクションが楽しい SNS<br>Misskey のクライアント</div>
+	<div class="sub">マルチアカウント・画像付き通知・共有シートに対応</div>
+</div>
+<img class="ririca" src=".assets/ririca-hero.png">
+<div class="chip mine" style="left:600px;top:60px;transform:rotate(-8deg)"><img src=".assets/twemoji/1f389.svg">24</div>
+<div class="chip" style="left:640px;top:360px;transform:rotate(6deg)"><img src=".assets/twemoji/2764.svg">18</div>
+</body>
+</html>

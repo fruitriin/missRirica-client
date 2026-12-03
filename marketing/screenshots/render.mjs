@@ -43,6 +43,16 @@ const kindOf = (size) => (size.startsWith('ipad') ? 'tablet' : size.startsWith('
 // インストール済みの Google Chrome を使う（Playwright のブラウザのダウンロードは不要）
 const browser = await chromium.launch({ channel: 'chrome' });
 try {
+	// Google Play のフィーチャー グラフィック（1024×500）
+	if (!only && !onlySize) {
+		const fg = await browser.newPage({ viewport: { width: 1024, height: 500 }, deviceScaleFactor: 1 });
+		await fg.goto(pathToFileURL(join(here, 'feature-graphic.html')).href);
+		await fg.waitForLoadState('networkidle');
+		await mkdir(join(here, 'out', config.version, 'play'), { recursive: true });
+		await fg.screenshot({ path: join(here, 'out', config.version, 'play', 'feature-graphic.png') });
+		await fg.close();
+		console.log('play/feature-graphic.png');
+	}
 	for (const [sizeName, size] of Object.entries(config.sizes)) {
 		if (onlySize && sizeName !== onlySize) continue;
 		const outDir = join(here, 'out', config.version, sizeName);
