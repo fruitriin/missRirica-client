@@ -616,3 +616,13 @@ prep-ledger → 撮影（store/screenshots 上書き）→ render.mjs → コミ
 **次の自分へ**: 未 push: ririca-main-* 12 本（fork、force）と 2.0。TestFlight / FAD 未配布。dev2（db-stats-widget）は起動したまま。
 iPhone の 07 はアプリ内の ActionSheet（URL スキーム経由）で撮った。共有シート拡張の画面は別物（汎用アイコン）。
 **気になっていること**: iPad の 02（アカウント切り替え）はポップアップが小さく弱い。zsh の `set -- $f` は単語分割しない（引数が空になった）
+
+##### 2026-12-03 17:40 — push・配布と審査提出の準備に着手
+**やったこと**: fork の ririca-main-* 12 本を force push、2.0 を push（925fabb4b9）。TestFlight ビルド 19、
+FAD に APK（152MB）を配布（2 名）。AAB も android/app/build/outputs/bundle/release/ にある。
+フィーチャー グラフィックと 512 アイコン（5df6a7c1a1）。審査提出: App Store は asc CLI（/opt/homebrew/bin/asc。
+Keychain の既定プロフィール＝fastlane/.env と同じキー 5K8JZ53AD9。app ID 1659214999。配信中は 1.6.0）で
+2.0.0 を準備するサブエージェント、Play は Chrome で下書き保存までのサブエージェントが稼働中。どちらも提出はしない。
+**次の自分へ**: 2 つの報告を確かめ、オーナーに残り（パスワード入力・App のプライバシー・レーティングの送信・
+提出の判断）を伝える。Play の AAB は 12/4 12:11 以降（アップロード鍵のリセット）。
+**気になっていること**: Play API 用の鍵を探す fd はクラシファイアに止められた（回避しない）
