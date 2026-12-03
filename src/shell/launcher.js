@@ -23,8 +23,8 @@ const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（ses
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
-const ERROR_REPORTING_KEY = 'ririca:errorReporting';
-const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す） // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
+const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
+const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
 
 // エラー報告（Plan 0013）。オンのときだけ SDK（/sentry.js）を読み込んで初期化する。
 // frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
