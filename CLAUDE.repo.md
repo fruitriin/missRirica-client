@@ -152,6 +152,17 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Android は `adb shell am start -a android.intent.action.VIEW -d 'missririca://share?text=hello'`
 - iOS の共有シート掲載（Share Extension）は Phase B（未実装。Plan 0012 参照）
 
+## 実機での診断（Web インスペクタなしで原因を探る。Plan 0013）
+
+- **3 本指で 800ms 長押し**: 診断の表示を出す。今のパス、画面中央の最前面の要素、body 末尾の要素、
+  直近の JS エラーと unhandledrejection（8 件）、入力イベントの記録（touch / pointer / click の直近 24 件）。
+  「タップが効かない」ときに click が発火しているかを見る用途（launcher.js の riricaDiagLog / riricaInputTrace）
+- **2 本指で 800ms 長押し**: ログイン済みの画面から Riricaメニューへ戻る
+- **起動エラーの救済**: frontend の boot.js が「読み込みに失敗しました」を出したら、シェルが
+  「保存データを消して開き直す／Riricaメニューに戻る」と「詳細」（エラーの型・プロパティ・cause・
+  IndexedDB の状態・直前の通信）を重ねる。エラー報告がオンなら同じ内容を Sentry に送る
+- **Sentry**: エラー報告（オプトイン）の内容は `npx sentry issue list` / `issue view <ID>` で読める（上の Sentry の項）
+
 ## Android の署名とテスト配布（2026-12-02 整備）
 
 - リリース署名鍵: `~/.keystores/missririca-upload.jks`（リポジトリ外。パスワードは 1Password）。
