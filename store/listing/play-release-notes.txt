@@ -1,0 +1,8 @@
+<ja-JP>
+Misskey 2026.3.2 〜 2026.11.1、2026.7.0-io.3j-1cd1657d04 などの主要な Misskey に対応しました！
+2.0 として今後新たな Misskey の更新に追従していく仕組みを構築したので、安心してお使いいただけると思います。
+</ja-JP>
+<en-US>
+Now supports major Misskey versions, including Misskey 2026.3.2 – 2026.11.1 and 2026.7.0-io.3j-1cd1657d04!
+With 2.0, we have built a system to keep up with new Misskey updates going forward, so you can use the app with peace of mind.
+</en-US>

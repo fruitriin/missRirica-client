@@ -1,1 +1,2 @@
-Rebuilt from the ground up as 2.0. Now supports switching between multiple servers and accounts, notifications with images, and posting from the share sheet.
+Now supports major Misskey versions, including Misskey 2026.3.2 – 2026.11.1 and 2026.7.0-io.3j-1cd1657d04!
+With 2.0, we have built a system to keep up with new Misskey updates going forward, so you can use the app with peace of mind.
