@@ -2469,15 +2469,25 @@ async function routeShare() {
 	const images = pendingNativeImages;
 	pendingNativeImages = null;
 	if (images != null && images.length > 0) {
+		let current = null;
 		showSystemToast(`添付ファイルをアップロードしています…（${images.length}件）`);
 		try {
 			const fileIds = [];
 			for (const image of images) {
+				current = image;
 				fileIds.push(await uploadShareImage(target, image));
 			}
 			query.set('fileIds', fileIds.join(','));
 		} catch (error) {
-			showSystemToast(`添付ファイルのアップロードに失敗しました（${String(error?.message ?? error)}）。テキストのみで続行します`);
+			// 大きなファイルは、サーバーの手前（Cloudflare の無料プランは 1 回 100MB まで、nginx の
+			// client_max_body_size など）が送信の途中で接続を切ることがあり、iOS では 413 ではなく
+			// 「ネットワーク接続が切れました」になる（2026-12-03 実機、4 分 47 秒の動画）。通信の不調と
+			// 誤解しないよう、大きさとサーバー側の上限の可能性を書き添える
+			const sizeMb = typeof current?.size === 'number' ? Math.round(current.size / 1024 / 1024) : null;
+			const hint = sizeMb != null && sizeMb >= 50
+				? ` ファイルが約 ${sizeMb}MB あり、サーバー側の上限で切られた可能性があります。`
+				: '';
+			showSystemToast(`添付ファイルのアップロードに失敗しました（${String(error?.message ?? error)}）。${hint}テキストのみで続行します`);
 			// すぐ投稿画面へ移るとトーストが画面の移動で消え、失敗に気づけない（2026-12-03 実機）。読める間だけ待つ
 			await new Promise((resolve) => window.setTimeout(resolve, 4000));
 		}
