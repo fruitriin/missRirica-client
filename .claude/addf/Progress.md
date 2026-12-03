@@ -159,6 +159,17 @@ Sentry CLI を認証済み、テスト由来 issue と MISSRIRICA-7 は解決済
 **次の自分へ**: Plan 0014 の残り（審査アカウント・スクショ・ストア入力・AAB と R8 の確認）、Plan 0013 のソースマップ。
 **気になっていること**: R8（リリース版）の実機確認がまだ（FAD 版をオーナーが入れてから）
 
+##### 2026-12-03 15:05 — 共有で動画対応・ネイティブアップロード・iOS の圧縮
+**やったこと**: 共有シートで動画を受け付け（0a80c27499）、アップロードを WebView の base64 からネイティブ
+（RiricaShare.uploadShareFile。iOS URLSession upload(fromFile:) / Android HttpURLConnection チャンク）へ移して
+アプリ側の上限を撤去（e911efa06d）。Cloudflare 100MB 超えは iOS では「ネットワーク接続が切れました」になる
+→ 大きさと上限の可能性を添える（86d006b22f）。iOS で 95MB 超えの動画に画質ごとの予想サイズ
+（AVAssetExportSession.estimatedOutputFileLengthInBytes）を ActionSheet で出し圧縮（e9c4e87175）。
+実機で 363MB → 480p 予想 80MB / 実際 79MB、添付まで成功。キーボードの裏に進み具合が隠れる件は
+blur と上部表示で解消（e4461dc893）。
+**次の自分へ**: Android の圧縮（Media3 Transformer、予想は目標ビットレート×長さ）。Android 実機は未検証。
+**気になっていること**: なし
+
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
 
 #### サブタスクチェックリスト
