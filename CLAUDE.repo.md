@@ -21,7 +21,7 @@ Misskey 本体への差分は別リポジトリ [misskey4ririca](https://github.
   デバイス固有コードを入れない。フォーマットを本家から変えない（prettier 差分の混入禁止）。
   機能ブランチは upstream/develop に対して rebase 可能な状態を維持し、
   意味のあるコミットに圧縮しておく
-- **missRirica-client**（このリポジトリ）: ネイティブ実装・ランチャ UI・統合スクリプト・計画
+- **missRirica-client**（このリポジトリ）: ネイティブ実装・Riricaメニュー（シェルの画面。コード上の名前は launcher）・統合スクリプト・計画
 
 fork 側での作業もこのリポジトリの Plan として管理する（worktree 越しに実施）。
 

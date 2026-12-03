@@ -22,7 +22,7 @@ misskey4ririca（standalone リポジトリ）
 └── ririca-main                       ← 統合スクリプトで misskey/develop から再生成（使い捨て）
 
 missRirica-client（このリポジトリ）
-├── src/shell/      ← ランチャ（ネイティブブリッジは Phase 3 で追加予定）
+├── src/shell/      ← Riricaメニュー（アカウントとサーバーの管理画面）と、ネイティブとの橋渡し
 ├── ios/ android/   ← Capacitor 7 の各プラットフォームプロジェクト（iOS は SPM 構成）
 ├── relay/          ← push 中継（Cloudflare Workers。WebPush を復号し FCM HTTP v1 へ配送）
 ├── misskey/        ← submodule → misskey4ririca @ ririca-main

@@ -85,12 +85,12 @@ v1.5 での該当差分:
 | `pages/welcome.vue` ほか | エントランスを Ririca 用に置換（利用規約チェック・言語選択） |
 
 2.0 での実装結果（Phase 2、`ririca/token-signin` コミット `33e2d2f43c`）:
-**MkSignin の置換は不要と確定**。ログインはシェルのランチャ（アカウント台帳 + トークン入力）が担い、
+**MkSignin の置換は不要と確定**。ログインはシェルの Riricaメニュー（アカウント台帳 + トークン入力）が担い、
 fork 側は signin の入口2つ（MkVisitorDashboard.signin / pleaseLogin）を standalone 時に
 `window.__ririca.openLauncher()` へ委譲するだけ（+33行。`utility/ririca-bridge.ts` を
 ブリッジのハブとして新設し、フック無しでは従来ダイアログにフォールバック = 挙動不変）。
 同一サーバーのアカウント追加用 MkSigninDialog（accounts.ts）は据え置き。
-MiAuth 導線は未実装（将来、ランチャ側の改善として検討する。fork 差分は不要の見込み）。
+MiAuth 導線は未実装（将来、Riricaメニュー側の改善として検討する。fork 差分は不要の見込み）。
 
 ### U4: multi-account（インスタンス横断のアカウント管理）
 
@@ -105,7 +105,7 @@ v1.5 での該当差分:
 
 2.0 での実装結果（Phase 2、シェル側のみ・fork 差分ゼロ）:
 シェルの台帳 `ririca:accounts`（`{id, instanceUrl, username, name, avatarUrl, account}[]` +
-`ririca:activeAccountId`）で複数サーバー × 複数アカウントを管理し、ランチャがサーバー別に
+`ririca:activeAccountId`）で複数サーバー × 複数アカウントを管理し、Riricaメニューがサーバー別に
 グルーピング表示。切替 = メタ + `localStorage['account']` 書き換え + リロード。
 接続先が変わるブートでは本家のインスタンスキャッシュ（`instance` / `instanceCachedAt`）を
 シェルが破棄して混線を防ぐ。frontend には現在のアカウントしか注入しないため、投稿画面の

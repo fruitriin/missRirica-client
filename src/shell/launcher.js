@@ -954,7 +954,7 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				await flushInstanceStorage(instanceUrl);
 				location.reload();
 			}),
-			mkButton('ランチャに戻る', false, () => {
+			mkButton('Riricaメニューに戻る', false, () => {
 				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 				location.reload();
 			}),
@@ -1186,7 +1186,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				if (active != null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
 				startTouches = [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
 				longPressTimer = window.setTimeout(() => {
-					if (window.confirm('接続設定（ランチャ）を開きますか？ページを再読み込みします。')) {
+					if (window.confirm('Riricaメニュー（接続設定）を開きますか？ページを再読み込みします。')) {
 						window.__ririca.openLauncher();
 					}
 				}, 800);
