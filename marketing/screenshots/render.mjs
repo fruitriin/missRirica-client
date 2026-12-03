@@ -1,0 +1,67 @@
+// ストア用スクリーンショットを描く（Plan 0016）。
+// captions.json の各 shot を、template.html に素撮り画像（store/screenshots/）を載せて、
+// sizes の各サイズの PNG にする。出力は marketing/screenshots/out/<version>/<size>/<id>.png
+//
+//   node marketing/screenshots/render.mjs               # 全部
+//   node marketing/screenshots/render.mjs --only 01     # 1 枚だけ（全サイズ）
+//   node marketing/screenshots/render.mjs --size ipad-13
+/* global process, console, window, document -- Node で動き、page.evaluate の中はブラウザで動く */
+import { chromium } from 'playwright-core';
+import { mkdir, readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const repo = resolve(here, '../..');
+const config = JSON.parse(await readFile(join(here, 'captions.json'), 'utf8'));
+
+const args = process.argv.slice(2);
+const pick = (flag) => { const i = args.indexOf(flag); return i >= 0 ? args[i + 1] : null; };
+const only = pick('--only');
+const onlySize = pick('--size');
+
+// テンプレートから読む素材（Twemoji とキャラクター）を 1 か所に見せる
+const assetsDir = join(here, '.assets');
+await mkdir(assetsDir, { recursive: true });
+const { symlink, rm } = await import('node:fs/promises');
+for (const [name, target] of [
+	['twemoji', join(repo, 'frontends/emoji-assets/twemoji')],
+	['ririca-hero.png', join(repo, 'src/shell/ririca-hero.png')],
+]) {
+	if (!existsSync(target)) throw new Error(`素材がありません: ${target}（twemoji は build:shell で frontends/emoji-assets に入る）`);
+	await rm(join(assetsDir, name), { force: true, recursive: false }).catch(() => {});
+	await symlink(target, join(assetsDir, name));
+}
+
+const kindOf = (size) => (size.startsWith('ipad') ? 'tablet' : size.startsWith('play') ? 'play' : 'phone');
+
+// インストール済みの Google Chrome を使う（Playwright のブラウザのダウンロードは不要）
+const browser = await chromium.launch({ channel: 'chrome' });
+try {
+	for (const [sizeName, size] of Object.entries(config.sizes)) {
+		if (onlySize && sizeName !== onlySize) continue;
+		const outDir = join(here, 'out', config.version, sizeName);
+		await mkdir(outDir, { recursive: true });
+		const page = await browser.newPage({ viewport: { width: size.width, height: size.height }, deviceScaleFactor: 1 });
+		for (const shot of config.shots) {
+			if (only && shot.id !== only) continue;
+			const files = [].concat(shot.raw[size.raw] ?? []);
+			const raws = files.map((f) => {
+				const p = join(repo, 'store/screenshots', size.raw, f);
+				if (!existsSync(p)) throw new Error(`素撮りがありません: ${p}`);
+				return pathToFileURL(p).href;
+			});
+			await page.goto(pathToFileURL(join(here, 'template.html')).href);
+			await page.evaluate((a) => { window.ASSETS = a; }, pathToFileURL(assetsDir).href);
+			await page.evaluate((d) => window.renderShot(d), { width: size.width, height: size.height, kind: kindOf(sizeName), shot, raws });
+			await page.evaluate(() => document.fonts.ready);
+			const out = join(outDir, `${shot.id}.png`);
+			await page.screenshot({ path: out });
+			console.log(`${sizeName}/${shot.id}.png`);
+		}
+		await page.close();
+	}
+} finally {
+	await browser.close();
+}

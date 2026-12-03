@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!-- ストア用スクリーンショット 1 枚のテンプレート。render.mjs が window.renderShot(data) を呼んで中身を組む -->
+<style>
+	:root { --bg: #1f2d23; --bg-deep: #16211a; --accent: #a6d442; --fg: #dfddcc; --fg-soft: #b9c4b4; }
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: var(--w); height: var(--h); overflow: hidden; }
+	body {
+		font-family: 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', sans-serif;
+		color: var(--fg);
+		background:
+			radial-gradient(ellipse 80% 55% at 85% 95%, rgba(166, 212, 66, 0.30), transparent 70%),
+			radial-gradient(ellipse 70% 50% at 10% 20%, rgba(120, 190, 150, 0.22), transparent 70%),
+			linear-gradient(170deg, #2a3d2f 0%, var(--bg) 45%, var(--bg-deep) 100%);
+		position: relative;
+	}
+	/* 背景の細かい点（布のような手触り） */
+	body::before {
+		content: ''; position: absolute; inset: 0;
+		background-image: radial-gradient(rgba(223, 221, 204, 0.07) 1.2px, transparent 1.3px);
+		background-size: calc(var(--u) * 2.4) calc(var(--u) * 2.4);
+	}
+	.caption { position: absolute; left: 0; right: 0; top: var(--cap-top); text-align: center; padding: 0 calc(var(--u) * 5); z-index: 5; }
+	.eyebrow {
+		display: inline-block; font-weight: 700; font-size: calc(var(--u) * var(--eyebrow-size));
+		color: var(--bg-deep); background: var(--accent); border-radius: 999px;
+		padding: calc(var(--u) * 0.6) calc(var(--u) * 2.2); letter-spacing: 0.04em;
+	}
+	.title {
+		margin-top: calc(var(--u) * 2.2); font-weight: 800; font-size: calc(var(--u) * var(--title-size));
+		line-height: 1.28; letter-spacing: 0.02em; white-space: pre-line;
+		text-shadow: 0 calc(var(--u) * 0.4) calc(var(--u) * 2) rgba(0, 0, 0, 0.35);
+	}
+	.title em { font-style: normal; color: var(--accent); }
+	.sub { margin-top: calc(var(--u) * 1.8); font-weight: 500; font-size: calc(var(--u) * var(--sub-size)); color: var(--fg-soft); line-height: 1.5; }
+	.devices { position: absolute; left: 0; right: 0; top: var(--dev-top); display: flex; justify-content: center; gap: calc(var(--u) * 3); z-index: 3; }
+	.device {
+		width: var(--dev-w); flex: none; padding: calc(var(--u) * 1.1); background: #0d120e;
+		border-radius: var(--dev-radius); box-shadow:
+			0 0 0 calc(var(--u) * 0.35) #3c4a39,
+			0 calc(var(--u) * 4) calc(var(--u) * 10) rgba(0, 0, 0, 0.55);
+		transform: rotate(var(--tilt, 0deg));
+	}
+	.device img { display: block; width: 100%; border-radius: calc(var(--dev-radius) - var(--u) * 1.1); }
+	.decor { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+	.decor.back { z-index: 2; }
+	.chip {
+		position: absolute; display: flex; align-items: center; gap: calc(var(--u) * 0.8);
+		background: rgba(43, 56, 48, 0.92); border: calc(var(--u) * 0.25) solid #4a5a4e;
+		border-radius: 999px; padding: calc(var(--u) * 0.8) calc(var(--u) * 1.6) calc(var(--u) * 0.8) calc(var(--u) * 1.1);
+		box-shadow: 0 calc(var(--u) * 1) calc(var(--u) * 3) rgba(0, 0, 0, 0.4);
+		font-weight: 700; font-size: calc(var(--u) * 2.6); color: var(--fg);
+	}
+	.chip.mine { background: rgba(166, 212, 66, 0.22); border-color: var(--accent); }
+	.chip img { width: calc(var(--u) * 4.2); height: calc(var(--u) * 4.2); }
+	.float { position: absolute; }
+	.ririca { position: absolute; }
+</style>
+</head>
+<body>
+<div class="decor back" id="decorBack"></div>
+<div class="devices" id="devices"></div>
+<div class="decor" id="decorFront"></div>
+<div class="caption">
+	<span class="eyebrow" id="eyebrow"></span>
+	<h1 class="title" id="title"></h1>
+	<p class="sub" id="sub"></p>
+</div>
+<script>
+	// 端末の種類ごとの配置（u = 幅の 1%）
+	const LAYOUTS = {
+		phone: { capTop: 5.5, eyebrow: 3.2, title: 7.6, sub: 3.3, devTop: 26, devW: 76, radius: 9 },
+		tablet: { capTop: 3.6, eyebrow: 2.2, title: 4.6, sub: 2.2, devTop: 23, devW: 74, radius: 4 },
+		play: { capTop: 4.5, eyebrow: 3.4, title: 7.2, sub: 3.4, devTop: 29, devW: 62, radius: 8 },
+	};
+	const emoji = (code) => `${window.ASSETS}/twemoji/${code}.svg`;
+
+	function chip(layer, { code, count, x, y, rot = 0, mine = false, scale = 1 }) {
+		const el = document.createElement('div');
+		el.className = `chip${mine ? ' mine' : ''}`;
+		el.style.left = `${x}%`; el.style.top = `${y}%`;
+		el.style.transform = `rotate(${rot}deg) scale(${scale})`;
+		el.innerHTML = `<img src="${emoji(code)}"><span>${count}</span>`;
+		layer.appendChild(el);
+	}
+	function floater(layer, { code, x, y, size, rot = 0, opacity = 1, blur = 0 }) {
+		const img = document.createElement('img');
+		img.className = 'float'; img.src = emoji(code);
+		Object.assign(img.style, { left: `${x}%`, top: `${y}%`, width: `calc(var(--u) * ${size})`, transform: `rotate(${rot}deg)`, opacity, filter: blur ? `blur(calc(var(--u) * ${blur}))` : '' });
+		layer.appendChild(img);
+	}
+
+	// グラフィックの組み合わせ。x / y は画面の % で、端末の左右の余白に寄せる
+	const DECOR = {
+		reactions(front, back) {
+			chip(front, { code: '1f389', count: 24, x: 2, y: 52, rot: -8, mine: true });
+			chip(front, { code: '2764', count: 18, x: 70, y: 58, rot: 7 });
+			chip(front, { code: '1f923', count: 9, x: 3, y: 70, rot: 5 });
+			chip(front, { code: '1f970', count: 12, x: 68, y: 76, rot: -6 });
+			chip(front, { code: '1f44d', count: 31, x: 6, y: 87, rot: -4 });
+			floater(back, { code: '2728', x: 80, y: 40, size: 9, rot: 12, opacity: 0.9 });
+			floater(back, { code: '1f36e', x: 4, y: 41, size: 8, rot: -14, opacity: 0.85 });
+		},
+		'reactions-soft'(front, back) {
+			floater(back, { code: '1f60d', x: 3, y: 50, size: 10, rot: -10, opacity: 0.5, blur: 0.2 });
+			floater(back, { code: '1f389', x: 82, y: 56, size: 11, rot: 14, opacity: 0.5, blur: 0.2 });
+			floater(back, { code: '2728', x: 6, y: 80, size: 8, rot: 8, opacity: 0.45 });
+			chip(front, { code: '1f606', count: 7, x: 68, y: 86, rot: 5 });
+		},
+		bells(front, back) {
+			floater(back, { code: '1f514', x: 79, y: 41, size: 12, rot: 16 });
+			chip(front, { code: '1f389', count: 1, x: 2, y: 60, rot: -7, mine: true });
+			chip(front, { code: '1f4ac', count: 3, x: 70, y: 72, rot: 6 });
+			floater(back, { code: '2728', x: 5, y: 44, size: 7, rot: -8, opacity: 0.8 });
+		},
+		photos(front, back) {
+			floater(back, { code: '1f4f7', x: 78, y: 42, size: 11, rot: 12 });
+			floater(back, { code: '1f517', x: 4, y: 47, size: 8, rot: -12, opacity: 0.9 });
+			floater(front, { code: '1f3a5', x: 74, y: 80, size: 9, rot: -8 });
+		},
+		servers(front, back) {
+			floater(back, { code: '1f310', x: 79, y: 41, size: 11, rot: 10 });
+			floater(back, { code: '1f680', x: 4, y: 45, size: 8, rot: -10, opacity: 0.9 });
+			floater(front, { code: '2b50', x: 6, y: 84, size: 7, rot: 8, opacity: 0.9 });
+		},
+		ririca(front, back) {
+			// 端末の後ろから大きく顔を出す（端末の画面は隠さない）
+			const img = document.createElement('img');
+			img.className = 'ririca'; img.src = `${window.ASSETS}/ririca-hero.png`;
+			Object.assign(img.style, { right: '-30%', top: '22%', width: '80%', opacity: 0.95, filter: 'drop-shadow(0 calc(var(--u) * 2) calc(var(--u) * 4) rgba(0,0,0,0.45))' });
+			back.appendChild(img);
+			chip(front, { code: '1f44b', count: 2, x: 3, y: 62, rot: -6, mine: true });
+		},
+	};
+
+	window.renderShot = async ({ width, height, kind, shot, raws, scale = 1 }) => {
+		const first = new Image();
+		first.src = raws[0];
+		await first.decode();
+		const aspect = first.naturalHeight / first.naturalWidth;
+		const L = LAYOUTS[kind];
+		const root = document.documentElement.style;
+		root.setProperty('--w', `${width}px`); root.setProperty('--h', `${height}px`);
+		root.setProperty('--u', `${width / 100}px`);
+		root.setProperty('--cap-top', `${L.capTop}%`);
+		root.setProperty('--eyebrow-size', L.eyebrow); root.setProperty('--title-size', L.title); root.setProperty('--sub-size', L.sub);
+		root.setProperty('--dev-top', `${L.devTop}%`);
+		// 端末は画面の下端までに全体が収まる幅にする（下で切ると、シートなど画面下部の要素が隠れる）
+		const fitW = ((height * (1 - L.devTop / 100) - width * 0.05) / aspect - width * 0.022) / width * 100;
+		const wantW = raws.length > 1 ? L.devW * 0.56 : L.devW;
+		root.setProperty('--dev-w', `${Math.min(wantW, fitW) * scale}%`);
+		root.setProperty('--dev-radius', `calc(var(--u) * ${L.radius})`);
+		document.getElementById('eyebrow').textContent = shot.eyebrow;
+		document.getElementById('title').innerHTML = shot.title;
+		document.getElementById('sub').textContent = shot.sub;
+		const devices = document.getElementById('devices');
+		for (const src of raws) {
+			const d = document.createElement('div');
+			d.className = 'device';
+			if (shot.tilt) d.style.setProperty('--tilt', `${shot.tilt}deg`);
+			d.innerHTML = `<img src="${src}">`;
+			devices.appendChild(d);
+		}
+		DECOR[shot.decor]?.(document.getElementById('decorFront'), document.getElementById('decorBack'));
+		return Promise.all([...document.images].map((img) => img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; })));
+	};
+</script>
+</body>
+</html>
