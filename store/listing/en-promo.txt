@@ -1,0 +1,1 @@
+Customize notification text and types per account. See reaction emoji and attached images right in your notifications.

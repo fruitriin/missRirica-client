@@ -1,0 +1,1 @@
+Rebuilt from the ground up as 2.0. Now supports switching between multiple servers and accounts, notifications with images, and posting from the share sheet.

@@ -1,0 +1,17 @@
+MissRirica is a client app for Misskey, the decentralized social network.
+It keeps the familiar Misskey interface and adds features that make it easier to use on your phone.
+
+- Multiple servers and accounts
+Register multiple Misskey servers and accounts and switch between them instantly.
+
+- Notifications
+Customize the format of your notifications. Notifications can show the sender's avatar, the reaction you received, and attached images.
+
+- Post from the share sheet
+Post photos, text, and web page URLs to Misskey from the share sheet of other apps, which the web version cannot do.
+
+- Privacy
+Your login information is stored only on your device. No ads, no tracking.
+Error reports are sent only if you turn them on in the settings.
+
+Emoji graphics: Twemoji (https://github.com/twitter/twemoji, CC-BY 4.0)
