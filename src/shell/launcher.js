@@ -1612,6 +1612,52 @@ function buildTransferGuide(accounts) {
 }
 
 // アカウントタブ上部の「すべてのアカウントの通知の文面（既定）」パネル
+/**
+ * サーバーごとの表示バージョン（frontend variant）の手動選択（Plan 0009 項目4）。
+ * 既定は「自動」（/api/meta の版から判定）。taiyme のように版から見分けられない fork や、
+ * 自動判定が合わないときに手で選ぶ。選んだ値はそのサーバーの全アカウントに保存し、
+ * frontendVariantManual が付いている間は自動判定で上書きしない
+ */
+function buildVariantPicker(instanceUrl, entries) {
+	const row = document.createElement('label');
+	row.className = 'variant-picker';
+	const caption = document.createElement('span');
+	caption.textContent = '表示バージョン';
+	const select = document.createElement('select');
+	const manual = entries.find((e) => e.frontendVariantManual === true)?.frontendVariant ?? null;
+	const autoOption = document.createElement('option');
+	autoOption.value = '';
+	autoOption.textContent = `自動${entries[0]?.frontendVariant && manual == null ? `（${entries[0].frontendVariant}）` : ''}`;
+	select.appendChild(autoOption);
+	fetch('/ririca-assets.json').then((r) => r.json()).then((assets) => {
+		const names = Object.keys(assets.variants ?? {}).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+		for (const name of names) {
+			const option = document.createElement('option');
+			option.value = name;
+			option.textContent = `${name}（${String(assets.variants[name].version).replace(/-ririca\.\d+.*$/, '')}）`;
+			select.appendChild(option);
+		}
+		select.value = manual ?? '';
+	}).catch(() => { /* 一覧が読めなければ「自動」だけ */ });
+	select.addEventListener('change', () => {
+		const value = select.value;
+		for (const entry of loadAccounts().filter((a) => a.instanceUrl === instanceUrl)) {
+			if (value === '') {
+				// 自動に戻す: 次の起動で接続先の版から判定し直す
+				delete entry.frontendVariant;
+				delete entry.frontendVariantManual;
+			} else {
+				entry.frontendVariant = value;
+				entry.frontendVariantManual = true;
+			}
+			upsertAccount(entry);
+		}
+		showSystemToast(value === '' ? '表示バージョンを自動に戻しました（次に開いたときに判定します）' : `表示バージョンを ${value} にしました（次に開いたときから使います）`);
+	});
+	row.append(caption, select);
+	return row;
+}
+
 /** エラー報告のオン/オフ（Plan 0013）。既定オフで、オンにした端末だけ Sentry へ送る */
 function buildErrorReportingPanel() {
 	const details = document.createElement('details');
@@ -1898,6 +1944,7 @@ function renderAccountList() {
 			heading.append(mkMove('↑', '上へ', -1), mkMove('↓', '下へ', 1));
 		}
 		group.appendChild(heading);
+		group.appendChild(buildVariantPicker(instanceUrl, entries));
 
 		for (const entry of entries) {
 			const row = document.createElement('div');
@@ -2003,8 +2050,15 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
 	try {
 		const assets = await (await fetch('/ririca-assets.json')).json();
-		const recommended = await detectVariant(instanceUrl, assets.variants);
-		if (recommended != null) entry.frontendVariant = recommended;
+		// 同じサーバーで表示バージョンを手で選んでいれば、それを引き継ぐ（Plan 0009 項目4）
+		const manual = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.frontendVariantManual === true);
+		if (manual?.frontendVariant != null && assets.variants[manual.frontendVariant] != null) {
+			entry.frontendVariant = manual.frontendVariant;
+			entry.frontendVariantManual = true;
+		} else {
+			const recommended = await detectVariant(instanceUrl, assets.variants);
+			if (recommended != null) entry.frontendVariant = recommended;
+		}
 	} catch { /* 推奨に失敗しても接続は続行する */ }
 	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）。
 	// pushUnavailable は引き継がない（トークン種別が変わって通るようになりうるため）

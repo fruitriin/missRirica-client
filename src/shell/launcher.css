@@ -577,3 +577,17 @@
 	color: inherit;
 	opacity: 0.75;
 }
+
+/* サーバーごとの表示バージョン（frontend variant）の手動選択（Plan 0009 項目4） */
+.variant-picker {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 0 0 6px;
+	font-size: 0.8rem;
+	opacity: 0.85;
+}
+.variant-picker select {
+	font: inherit;
+	max-width: 70%;
+}
