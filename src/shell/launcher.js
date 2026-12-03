@@ -2410,7 +2410,7 @@ const formatMb = (bytes) => `${Math.max(1, Math.round(bytes / 1024 / 1024))}MB`;
 /** 圧縮中の進み具合を画面の下に出す（トーストは更新できないので専用の表示） */
 function showCompressProgress() {
 	const el = document.createElement('div');
-	el.setAttribute('style', 'position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:2147483646;padding:12px 14px;border-radius:12px;background:#1f2d23;color:#e4ebe2;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)');
+	el.setAttribute('style', 'position:fixed;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 12px);z-index:2147483646;padding:12px 14px;border-radius:12px;background:#1f2d23;color:#e4ebe2;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)');
 	el.textContent = '動画を圧縮しています…';
 	document.body.appendChild(el);
 	return {
@@ -2485,6 +2485,9 @@ async function pickShareAccount(accounts) {
 async function routeShare() {
 	const raw = sessionStorage.getItem(PENDING_SHARE_KEY);
 	if (raw == null) return false;
+	// 投稿画面などで入力欄にフォーカスがあるとキーボードが出たままになり、画面下の進み具合や
+	// トーストがその裏に隠れる（2026-12-03 実機）。共有の処理を始める前にキーボードを閉じる
+	document.activeElement?.blur?.();
 	let share;
 	try {
 		share = JSON.parse(raw);
