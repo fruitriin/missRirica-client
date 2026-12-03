@@ -23,7 +23,8 @@ const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（ses
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
-const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
+const ERROR_REPORTING_KEY = 'ririca:errorReporting';
+const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す） // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
 
 // エラー報告（Plan 0013）。オンのときだけ SDK（/sentry.js）を読み込んで初期化する。
 // frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
@@ -1296,6 +1297,18 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				showSystemToast(`${variant.version} として起動しました`);
 				shown[instanceUrl] = shownKey;
 				try { localStorage.setItem(VARIANT_TOAST_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても起動は続ける */ }
+			}
+		}
+
+		// 不具合の報告先の案内（起動 20 回に 1 回。オーナー要望 2026-12-03）。MissRirica 由来の
+		// 不具合が Misskey 本家やサーバーの管理者に報告されないよう、報告先を時々知らせる
+		{
+			let count = Number(localStorage.getItem(LAUNCH_COUNT_KEY) ?? '0');
+			if (!Number.isFinite(count)) count = 0;
+			count += 1;
+			try { localStorage.setItem(LAUNCH_COUNT_KEY, String(count)); } catch { /* 数えられなくても起動は続ける */ }
+			if (count % 20 === 0) {
+				window.setTimeout(() => showSystemToast('MissRirica で起きた不具合は、Misskey 本家やサーバーの管理者ではなく MissRirica に報告してください（#MissRirica）'), 2500);
 			}
 		}
 
