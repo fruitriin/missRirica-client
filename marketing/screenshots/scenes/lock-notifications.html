@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<!--
+	ロック画面に MissRirica の通知が届いたところ（ストア用の場面。Plan 0016）。
+	シミュレータでは通知サービス拡張（NSE）が動かず、アバター・リアクション画像・添付写真の付いた通知を撮れないため、
+	実機での表示（2026-12-02 確認）に合わせて HTML で組む。文面は relay の buildNotification の既定
+	（タイトル=「<名前>からの…」、本文=ノート本文）と同じ形にする。人物・投稿はすべて架空のもの。
+	render.mjs が ?w=&h= を付けて開き、端末の画面サイズで撮る
+-->
+<style>
+	* { box-sizing: border-box; margin: 0; padding: 0; }
+	html, body { width: var(--w); height: var(--h); overflow: hidden; }
+	body {
+		font-family: -apple-system, 'Hiragino Sans', sans-serif; color: #fff; position: relative;
+		background: #1c2a1f url('photo-sunset.png') center / cover no-repeat;
+	}
+	body::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(10, 20, 30, 0.15), rgba(10, 16, 12, 0.55)); }
+	.status { position: absolute; top: calc(var(--u) * 4.2); left: calc(var(--u) * 13); right: calc(var(--u) * 9); display: flex; justify-content: space-between; font-weight: 600; font-size: calc(var(--u) * 4.1); }
+	.clock { position: absolute; left: 0; right: 0; top: var(--clock-top); text-align: center; text-shadow: 0 0 calc(var(--u) * 3) rgba(0, 0, 0, 0.2); }
+	.date { font-weight: 600; font-size: calc(var(--u) * 4.6); opacity: 0.92; }
+	.time { font-weight: 700; font-size: calc(var(--u) * 24); line-height: 1.05; letter-spacing: -0.02em; }
+	.list { position: absolute; left: 50%; transform: translateX(-50%); width: var(--list-w); bottom: var(--list-bottom); display: flex; flex-direction: column; gap: calc(var(--u) * 2); }
+	.card {
+		display: flex; align-items: center; gap: calc(var(--u) * 2.4); padding: calc(var(--u) * 3);
+		border-radius: calc(var(--u) * 6); background: rgba(245, 245, 240, 0.72); color: #111;
+		backdrop-filter: blur(calc(var(--u) * 5)) saturate(1.6); -webkit-backdrop-filter: blur(calc(var(--u) * 5)) saturate(1.6);
+		box-shadow: 0 calc(var(--u) * 0.6) calc(var(--u) * 3) rgba(0, 0, 0, 0.18);
+	}
+	.avatar { position: relative; flex: none; width: calc(var(--u) * 11); height: calc(var(--u) * 11); }
+	.avatar > img:first-child { width: 100%; height: 100%; border-radius: 50%; }
+	.avatar .app { position: absolute; right: calc(var(--u) * -0.8); bottom: calc(var(--u) * -0.8); width: calc(var(--u) * 5); height: calc(var(--u) * 5); border-radius: calc(var(--u) * 1.2); border: calc(var(--u) * 0.35) solid rgba(245, 245, 240, 0.9); }
+	.text { flex: 1; min-width: 0; }
+	.head { display: flex; justify-content: space-between; gap: calc(var(--u) * 2); }
+	.title { font-weight: 700; font-size: calc(var(--u) * 3.45); line-height: 1.3; }
+	.ago { flex: none; font-size: calc(var(--u) * 3.3); color: rgba(0, 0, 0, 0.5); }
+	.body { margin-top: calc(var(--u) * 0.5); font-size: calc(var(--u) * 3.45); line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+	.thumb { flex: none; width: calc(var(--u) * 12); height: calc(var(--u) * 12); border-radius: calc(var(--u) * 2.2); object-fit: cover; }
+	.thumb.emoji { object-fit: contain; padding: calc(var(--u) * 1); background: rgba(255, 255, 255, 0.55); }
+	.bottom { position: absolute; bottom: calc(var(--u) * 6); left: calc(var(--u) * 12); right: calc(var(--u) * 12); display: flex; justify-content: space-between; }
+	.bottom span { width: calc(var(--u) * 12); height: calc(var(--u) * 12); border-radius: 50%; background: rgba(40, 40, 40, 0.45); backdrop-filter: blur(8px); display: grid; place-items: center; font-size: calc(var(--u) * 5); }
+</style>
+</head>
+<body>
+<div class="status"><span></span><span><svg viewBox="0 0 60 20" style="height:1em" fill="#fff"><rect x="0" y="12" width="5" height="8" rx="1"/><rect x="8" y="8" width="5" height="12" rx="1"/><rect x="16" y="4" width="5" height="16" rx="1"/><rect x="24" y="0" width="5" height="20" rx="1"/><rect x="36" y="3" width="20" height="14" rx="4" fill="none" stroke="#fff" stroke-width="2"/><rect x="39" y="6" width="14" height="8" rx="2"/><rect x="57.5" y="8" width="2" height="4" rx="1"/></svg></span></div>
+<div class="clock"><div class="date">12月3日 水曜日</div><div class="time">9:41</div></div>
+<div class="list" id="list"></div>
+<div class="bottom"><span>🔦</span><span>📷</span></div>
+<script>
+	const p = new URLSearchParams(location.search);
+	const w = Number(p.get('w') ?? 1320), h = Number(p.get('h') ?? 2868);
+	const tablet = w / h > 0.6;
+	const u = (tablet ? w * 0.62 : w) / 100; // タブレットは通知の列の幅を基準にする
+	const root = document.documentElement.style;
+	root.setProperty('--w', `${w}px`); root.setProperty('--h', `${h}px`); root.setProperty('--u', `${u}px`);
+	root.setProperty('--clock-top', tablet ? '9%' : '11%');
+	root.setProperty('--list-w', tablet ? `${w * 0.56}px` : `${w * 0.92}px`);
+	root.setProperty('--list-bottom', tablet ? '22%' : '19%');
+	if (tablet) document.querySelector('.status').style.left = `${u * 6}px`;
+	const twemoji = (c) => `../.assets/twemoji/${c}.svg`;
+	const items = [
+		{ av: 'av2.png', title: 'ぽてちからのリアクション 🎉', body: '今日の朝ごはん。いちごのショートケーキとラテで優勝です☕🍓', ago: 'たった今', thumb: twemoji('1f389'), emoji: true },
+		{ av: 'av7.png', title: 'あおぎつねからの返信', body: '見て！ 近所の銀杏並木がまっ黄色になってた🍂', ago: '2分前', thumb: 'photo-ginkgo.png' },
+		{ av: 'av6.png', title: '月読ことりからのリアクション 😍', body: '今日の朝ごはん。いちごのショートケーキとラテで優勝です☕🍓', ago: '5分前', thumb: twemoji('1f60d'), emoji: true },
+		{ av: 'av1.png', title: '白雲そらからのリアクション ❤', body: '駅前の小さな喫茶店です！ラテアートがいつも可愛いの', ago: '12分前', thumb: twemoji('2764'), emoji: true },
+	];
+	const list = document.getElementById('list');
+	for (const it of items) {
+		const card = document.createElement('div');
+		card.className = 'card';
+		card.innerHTML = `<div class="avatar"><img src="${it.av}"><img class="app" src="../.assets/ririca-icon.png"></div>
+			<div class="text"><div class="head"><div class="title"></div><div class="ago"></div></div><div class="body"></div></div>
+			<img class="thumb${it.emoji ? ' emoji' : ''}" src="${it.thumb}">`;
+		card.querySelector('.title').textContent = it.title;
+		card.querySelector('.ago').textContent = it.ago;
+		card.querySelector('.body').textContent = it.body;
+		list.appendChild(card);
+	}
+</script>
+</body>
+</html>

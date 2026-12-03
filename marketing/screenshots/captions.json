@@ -2,9 +2,21 @@
   "version": "v1",
   "note": "1 枚に 1 つの柱（marketing/brand/BRAND.md）。raw は store/screenshots/<端末>/ のファイル名。phones が 2 つなら並べて置く",
   "sizes": {
-    "iphone-6.9": { "width": 1320, "height": 2868, "raw": "iphone-6.9" },
-    "ipad-13": { "width": 2064, "height": 2752, "raw": "ipad-13" },
-    "play-phone": { "width": 1080, "height": 1920, "raw": "iphone-6.9" }
+    "iphone-6.9": {
+      "width": 1320,
+      "height": 2868,
+      "raw": "iphone-6.9"
+    },
+    "ipad-13": {
+      "width": 2064,
+      "height": 2752,
+      "raw": "ipad-13"
+    },
+    "play-phone": {
+      "width": 1080,
+      "height": 1920,
+      "raw": "iphone-6.9"
+    }
   },
   "shots": [
     {
@@ -13,7 +25,10 @@
       "eyebrow": "Misskey クライアント",
       "title": "リアクションが<em>楽しい</em>\nSNS を、ポケットに",
       "sub": "絵文字でゆるく返せる Misskey を、アプリで",
-      "raw": { "iphone-6.9": "01-timeline.png", "ipad-13": "01-timeline.png" },
+      "raw": {
+        "iphone-6.9": "01-timeline.png",
+        "ipad-13": "01-timeline.png"
+      },
       "decor": "reactions",
       "tilt": -4
     },
@@ -23,16 +38,22 @@
       "eyebrow": "マルチサーバー・マルチアカウント",
       "title": "サーバーもアカウントも\n<em>まとめて</em>切り替え",
       "sub": "いくつ登録しても、ワンタップで行き来できます",
-      "raw": { "iphone-6.9": "06-account-switcher.png", "ipad-13": "05-account-switcher.png" },
+      "raw": {
+        "iphone-6.9": "06-account-switcher.png",
+        "ipad-13": "05-account-switcher.png"
+      },
       "decor": "ririca"
     },
     {
       "id": "03",
       "pillar": 3,
       "eyebrow": "通知が進化",
-      "title": "通知で<em>リアクション</em>まで\nひと目でわかる",
-      "sub": "相手のアイコンや絵文字、添付画像も通知に。文面の形もアカウントごとに",
-      "raw": { "iphone-6.9": "03-notification-settings.png", "ipad-13": "04-notification-settings.png" },
+      "title": "リアクションも写真も\n<em>通知</em>でひと目でわかる",
+      "sub": "相手のアイコンも、もらった絵文字も、届いた写真も",
+      "raw": {
+        "iphone-6.9": "scene:lock-notifications",
+        "ipad-13": "scene:lock-notifications"
+      },
       "decor": "bells"
     },
     {
@@ -41,7 +62,10 @@
       "eyebrow": "共有が進化",
       "title": "写真も URL も\n<em>共有シート</em>から投稿",
       "sub": "Web 版ではできなかった、ほかのアプリからの投稿に対応",
-      "raw": { "iphone-6.9": "07-share-account-picker.png", "ipad-13": "06-share-compose.png" },
+      "raw": {
+        "iphone-6.9": "07-share-account-picker.png",
+        "ipad-13": "06-share-compose.png"
+      },
       "decor": "photos"
     },
     {
@@ -50,7 +74,10 @@
       "eyebrow": "いつもの Misskey Web",
       "title": "見慣れた画面が\n<em>そのまま</em>アプリに",
       "sub": "テーマもウィジェットも、いつもの使い心地で",
-      "raw": { "iphone-6.9": "05-notifications.png", "ipad-13": "03-notifications.png" },
+      "raw": {
+        "iphone-6.9": "05-notifications.png",
+        "ipad-13": "03-notifications.png"
+      },
       "decor": "reactions-soft"
     },
     {
@@ -59,7 +86,10 @@
       "eyebrow": "主要なサーバーに対応",
       "title": "Misskey.io をはじめ\n<em>いろいろな</em>サーバーで",
       "sub": "サーバーのバージョンに合わせた画面を自動で選びます",
-      "raw": { "iphone-6.9": "02-ririca-menu.png", "ipad-13": "02-ririca-menu.png" },
+      "raw": {
+        "iphone-6.9": "02-ririca-menu.png",
+        "ipad-13": "02-ririca-menu.png"
+      },
       "decor": "servers"
     }
   ]

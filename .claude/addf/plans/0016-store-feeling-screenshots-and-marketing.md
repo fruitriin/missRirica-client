@@ -30,6 +30,9 @@ Plan 0014 で撮った素のアプリ画面（`store/screenshots/`）を、背�
      （dev2 は db-stats-widget の検証環境で 2026.11.0。表示用の別名を付ける）
    - 撮るのは iPhone 6.9 インチ・iPad 13 インチ。Play 用は別の比率（2:1 以内）で撮るか、加工で収める
 3. **加工のパイプライン**: `marketing/screenshots/`（captions.json → template.html → render.mjs で PNG）
+   - 通知は設定画面ではなく「リアクションや写真が届いた画面」で見せる（2026-12-03 オーナー指示）。
+     シミュレータでは NSE が動かず画像付き通知を撮れないので、ロック画面の通知を HTML で再現する
+     （`marketing/screenshots/scenes/lock-notifications.html`。文面は relay の既定の形）
 4. **v1 の作成**: 5 つの柱に 1 枚ずつ（必要なら 6 枚目）。1 枚目は柱 1、Play では 2 枚目までで要点が伝わる並び
 5. **Play のフィーチャー グラフィック**（1024×500）とアイコン（512×512）を同じテンプレートの流儀で作る
 6. **追跡**: 掲載したら掲載履歴に記録し、最初の A/B テスト（1 枚目の違い）を計画する。週ごとの数字を metrics.csv へ
@@ -37,9 +40,8 @@ Plan 0014 で撮った素のアプリ画面（`store/screenshots/`）を、背�
 
 ## 要オーナー確認
 
-1. Twemoji をグラフィックに使う場合の表記（CC-BY 4.0）をどこに入れるか（ストアの説明文の末尾を推奨）
-2. 画面上の別名ドメイン（`missririca.com` ほか）が実在のサイトと紛れないか（オーナーの所有でなければ
-   `example` 系に戻す選択肢もある）
+1. ~~Twemoji の表記~~ → ストアの説明文の末尾に入れる（2026-12-03 回答）
+2. ~~別名ドメイン~~ → オーナー所有の riinswork.space の配下（misskey. / social.）を使う（2026-12-03 回答）
 3. 掲載後の数字（App Store Connect・Play Console の分析）を誰が・いつ metrics.csv に写すか
 
 ## 完了条件

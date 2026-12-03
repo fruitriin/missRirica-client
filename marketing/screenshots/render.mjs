@@ -28,11 +28,15 @@ const { symlink, rm } = await import('node:fs/promises');
 for (const [name, target] of [
 	['twemoji', join(repo, 'frontends/emoji-assets/twemoji')],
 	['ririca-hero.png', join(repo, 'src/shell/ririca-hero.png')],
+	['ririca-icon.png', join(repo, 'src/shell/ririca-icon.png')],
 ]) {
 	if (!existsSync(target)) throw new Error(`素材がありません: ${target}（twemoji は build:shell で frontends/emoji-assets に入る）`);
 	await rm(join(assetsDir, name), { force: true, recursive: false }).catch(() => {});
 	await symlink(target, join(assetsDir, name));
 }
+
+// 素撮りの画面サイズ（場面の HTML をこのサイズで撮る）
+const RAW_SIZES = { 'iphone-6.9': { width: 1320, height: 2868 }, 'ipad-13': { width: 2064, height: 2752 } };
 
 const kindOf = (size) => (size.startsWith('ipad') ? 'tablet' : size.startsWith('play') ? 'play' : 'phone');
 
@@ -47,11 +51,26 @@ try {
 		for (const shot of config.shots) {
 			if (only && shot.id !== only) continue;
 			const files = [].concat(shot.raw[size.raw] ?? []);
-			const raws = files.map((f) => {
+			const raws = [];
+			for (const f of files) {
+				// "scene:<名前>" は scenes/<名前>.html を端末の画面サイズで撮ったもの（実機でしか撮れない画面の再現）
+				if (f.startsWith('scene:')) {
+					const name = f.slice('scene:'.length);
+					const rawSize = RAW_SIZES[size.raw];
+					const scenePage = await browser.newPage({ viewport: rawSize, deviceScaleFactor: 1 });
+					await scenePage.goto(`${pathToFileURL(join(here, 'scenes', `${name}.html`)).href}?w=${rawSize.width}&h=${rawSize.height}`);
+					await scenePage.waitForLoadState('networkidle');
+					const out = join(here, 'scenes/out', size.raw, `${name}.png`);
+					await mkdir(dirname(out), { recursive: true });
+					await scenePage.screenshot({ path: out });
+					await scenePage.close();
+					raws.push(pathToFileURL(out).href);
+					continue;
+				}
 				const p = join(repo, 'store/screenshots', size.raw, f);
 				if (!existsSync(p)) throw new Error(`素撮りがありません: ${p}`);
-				return pathToFileURL(p).href;
-			});
+				raws.push(pathToFileURL(p).href);
+			}
 			await page.goto(pathToFileURL(join(here, 'template.html')).href);
 			await page.evaluate((a) => { window.ASSETS = a; }, pathToFileURL(assetsDir).href);
 			await page.evaluate((d) => window.renderShot(d), { width: size.width, height: size.height, kind: kindOf(sizeName), shot, raws });

@@ -597,3 +597,14 @@ www への反映は次の build:shell / TestFlight レーンで乗る（シェ�
 
 > 新しいタスク開始時は以下の構造で記録する:
 > `### 現在のタスク: <Plan 名>` → `#### サブタスクチェックリスト` → `#### 日記`（運用ルール 3.5 の4項目書式）
+
+##### 2026-12-03 18:00 — Plan 0016 v1 の試作と撮り直しの準備
+**やったこと**: marketing/ 作成・v1 試作（3b322a5634）。オーナー回答: 別名は misskey.riinswork.space、通知は
+受信画面で、Twemoji 表記は説明文の末尾、「作り直して撮って」。variant 全作り直しを background で実行中
+（frontends.bak/ に旧版、ログは scratchpad/build-all.log）。dev2 に架空ユーザー 4 人（haru_books ほか、
+scratchpad ss/seed-dev2.mjs）。通知はロック画面を HTML で再現（scenes/lock-notifications.html、
+captions の raw に "scene:" で指定）。台帳の整備は ss/prep-ledger.mjs <UDID>（アプリを止めてから。
+dev2 の 2 アカウント追加・dev1 を 2026.11.1 固定・別名 misskey./social.riinswork.space）。
+**次の自分へ**: ビルド完了 → build:shell → upload-sourcemaps → sync → シミュレータ 2 台に再インストール →
+prep-ledger → 撮影（store/screenshots 上書き）→ render.mjs → コミット。
+**気になっていること**: 撮影後 dev2（db-stats-widget の環境）を止めるかはオーナーに確認
