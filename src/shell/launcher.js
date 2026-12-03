@@ -2478,6 +2478,8 @@ async function routeShare() {
 			query.set('fileIds', fileIds.join(','));
 		} catch (error) {
 			showSystemToast(`添付ファイルのアップロードに失敗しました（${String(error?.message ?? error)}）。テキストのみで続行します`);
+			// すぐ投稿画面へ移るとトーストが画面の移動で消え、失敗に気づけない（2026-12-03 実機）。読める間だけ待つ
+			await new Promise((resolve) => window.setTimeout(resolve, 4000));
 		}
 	}
 
