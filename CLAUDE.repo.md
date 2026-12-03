@@ -98,6 +98,21 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     （トークンなし）から読む。認証は**オーナーが `npx sentry auth login`（OAuth デバイスフロー）
     で行い**、資格情報は `~/.config/sentry/cli.db` に保存される。CI では環境変数
     `SENTRY_AUTH_TOKEN`（組織トークン `sntrys_...`）で渡す。`.sentryclirc` にトークンを書かない
+  - variant のソースマップ（Plan 0013 項目 4。スタックが `packages/frontend/src/...` の行で読める）:
+    1. variant のビルド（`build-frontend-flavor.sh` / `build-flavor-only.sh`）が
+       `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 69bda8c18a。
+       このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
+       `script/collect-sourcemaps-step.fish` が言語別バンドル（locale inliner の出力）に合わせた
+       マップを `frontends/<flavor>/_sourcemaps_/` に取り出し、built からは .map を消す
+    2. `npm run build:shell` が www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
+       マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない）
+    3. `node script/upload-sourcemaps.mjs [<flavor>...]` で Sentry に上げる。release は
+       `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
+       （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。
+       **package.json の version を上げたら上げ直す**（リリース名で突き合わせるため）
+    - 確かめ方: Web（dev-server）でエラー報告をオンにして frontend のコードの中で例外を起こし、
+      `npx sentry issue view <ID>` のスタックが `../../../packages/frontend/src/stream.ts:30` のように
+      元のファイルと行（ソースの抜粋つき）で出ることを見る。試験の issue は `npx sentry issue resolve <ID>`
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 

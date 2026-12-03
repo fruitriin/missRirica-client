@@ -34,13 +34,15 @@ env CI=true pnpm install --frozen-lockfile; or begin
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
     env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end
-pnpm build; or begin
+# FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（fork ririca/standalone-frontend の vite 設定。Plan 0013 項目 4）
+env FRONTEND_SOURCEMAP=hidden pnpm build; or begin
     rm -f .npmrc
     echo "[$flavor] pnpm build に失敗しました。" >&2
     exit 1
 end
 rm -f .npmrc
 cd $root
+fish script/collect-sourcemaps-step.fish $flavor
 
 echo "==== [$flavor] frontends/$flavor へ退避 ===="
 test -d misskey/built/_frontend_vite_; or begin
@@ -51,4 +53,5 @@ rm -rf frontends/$flavor
 mkdir -p frontends/$flavor
 cp -R misskey/built/_frontend_vite_ frontends/$flavor/_frontend_vite_
 cp misskey/built/meta.json frontends/$flavor/meta.json
+test -d misskey/built/_sourcemaps_; and cp -R misskey/built/_sourcemaps_ frontends/$flavor/_sourcemaps_
 echo "[$flavor] 完了: frontends/$flavor"

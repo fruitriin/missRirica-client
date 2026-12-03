@@ -14,17 +14,18 @@
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
+import { BUNDLED_LANGS } from './lib/frontend-langs.mjs';
+import { runsForInsertAfter, shiftSourceMap, verifyRuns } from './lib/sourcemap-shift.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
 const frontendsDir = join(repoRoot, 'frontends');
 const wwwDir = join(repoRoot, 'www');
-
-// 同梱する言語（Plan 0009 項目3。複数版同梱のため全言語は持たない）
-const BUNDLED_LANGS = ['ja-JP', 'ja-KS', 'en-US'];
+// Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）
+const sourcemapsDir = join(repoRoot, 'sourcemaps');
 
 // 言語ディレクトリの見た目（ja-JP / en-US / ja-KS など）。
 // 共有ディレクトリ（assets, scripts, loader 等）はこれに一致しない
@@ -45,6 +46,47 @@ function rewriteViteBase(dir, flavor) {
 		if (!text.includes('/vite/')) continue;
 		writeFileSync(full, text.replaceAll('/vite/', `/vite/${flavor}/`));
 	}
+}
+
+/**
+ * frontends/<flavor>/_sourcemaps_（collect-frontend-sourcemaps.mjs が作る、言語別バンドルに対応したマップ）を、
+ * rewriteViteBase の書き換え後のファイルに合わせて sourcemaps/<flavor>/ に書き出す。
+ * 書き換えで圧縮された行の中の列が '<flavor>/' の分ずつ伸びるので、マップの生成側の位置をずらす。
+ * 配信するファイルそのもの（www の .js）も隣に置く（Sentry への upload は .js と .map の組で行う）
+ */
+function writeVariantSourcemaps(flavor, viteBuilt, dest) {
+	const mapsSrc = join(frontendsDir, flavor, '_sourcemaps_');
+	if (!existsSync(mapsSrc)) return 0;
+	const outRoot = join(sourcemapsDir, flavor);
+	let written = 0;
+	const walk = (dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				walk(full);
+				continue;
+			}
+			if (!entry.name.endsWith('.js.map')) continue;
+			const jsRel = relative(mapsSrc, full).slice(0, -'.map'.length);
+			const shipped = join(dest, jsRel);
+			if (!existsSync(shipped)) continue; // 同梱しない言語など
+			const before = readFileSync(join(viteBuilt, jsRel), 'utf-8');
+			const after = readFileSync(shipped, 'utf-8');
+			const runs = runsForInsertAfter(before, '/vite/', `${flavor}/`);
+			const problem = verifyRuns(runs, before, after);
+			if (problem != null) {
+				console.warn(`  [${flavor}] ${jsRel} のマップを作れません: ${problem}`);
+				continue;
+			}
+			const map = shiftSourceMap(JSON.parse(readFileSync(full, 'utf-8')), before, after, runs);
+			mkdirSync(dirname(join(outRoot, jsRel)), { recursive: true });
+			writeFileSync(join(outRoot, `${jsRel}.map`), JSON.stringify(map));
+			writeFileSync(join(outRoot, jsRel), after);
+			written++;
+		}
+	};
+	walk(mapsSrc);
+	return written;
 }
 
 function collectViteAssetFiles(manifest) {
@@ -94,6 +136,7 @@ const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'ut
 
 rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
+rmSync(sourcemapsDir, { recursive: true, force: true });
 cpSync(shellSrc, wwwDir, { recursive: true });
 
 // WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
@@ -164,10 +207,16 @@ for (const flavor of flavorNames) {
 			if (!BUNDLED_LANGS.includes(entry.name)) continue; // 言語間引き
 			langs.push(entry.name);
 		}
-		cpSync(join(viteBuilt, entry.name), join(dest, entry.name), { recursive: true });
+		// .map はアプリに同梱しない（Sentry にだけ上げる。古いビルドに残っていても弾く）
+		cpSync(join(viteBuilt, entry.name), join(dest, entry.name), {
+			recursive: true,
+			filter: (src) => !src.endsWith('.map'),
+		});
 	}
 
 	rewriteViteBase(dest, flavor);
+	const mapCount = writeVariantSourcemaps(flavor, viteBuilt, dest);
+	if (mapCount > 0) console.log(`  variant ${flavor}: Sentry 用ソースマップ ${mapCount} 本 → sourcemaps/${flavor}/`);
 
 	variants[flavor] = {
 		version,

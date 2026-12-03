@@ -43,5 +43,7 @@ CLAUDE.local.md
 .claude/addf/dashboard/
 # --- /ADDF Framework ---
 frontends/
+# Sentry に上げる variant のソースマップ（build-shell が生成。アプリには同梱しない。Plan 0013 項目 4）
+sourcemaps/
 android/key.properties
 frontends.bak/

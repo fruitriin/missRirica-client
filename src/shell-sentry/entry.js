@@ -65,7 +65,56 @@ function beforeBreadcrumb(breadcrumb) {
 	return breadcrumb;
 }
 
+/**
+ * スタックのファイル名を OS によらず app:///<パス> にそろえる（Plan 0013 項目 4 / Plan 0015 項目 1）。
+ * 実行時の URL は iOS が capacitor://localhost/…、Android が https://localhost/…、
+ * Web 開発が http://localhost:4780/… と違う。ソースマップは
+ * app:///vite/<flavor>/<lang>/<hash>.js の URL で上げてあるので（script/upload-sourcemaps.mjs）、
+ * ここで同じ形にしないと突き合わせられない。
+ * @sentry/capacitor の既定の RewriteFrames は Android・Web で http(s) のときに app:// を付けないため、
+ * 同じ名前の integration で置き換える（ネイティブのフレームの扱いは既定と同じ）
+ */
+function rewriteFrame(frame) {
+	if (!frame.filename) return frame;
+	if (frame.filename === '[native code]' || frame.filename === 'native') {
+		frame.in_app = false;
+		return frame;
+	}
+	const origin = globalThis.location?.origin;
+	let path = null;
+	if (origin && origin !== 'null' && frame.filename.startsWith(`${origin}/`)) {
+		path = frame.filename.slice(origin.length);
+	} else {
+		const m = /^(?:capacitor|https?):\/\/localhost(?::\d+)?(\/.*)$/.exec(frame.filename);
+		if (m != null) path = m[1];
+	}
+	if (path != null) {
+		frame.filename = `app://${path}`;
+		frame.in_app = true;
+	}
+	return frame;
+}
+
+/**
+ * 捕まえられなかったエラーを addEventListener で拾い直す。
+ * Sentry の既定は window.onerror / onunhandledrejection への代入で拾うが、Misskey の boot
+ * （packages/frontend/src/boot/common.ts）が起動の終わりにこの 2 つを null にするので、
+ * 起動後の frontend のエラーが届かなくなる（2026-12-03 にソースマップの検証で発覚）。
+ * Sentry の handler がまだ付いている間は何もしない。同じエラーを 2 回送ることは SDK が防ぐ
+ */
+function installGlobalListeners() {
+	window.addEventListener('error', (event) => {
+		if (window.onerror?.__SENTRY_INSTRUMENTED__ === true || event.error == null) return;
+		Sentry.captureException(event.error, { mechanism: { type: 'auto.browser.global_handlers.onerror', handled: false } });
+	});
+	window.addEventListener('unhandledrejection', (event) => {
+		if (window.onunhandledrejection?.__SENTRY_INSTRUMENTED__ === true) return;
+		Sentry.captureException(event.reason, { mechanism: { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false } });
+	});
+}
+
 export function initSentry({ release, environment }) {
+	installGlobalListeners();
 	Sentry.init({
 		dsn: DSN,
 		release,
@@ -73,6 +122,10 @@ export function initSentry({ release, environment }) {
 		sendDefaultPii: false,
 		beforeSend,
 		beforeBreadcrumb,
+		integrations: (defaults) => [
+			...defaults.filter((integration) => integration.name !== 'RewriteFrames'),
+			SentryBrowser.rewriteFramesIntegration({ iteratee: rewriteFrame }),
+		],
 	}, SentryBrowser.init);
 }
 

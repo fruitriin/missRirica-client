@@ -25,17 +25,20 @@ for flavor in $argv
     printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
     fish $root/script/pnpm-compat-fixups.sh
     env CI=true pnpm install --frozen-lockfile; or env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）"
-    pnpm build; or begin
+    # FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（Plan 0013 項目 4）
+    env FRONTEND_SOURCEMAP=hidden pnpm build; or begin
         rm -f .npmrc
         set -a failed $flavor
         continue
     end
     rm -f .npmrc
     cd $root
+    fish script/collect-sourcemaps-step.fish $flavor
     rm -rf frontends/$flavor
     mkdir -p frontends/$flavor
     cp -R misskey/built/_frontend_vite_ frontends/$flavor/_frontend_vite_
     cp misskey/built/meta.json frontends/$flavor/meta.json
+    test -d misskey/built/_sourcemaps_; and cp -R misskey/built/_sourcemaps_ frontends/$flavor/_sourcemaps_
     set -a ok $flavor
 end
 

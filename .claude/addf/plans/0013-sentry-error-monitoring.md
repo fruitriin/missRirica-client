@@ -60,6 +60,33 @@
    - 認証は CI 用の組織トークン（SENTRY_AUTH_TOKEN）か、ローカルの `npx sentry auth login` 済みの資格情報
    - 確かめ方: わざと起動エラーを起こし、Sentry のスタックが元のソースの位置で読めること
    - 併せて: スタック先頭の `sentry.js`（Sentry 自身の fetch の包み）を in-app から外す設定も検討
+   - **実装済み（2026-12-03、2026.11.1 で通しで実証）**。手順は CLAUDE.repo.md の Sentry の項
+     - 方式: 突き合わせは「release + URL」。デバッグ ID 方式は配信する .js に登録用のコードを
+       埋め込むため www の中身が変わり、build-shell の書き換えとの順序が複雑になるので採らない
+       （`npx sentry sourcemap upload --no-rewrite`）
+     - fork: `ririca/standalone-frontend` 69bda8c18a（vite の `sourcemap` を
+       `FRONTEND_SOURCEMAP=hidden` のときだけ 'hidden' に。未設定なら挙動不変）。
+       ririca-main-2026.11.1 には cherry-pick 済み（868c9ca716、push 済み）
+     - 列のずれは 2 段ある: (1) locale inliner が言語ごとに文字列を埋め込む（scripts/ → <lang>/）、
+       (2) build-shell の '/vite/' → '/vite/<flavor>/'。どちらも「編集の区間の並び」を求めて
+       vite のマップの生成側の位置を写す（script/lib/sourcemap-shift.mjs）。(1) は fork の
+       locale inliner を同じ入力で tsx から再実行して編集位置を読む（出力が実ファイルと一致した
+       ものだけマップを作る）。照合: 450 チャンク × 3 言語で、元のマップと合成マップの元位置が
+       7263 点すべて一致
+     - フレームの URL: `src/shell-sentry/entry.js` の rewriteFrame（@sentry/capacitor 既定の
+       RewriteFrames を置き換え）で `app:///vite/<flavor>/…` にそろえる。既定は Android・Web で
+       `app://` を付けず `/vite/…` になっていた
+     - 検証中に見つけた穴: Misskey の boot（common.ts）が起動の終わりに `window.onerror` /
+       `onunhandledrejection` を null にするため、起動後の frontend の未捕捉エラーが Sentry に
+       届いていなかった（SDK 初期化後に足されたリスナー内のエラーだけ届いていた）。entry.js で
+       addEventListener による拾い直しを追加
+     - 結果の例（Web、variant 2026.11.1）: `at HTMLDocument.<anonymous>
+       (../../../packages/frontend/src/stream.ts:30:3)` とソースの抜粋が出る（試験の issue
+       MISSRIRICA-A〜E は解決済みにした）
+     - 残り: 他の 11 variant は次の全作り直し（build-all-flavors / build-flavor-only）で
+       マップ付きになる（ririca/standalone-frontend の新コミットが統合で入るため）。作り直したら
+       `npm run build:shell` → `node script/upload-sourcemaps.mjs`。fastlane レーンへの upload の
+       組み込みと、iOS・Android 実機での確認は未実施
 5. **レーン組み込み**: fastlane beta に sentry-cli の release 作成を追加（任意）
 
 ## 影響範囲
@@ -81,6 +108,8 @@
     （実機はネイティブ SDK 経由でデバイス情報付き）。ネイティブクラッシュそのものは未確認
 - [x] オプトイン設定が効く（オフなら一切送信しない。オフのときは SDK を読み込まない作り）
 - [ ] 3本指診断が恒久機能としてドキュメント化されている（CLAUDE.repo.md）
+- [ ] variant のスタックがソースマップで元のファイルと行に戻る（項目 4）
+  - 2026.11.1 を Web で確認済み（2026-12-03）。残: 他 variant の作り直しと upload、iOS・Android 実機での確認
 
 ## AI 実装時間見積もり
 

@@ -1,7 +1,7 @@
 ---
 title: 通知が届かないときの切り分けと Sentry 組み込みの要点
 created: 2026-12-02
-last_verified: 2026-12-02
+last_verified: 2026-12-03
 depends_on:
   - file: relay/src/index.ts
   - file: ios/App/NotificationService/NotificationService.swift
@@ -39,6 +39,20 @@ status: active
 - `user: { ip_address: null }` とプロジェクト設定「Prevent Storing of IP Addresses」でも、
   Sentry が通信元 IP から推定する地域（市区町村）は残る。止めるには tunnel が要る
 - バージョン不一致は fingerprint `['version-mismatch', serverVersion]` で版ごとに 1 issue
+- **Misskey の boot は起動の終わりに `window.onerror` / `onunhandledrejection` を null にする**
+  （boot/common.ts）。Sentry の既定の拾い方はこの 2 つへの代入なので、起動後の未捕捉エラーが
+  黙って届かなくなる（SDK 初期化後に足されたリスナー内のエラーだけは BrowserApiErrors の包みで届くので、
+  「たまに届く」ように見える）。entry.js で addEventListener による拾い直しを入れた（2026-12-03）
+- variant のソースマップ（Plan 0013 項目 4、2026-12-03）: 配信する .js は vite の出力から
+  locale inliner（言語別の文字列埋め込み）と build-shell の '/vite/' 書き換えの 2 段の編集を受け、
+  圧縮された行の中で列がずれる。マップは作り直さず、編集の区間の並びから生成側の位置だけを写す
+  （script/lib/sourcemap-shift.mjs）。locale inliner の編集位置は fork のコードを tsx で再実行して
+  MagicString の chunk 連結リストから読む。再現した出力が実ファイルと一致しなければマップを作らない
+- `@sentry/capacitor` 既定の RewriteFrames は http(s) の URL に `app://` を付けないので、Android・Web は
+  `/vite/…`、iOS は `app:///vite/…` と形が割れる。同名の integration で置き換えてそろえる
+- 新しい Sentry CLI の `sourcemap upload` は既定でデバッグ ID を .js に注入する（ファイルを書き換える）。
+  配信物を変えたくないときは `--no-rewrite` + `--release` + `--url-prefix` で上げる。
+  sources が `../../../packages/...` の相対のままでも、スタックにはその文字列とソースの抜粋が出る
 
 ## プロジェクトへの適用
 - 通知の不具合報告を受けたら、まず relay の tail と idevicesyslog を同時に取り、上の順で切り分ける
