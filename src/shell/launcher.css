@@ -121,15 +121,15 @@
 
 #launcher-form label {
 	display: block;
-	margin-bottom: 16px;
+	margin-bottom: 10px;
 	font-size: 0.85em;
 }
 
 #launcher-form input {
 	display: block;
 	width: 100%;
-	margin-top: 6px;
-	padding: 12px;
+	margin-top: 4px;
+	padding: 10px 12px;
 	box-sizing: border-box;
 	border: 1px solid #4a5a4e;
 	border-radius: 8px;
@@ -165,7 +165,7 @@
 }
 
 .launcher-alt {
-	margin: 18px 0 0;
+	margin: 16px 0 0;
 	font-size: 14px;
 }
 
@@ -177,6 +177,10 @@
 .launcher-alt label {
 	display: block;
 	margin-top: 10px;
+}
+
+.launcher-alt > .launcher-note:first-of-type {
+	margin-top: 8px;
 }
 
 #account-list {
@@ -586,27 +590,43 @@
 	margin-top: 10px;
 }
 
-/* パスワード欄の下の注記（2 段階認証・パスキー） */
+/* パスワード欄の下の注記（2 段階認証に対応している旨の 1 行だけ） */
 .launcher-signin-note {
-	margin: -8px 0 8px;
+	margin: -4px 0 4px;
 }
 
-.launcher-signin-note + .launcher-signin-note {
-	margin-top: 6px;
+/* ログインのタブの最初の画面（ログイン / 新規登録の 2 ボタン + よくある質問） */
+.connect-start {
+	padding-top: 8px;
 }
 
-/* 新規ユーザー登録（外部サイトへの案内） */
-.launcher-signup {
-	margin-top: 24px;
-}
-
-.launcher-signup #signup-button {
+.connect-start #login-start-button {
 	margin-top: 0;
 }
 
-/* よくある質問 */
+.connect-start #signup-button {
+	margin-top: 12px;
+}
+
+.launcher-signup-note {
+	margin: 6px 0 0;
+	text-align: center;
+}
+
+/* 入力画面から最初の画面へ戻る */
+.launcher-back {
+	margin: 0 0 10px -6px;
+	padding: 6px;
+	border: none;
+	background: transparent;
+	color: #b9c4b4;
+	font-size: 14px;
+	cursor: pointer;
+}
+
+/* よくある質問（全体も質問ごとも折りたたみ） */
 .launcher-faq {
-	margin: 20px 0 0;
+	margin: 28px 0 0;
 	padding: 12px 14px;
 	border: 1px solid #3c4a39;
 	border-radius: 10px;
@@ -615,28 +635,29 @@
 	line-height: 1.7;
 }
 
-.launcher-faq summary {
+.launcher-faq > summary {
 	cursor: pointer;
 	color: #b9c4b4;
 	font-weight: 600;
 }
 
-.launcher-faq dl {
-	margin: 8px 0 0;
+.launcher-faq-item {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid #2e3a2c;
 }
 
-.launcher-faq dt {
+.launcher-faq > summary + .launcher-faq-item {
 	margin-top: 10px;
-	font-weight: 600;
+}
+
+.launcher-faq-item > summary {
+	cursor: pointer;
 	color: #cfe3a8;
 }
 
-.launcher-faq dt::before {
-	content: 'Q. ';
-}
-
-.launcher-faq dd {
-	margin: 2px 0 0;
+.launcher-faq-item p {
+	margin: 4px 0 2px;
 	color: #b9c4b4;
 }
 

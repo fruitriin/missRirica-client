@@ -63,7 +63,10 @@ const tokenInput = document.getElementById('access-token');
 const connectButton = document.getElementById('connect-button');
 const miauthButton = document.getElementById('miauth-button');
 const miauthStatusEl = document.getElementById('miauth-status');
-const miauthInstanceInput = document.getElementById('instance-url-miauth');
+const connectStartEl = document.getElementById('connect-start');
+const connectSigninEl = document.getElementById('connect-signin');
+const loginStartButton = document.getElementById('login-start-button');
+const connectBackButton = document.getElementById('connect-back');
 const tabsEl = document.getElementById('launcher-tabs');
 const tabAccountsEl = document.getElementById('tab-accounts');
 const tabConnectEl = document.getElementById('tab-connect');
@@ -405,7 +408,7 @@ function normalizeInstanceUrl(input) {
 			url = new URL(`http://${input}`);
 		}
 	} catch {
-		throw new Error('インスタンス URL の形式が正しくありません。');
+		throw new Error('サーバーの形式が正しくありません（例: misskey.io）。');
 	}
 	if (url.protocol === 'http:' && !isLocalHostname(url.hostname)) {
 		throw new Error('http:// はローカル開発ホストにのみ使えます。https:// を指定してください。');
@@ -1915,7 +1918,17 @@ function buildNotifyPanel(entry) {
 
 let currentTab = 'accounts';
 
+// ログインのタブの中の画面切り替え（'start' = ログイン / 新規登録のボタンだけ、
+// 'signin' = サーバー・ユーザー名・パスワードの入力）
+function showConnectView(view) {
+	connectStartEl.hidden = view !== 'start';
+	connectSigninEl.hidden = view !== 'signin';
+	errorEl.hidden = true;
+}
+
 function selectTab(name) {
+	// 別のタブからログインのタブへ移ったときは最初の画面から見せる
+	if (name === 'connect' && currentTab !== 'connect') showConnectView('start');
 	currentTab = name;
 	tabAccountsEl.hidden = name !== 'accounts';
 	tabNotifyEl.hidden = name !== 'notify';
@@ -2173,7 +2186,7 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	}
 	const me = await res.json().catch(() => null);
 	if (typeof me?.id !== 'string' || typeof me?.username !== 'string') {
-		throw new Error('Misskey インスタンスの応答ではないようです。URL を確認してください。');
+		throw new Error('Misskey サーバーの応答ではないようです。サーバー名を確認してください。');
 	}
 	const entry = toEntry(instanceUrl, { ...me, token });
 	entry.tokenKind = tokenKind;
@@ -2253,6 +2266,7 @@ async function handlePasswordSignin() {
 	errorEl.hidden = true;
 	signinButton.disabled = true;
 	try {
+		if (instanceInput.value.trim() === '') throw new Error('サーバーを入力してください。');
 		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
 		const username = signinUsernameInput.value.trim().replace(/^@/, '');
 		const password = signinPasswordInput.value;
@@ -2294,7 +2308,7 @@ async function handlePasswordSignin() {
 		throw new Error(json?.error?.message ?? `ログインに失敗しました（HTTP ${status}）。`);
 	} catch (error) {
 		showError(error instanceof TypeError
-			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
+			? `サーバーに接続できませんでした。サーバー名とネットワークを確認してください。（${error.message}）`
 			: String(error?.message ?? error), signinButton);
 	} finally {
 		signinButton.disabled = false;
@@ -2362,7 +2376,7 @@ async function handleMiauth() {
 	let instanceUrl;
 	try {
 		const raw = instanceInput.value.trim();
-		if (raw === '') throw new Error('インスタンス URL を入力してください。');
+		if (raw === '') throw new Error('サーバーを入力してください。');
 		instanceUrl = normalizeInstanceUrl(raw);
 	} catch (error) {
 		showError(String(error?.message ?? error), miauthButton);
@@ -2390,7 +2404,7 @@ async function handleMiauth() {
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
-			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
+			? `サーバーに接続できませんでした。サーバー名とネットワークを確認してください。（${error.message}）`
 			: String(error?.message ?? error), miauthButton);
 	} finally {
 		setMiauthStatus(null);
@@ -2409,7 +2423,7 @@ async function handleSubmit(event) {
 		const token = tokenInput.value.trim();
 
 		if (token === '') {
-			// フォームの既定 submit（インスタンス URL 欄での Enter 等）はプライマリの
+			// フォームの既定 submit（サーバー欄での Enter 等）はプライマリの
 			// パスワードログインに流す（Plan 0008 項目3: パスワードが主、トークンは手動の従）。
 			// URL の検証は handlePasswordSignin 側で行い、エラーもそちらのボタン脇に出す
 			connectButton.disabled = false;
@@ -2421,7 +2435,7 @@ async function handleSubmit(event) {
 		location.reload();
 	} catch (error) {
 		showError(error instanceof TypeError
-			? `インスタンスに接続できませんでした。URL とネットワークを確認してください。（${error.message}）`
+			? `サーバーに接続できませんでした。サーバー名とネットワークを確認してください。（${error.message}）`
 			: String(error?.message ?? error), connectButton);
 		connectButton.disabled = false;
 	}
@@ -2446,16 +2460,11 @@ function showLauncher() {
 		signupButton.addEventListener('click', () => {
 			window.open(SIGNUP_GUIDE_URL, '_blank', 'noopener');
 		});
-		// MiAuth 側の URL 欄は ID/PW 側と同じ値を引き回す（読み取りは #instance-url に一本化し、
-		// どちらに入力しても相互に反映する）
-		instanceInput.addEventListener('input', () => {
-			if (miauthInstanceInput.value !== instanceInput.value) miauthInstanceInput.value = instanceInput.value;
-		});
-		miauthInstanceInput.addEventListener('input', () => {
-			if (instanceInput.value !== miauthInstanceInput.value) instanceInput.value = miauthInstanceInput.value;
-			// プログラム的な代入は input イベントを発火しないため、2FA コードの無効化もここで行う
-			signinOtpInput.value = '';
-			signinOtpRow.hidden = true;
+		// ログインのタブの中の画面切り替え。戻るときは MiAuth の承認待ちも打ち切る
+		loginStartButton.addEventListener('click', () => showConnectView('signin'));
+		connectBackButton.addEventListener('click', () => {
+			if (miauthButton.dataset.waiting === '1') miauthCancelled = true;
+			showConnectView('start');
 		});
 		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
 		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
