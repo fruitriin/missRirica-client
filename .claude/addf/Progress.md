@@ -643,3 +643,12 @@ App Store: App のプライバシー公開・新機能の文面差し替え・va
 **次の自分へ**: 手直しが終わったら、push → ビルド 20 を TestFlight / FAD → App Store 2.0.0 の紐付けを 20 に →
 審査メモ（App Store・Play・docs/store-listing.md・store/listing/notes.txt）を新しいログイン手順に。オーナーの了承待ち。
 **気になっていること**: dev1 に試験ユーザー totptest01 が残っている。dev2 は起動したまま
+
+##### 2026-12-03 19:52 — App Store 2.0.0 を審査に提出（ビルド 20）
+**やったこと**: Riricaメニューの手直し（89e907a138・50c914630e・c451b91d53・2d4341f64f）を入れたビルド 20 を
+TestFlight / FAD に配布。Riricaメニューの画面を撮り直し（bc25a16d8f）、App Store の画像・審査メモ（新しいログイン手順、
+ja+en）を更新、ビルド 20 を紐付けて asc review submit（submission 8e1b62d4…、WAITING_FOR_REVIEW）。
+Play は 6 枚目の画像とログイン手順（500 字上限のため短縮版）を更新済み。
+**次の自分へ**: Play は 12/4 12:11 以降に AAB（ビルド 20 相当の versionCode を確認）で内部テスト or 製品版のリリースを作り、
+store/listing/play-release-notes.txt を貼って審査に送信。App Store の審査結果を待つ。
+**気になっていること**: Play の管理対象の公開がオフ。versionCode が 20000 固定のままなので Play 提出前に上げる要否を確認
