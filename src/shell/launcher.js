@@ -1670,24 +1670,43 @@ function buildTransferGuide(accounts) {
 
 // アカウントタブ上部の「すべてのアカウントの通知の文面（既定）」パネル
 /**
- * サーバーごとの表示バージョン（frontend variant）の手動選択（Plan 0009 項目4）。
+ * 動作バージョンの選択肢の並び順: 本家（upstream の版。新しい順）→ io → そのほかはアルファベット順
+ */
+function compareVariantNames(a, b) {
+	const rank = (name) => (/^\d/.test(name) ? 0 : name === 'io' ? 1 : 2);
+	const ra = rank(a);
+	const rb = rank(b);
+	if (ra !== rb) return ra - rb;
+	if (ra === 0) return b.localeCompare(a, undefined, { numeric: true });
+	return a.localeCompare(b);
+}
+
+/**
+ * サーバーごとの動作バージョン（frontend variant）の手動選択（Plan 0009 項目4）。
  * 既定は「自動」（/api/meta の版から判定）。taiyme のように版から見分けられない fork や、
  * 自動判定が合わないときに手で選ぶ。選んだ値はそのサーバーの全アカウントに保存し、
- * frontendVariantManual が付いている間は自動判定で上書きしない
+ * frontendVariantManual が付いている間は自動判定で上書きしない。
+ * 自動以外を選んでいる間は、サーバーと違う版で動かす危うさを赤字で知らせる
  */
 function buildVariantPicker(instanceUrl, entries) {
+	const wrap = document.createElement('div');
+	wrap.className = 'variant-picker-wrap';
 	const row = document.createElement('label');
 	row.className = 'variant-picker';
 	const caption = document.createElement('span');
-	caption.textContent = '表示バージョン';
+	caption.textContent = '動作バージョン';
 	const select = document.createElement('select');
+	const warning = document.createElement('p');
+	warning.className = 'variant-warning';
+	warning.textContent = 'サーバーと異なるバージョンを選択すると、いかなる不具合についても保証できません。';
 	const manual = entries.find((e) => e.frontendVariantManual === true)?.frontendVariant ?? null;
+	warning.hidden = manual == null;
 	const autoOption = document.createElement('option');
 	autoOption.value = '';
 	autoOption.textContent = `自動${entries[0]?.frontendVariant && manual == null ? `（${entries[0].frontendVariant}）` : ''}`;
 	select.appendChild(autoOption);
 	fetch('/ririca-assets.json').then((r) => r.json()).then((assets) => {
-		const names = Object.keys(assets.variants ?? {}).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }));
+		const names = Object.keys(assets.variants ?? {}).sort(compareVariantNames);
 		for (const name of names) {
 			const option = document.createElement('option');
 			option.value = name;
@@ -1697,6 +1716,7 @@ function buildVariantPicker(instanceUrl, entries) {
 		select.value = manual ?? '';
 	}).catch(() => { /* 一覧が読めなければ「自動」だけ */ });
 	select.addEventListener('change', () => {
+		warning.hidden = select.value === '';
 		const value = select.value;
 		for (const entry of loadAccounts().filter((a) => a.instanceUrl === instanceUrl)) {
 			if (value === '') {
@@ -1709,10 +1729,11 @@ function buildVariantPicker(instanceUrl, entries) {
 			}
 			upsertAccount(entry);
 		}
-		showSystemToast(value === '' ? '表示バージョンを自動に戻しました（次に開いたときに判定します）' : `表示バージョンを ${value} にしました（次に開いたときから使います）`);
+		showSystemToast(value === '' ? '動作バージョンを自動に戻しました（次に開いたときに判定します）' : `動作バージョンを ${value} にしました（次に開いたときから使います）`);
 	});
 	row.append(caption, select);
-	return row;
+	wrap.append(row, warning);
+	return wrap;
 }
 
 /** エラー報告のオン/オフ（Plan 0013）。既定オフで、オンにした端末だけ Sentry へ送る */
@@ -2239,7 +2260,7 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
 	try {
 		const assets = await (await fetch('/ririca-assets.json')).json();
-		// 同じサーバーで表示バージョンを手で選んでいれば、それを引き継ぐ（Plan 0009 項目4）
+		// 同じサーバーで動作バージョンを手で選んでいれば、それを引き継ぐ（Plan 0009 項目4）
 		const manual = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.frontendVariantManual === true);
 		if (manual?.frontendVariant != null && assets.variants[manual.frontendVariant] != null) {
 			entry.frontendVariant = manual.frontendVariant;
