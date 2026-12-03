@@ -1,0 +1,7 @@
+MissRirica is a client app for Misskey, a decentralized social network.
+How to sign in with the review account:
+1. On the first screen, tap "ログイン" (Log in)
+2. Enter misskey.systems in "サーバー" (Server)
+3. Enter the username and password (from the sign-in information) and tap "ログイン" (Log in)
+4. If asked to allow notifications, choose either option
+5. The timeline appears
