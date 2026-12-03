@@ -608,3 +608,11 @@ dev2 の 2 アカウント追加・dev1 を 2026.11.1 固定・別名 misskey./s
 **次の自分へ**: ビルド完了 → build:shell → upload-sourcemaps → sync → シミュレータ 2 台に再インストール →
 prep-ledger → 撮影（store/screenshots 上書き）→ render.mjs → コミット。
 **気になっていること**: 撮影後 dev2（db-stats-widget の環境）を止めるかはオーナーに確認
+
+##### 2026-12-03 19:00 — 撮り直しと v1 の描き直しが完了（c0f4318022）
+**やったこと**: 全 variant 作り直し（12/12。io は fork 69bda8c18a の vite.config.ts が io の sourcemap: true と衝突 →
+「hidden 指定時だけ hidden、ほかは io のまま true」で解いて rerere に記録）。build:shell → ソースマップ 12 本を Sentry へ。
+サブエージェントが素撮り 10 枚を撮り直し、render.mjs で v1 を描き直した。
+**次の自分へ**: 未 push: ririca-main-* 12 本（fork、force）と 2.0。TestFlight / FAD 未配布。dev2（db-stats-widget）は起動したまま。
+iPhone の 07 はアプリ内の ActionSheet（URL スキーム経由）で撮った。共有シート拡張の画面は別物（汎用アイコン）。
+**気になっていること**: iPad の 02（アカウント切り替え）はポップアップが小さく弱い。zsh の `set -- $f` は単語分割しない（引数が空になった）
