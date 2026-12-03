@@ -1971,19 +1971,36 @@ function setupFaqDialog() {
 	const openButton = document.getElementById('faq-open');
 	const closeButton = document.getElementById('faq-close');
 	if (dialog == null || openButton == null || closeButton == null) return;
-	openButton.addEventListener('click', () => {
+	// 閉じたときにフォーカスを戻す先（開いたボタン）
+	let opener = openButton;
+	/** パネルを開く。itemId を渡すと、その質問だけを開いた状態で見せる */
+	const openFaq = (from, itemId) => {
+		opener = from;
+		const target = itemId == null ? null : document.getElementById(itemId);
+		if (target != null) {
+			for (const item of dialog.querySelectorAll('details')) item.open = item === target;
+		}
 		if (typeof dialog.showModal === 'function') dialog.showModal();
 		else dialog.setAttribute('open', '');
-		// 開いたら閉じるボタンに置く（スクリーンリーダーで最初に閉じ方が分かるように）
-		closeButton.focus();
-	});
+		if (target != null) {
+			target.scrollIntoView({ block: 'nearest' });
+			target.querySelector('summary')?.focus();
+		} else {
+			// 開いたら閉じるボタンに置く（スクリーンリーダーで最初に閉じ方が分かるように）
+			closeButton.focus();
+		}
+	};
+	openButton.addEventListener('click', () => openFaq(openButton));
+	// 入力画面の「パスキー認証は不可能です」の横の i マーク: パスキーの質問を開いた状態で出す
+	const passkeyInfo = document.getElementById('passkey-info');
+	passkeyInfo?.addEventListener('click', () => openFaq(passkeyInfo, 'faq-passkey'));
 	closeButton.addEventListener('click', () => dialog.close());
 	// 背景（パネルの外）のタップで閉じる。パネルの中のクリックは dialog 自身には届かない
 	// （.faq-sheet が dialog の中身を覆っているため、target が dialog なら外側）
 	dialog.addEventListener('click', (event) => {
 		if (event.target === dialog) dialog.close();
 	});
-	dialog.addEventListener('close', () => openButton.focus());
+	dialog.addEventListener('close', () => opener.focus());
 }
 
 // ログインのタブの最初の画面だけ、ボタンを画面の縦の中央あたりに置く配置にする

@@ -598,6 +598,30 @@
 .launcher-signin-note {
 	margin: -4px 0 4px;
 }
+/* 注記の横の i マーク（押すとよくある質問の該当の質問を開く） */
+.note-info {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 1.35em;
+	height: 1.35em;
+	margin-left: 6px;
+	padding: 0;
+	border: 1px solid currentColor;
+	border-radius: 50%;
+	background: transparent;
+	color: inherit;
+	font: italic 600 0.85em/1 Georgia, 'Times New Roman', serif;
+	vertical-align: -0.15em;
+	cursor: pointer;
+}
+/* タップしやすいよう、見た目より広く押せる範囲を取る */
+.note-info::after {
+	content: '';
+	position: absolute;
+	inset: -10px;
+}
 
 /* ログインのタブの最初の画面（ログイン / 新規登録の 2 ボタン + よくある質問） */
 .connect-start {

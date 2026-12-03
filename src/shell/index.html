@@ -34,6 +34,41 @@
 				<div id="notify-list"></div>
 			</section>
 			<section id="tab-connect" hidden>
+				<!-- よくある質問のパネルは最初の画面の外に置く（入力画面の i マークからも開くため。最初の画面は入力画面で非表示になる） -->
+				<dialog id="faq-dialog" class="launcher-faq-dialog" aria-labelledby="faq-title">
+					<div class="faq-sheet">
+						<header class="faq-header">
+							<h2 id="faq-title">よくある質問</h2>
+							<button id="faq-close" type="button" class="faq-close" aria-label="よくある質問を閉じる"><span aria-hidden="true">✕</span></button>
+						</header>
+						<div class="faq-body">
+							<details class="launcher-faq-item">
+								<summary>アカウントを作るには？</summary>
+								<p>「新規登録」を押すと、Misskey のサーバーの一覧（servers.misskey.ink）がブラウザで開きます。一覧から登録先を選び、そのサーバーの Web サイトで登録してから、ここでログインしてください。</p>
+							</details>
+							<details class="launcher-faq-item">
+								<summary>2 段階認証を設定していてもログインできますか？</summary>
+								<p>できます。2 段階認証（認証アプリのワンタイムパスワード）を設定しているアカウントでは、パスワードを送ったあとに確認コードの入力欄が出ます。認証アプリに表示されている 6 桁の数字を入力して、もう一度「ログイン」を押してください。</p>
+							</details>
+							<details id="faq-passkey" class="launcher-faq-item">
+								<summary>パスキーでログインできますか？</summary>
+								<p>できません。パスキーは各サーバーの Web サイトに結び付いているため、アプリからは使えない仕組みです。ユーザー名とパスワードでログインしてください。</p>
+							</details>
+							<details class="launcher-faq-item">
+								<summary>パスキーしか登録していない場合は？</summary>
+								<p>Misskey では、パスキー（セキュリティキー）を登録する前に 2 段階認証（認証アプリ）を有効にする仕組みになっています。そのため、パスキーを登録したアカウントでは認証アプリも設定済みです。ユーザー名・パスワードと、認証アプリに表示される確認コードでログインできます。「パスワードレスログイン」をオンにしていても、この方法でログインできます。</p>
+							</details>
+							<details class="launcher-faq-item">
+								<summary>認証アプリが手元にないときは？</summary>
+								<p>2 段階認証を有効にしたときに表示されたバックアップコードを、確認コードの欄に入力してもログインできます（1 つのコードは 1 回だけ使えます）。</p>
+							</details>
+							<details class="launcher-faq-item">
+								<summary>パスワードを忘れたときは？</summary>
+								<p>サーバーの Web サイトのログイン画面にある「パスワードを忘れた」から再設定できます（確認済みのメールアドレスを登録している場合）。</p>
+							</details>
+						</div>
+					</div>
+				</dialog>
 				<!-- 最初の画面: ログインと新規登録のボタンだけを置き、詳しい説明はよくある質問へ畳む。
 				     ボタンは画面の縦の中央あたりに置き、よくある質問はその下（画面の下寄り）に置く
 				     （#launcher.is-connect-start のときの配置。launcher.css） -->
@@ -48,40 +83,6 @@
 					<!-- よくある質問は画面の上に重なるパネル（dialog）で開き、周りのボタンを動かさない。
 					     Esc・閉じるボタン・背景のタップで閉じる（launcher.js の setupFaqDialog） -->
 					<button id="faq-open" type="button" class="launcher-faq-open" aria-haspopup="dialog" aria-controls="faq-dialog">よくある質問</button>
-					<dialog id="faq-dialog" class="launcher-faq-dialog" aria-labelledby="faq-title">
-						<div class="faq-sheet">
-							<header class="faq-header">
-								<h2 id="faq-title">よくある質問</h2>
-								<button id="faq-close" type="button" class="faq-close" aria-label="よくある質問を閉じる"><span aria-hidden="true">✕</span></button>
-							</header>
-							<div class="faq-body">
-								<details class="launcher-faq-item">
-									<summary>アカウントを作るには？</summary>
-									<p>「新規登録」を押すと、Misskey のサーバーの一覧（servers.misskey.ink）がブラウザで開きます。一覧から登録先を選び、そのサーバーの Web サイトで登録してから、ここでログインしてください。</p>
-								</details>
-								<details class="launcher-faq-item">
-									<summary>2 段階認証を設定していてもログインできますか？</summary>
-									<p>できます。2 段階認証（認証アプリのワンタイムパスワード）を設定しているアカウントでは、パスワードを送ったあとに確認コードの入力欄が出ます。認証アプリに表示されている 6 桁の数字を入力して、もう一度「ログイン」を押してください。</p>
-								</details>
-								<details class="launcher-faq-item">
-									<summary>パスキーでログインできますか？</summary>
-									<p>できません。パスキーは各サーバーの Web サイトに結び付いているため、アプリからは使えない仕組みです。ユーザー名とパスワードでログインしてください。</p>
-								</details>
-								<details class="launcher-faq-item">
-									<summary>パスキーしか登録していない場合は？</summary>
-									<p>Misskey では、パスキー（セキュリティキー）を登録する前に 2 段階認証（認証アプリ）を有効にする仕組みになっています。そのため、パスキーを登録したアカウントでは認証アプリも設定済みです。ユーザー名・パスワードと、認証アプリに表示される確認コードでログインできます。「パスワードレスログイン」をオンにしていても、この方法でログインできます。</p>
-								</details>
-								<details class="launcher-faq-item">
-									<summary>認証アプリが手元にないときは？</summary>
-									<p>2 段階認証を有効にしたときに表示されたバックアップコードを、確認コードの欄に入力してもログインできます（1 つのコードは 1 回だけ使えます）。</p>
-								</details>
-								<details class="launcher-faq-item">
-									<summary>パスワードを忘れたときは？</summary>
-									<p>サーバーの Web サイトのログイン画面にある「パスワードを忘れた」から再設定できます（確認済みのメールアドレスを登録している場合）。</p>
-								</details>
-							</div>
-						</div>
-					</dialog>
 				</div>
 				<!-- 「ログイン」を押したあとの画面 -->
 				<div id="connect-signin" hidden>
@@ -107,7 +108,7 @@
 							<!-- バックアップコード（英数字）も受け付けるため inputmode は numeric にしない -->
 							<input id="signin-otp" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" placeholder="認証アプリの 6 桁の数字">
 						</label>
-						<p class="launcher-note launcher-signin-note">2 段階認証にも対応しています<br>パスキー認証は不可能です</p>
+						<p class="launcher-note launcher-signin-note">2 段階認証にも対応しています<br>パスキー認証は不可能です<button id="passkey-info" type="button" class="note-info" aria-label="パスキーについてのよくある質問を開く" aria-haspopup="dialog" aria-controls="faq-dialog">i</button></p>
 						<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
 						<details class="launcher-alt">
 							<summary>ほかの方法でログイン</summary>
