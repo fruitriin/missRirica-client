@@ -119,7 +119,7 @@ function mirrorAccountsForShareSheet(accounts) {
 	if (plugin?.syncAccounts == null) return;
 	const mirrored = accounts.map((a) => {
 		let host = '';
-		try { host = new URL(a.instanceUrl).host; } catch { /* 不正 URL は空のまま */ }
+		host = displayHost(a.instanceUrl);
 		return {
 			id: a.id,
 			label: a.name ? `${a.name}（@${a.username}）` : `@${a.username}`,
@@ -539,6 +539,22 @@ async function detectVariant(instanceUrl, variants) {
 // （ririca-idb-profile::<url>）への退避・復元に格上げした
 
 const PROFILE_PREFIX = 'ririca:profile:';
+
+/**
+ * 画面に出すサーバーのドメイン。ストアのスクリーンショット用に、開発サーバーのドメイン
+ * （dev1.localhost:3080 など）を見栄えのよい名前に差し替えられる（2026-12-03 オーナー要望）。
+ * localStorage の ririca:screenshotHostAlias に {"dev1.localhost:3080": "missririca.com"} の形で入れたときだけ効く。
+ * 通信やデータには影響しない（表示だけ）
+ */
+function displayHost(instanceUrl) {
+	let host = '';
+	try { host = new URL(instanceUrl).host; } catch { return ''; }
+	try {
+		const alias = JSON.parse(localStorage.getItem('ririca:screenshotHostAlias') ?? 'null');
+		if (alias != null && typeof alias[host] === 'string') return alias[host];
+	} catch { /* 不正な値は無視 */ }
+	return host;
+}
 
 function listFrontendKeys() {
 	const keys = [];
@@ -1613,7 +1629,7 @@ function buildTransferGuide(accounts) {
 		button.type = 'button';
 		button.className = 'transfer-open';
 		let host = '';
-		try { host = new URL(entry.instanceUrl).host; } catch { /* 表示用のみ */ }
+		host = displayHost(entry.instanceUrl);
 		const name = entry.name ? `${entry.name}（@${entry.username}）` : `@${entry.username}`;
 		const how = entry.tokenKind === 'native' ? 'バックアップから復元' : 'インポート';
 		button.textContent = `${name} — ${host} の設定を開く（${how}）`;
@@ -1939,7 +1955,7 @@ function renderAccountList() {
 		const heading = document.createElement('h2');
 		heading.className = 'account-group-heading';
 		const headingText = document.createElement('span');
-		headingText.textContent = new URL(instanceUrl).host;
+		headingText.textContent = displayHost(instanceUrl);
 		heading.appendChild(headingText);
 		if (serverOrder.length > 1) {
 			const index = serverOrder.indexOf(instanceUrl);
@@ -2549,7 +2565,7 @@ async function maybeCompressShareVideo(image) {
 // window.prompt の番号選択にフォールバックする
 async function pickShareAccount(accounts) {
 	const labels = accounts.map((a) => {
-		const host = new URL(a.instanceUrl).host;
+		const host = displayHost(a.instanceUrl);
 		return a.name ? `${a.name}（@${a.username}）— ${host}` : `@${a.username} — ${host}`;
 	});
 	const sheet = window.Capacitor?.Plugins?.ActionSheet;
