@@ -1,4 +1,5 @@
 import Foundation
+import AVFoundation
 import Capacitor
 
 /// Share Extension が App Group に置いた共有ペイロードをシェル（JS）へ渡す
@@ -16,6 +17,8 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		CAPPluginMethod(name: "consumePendingShare", returnType: CAPPluginReturnPromise),
 		CAPPluginMethod(name: "syncAccounts", returnType: CAPPluginReturnPromise),
 		CAPPluginMethod(name: "uploadShareFile", returnType: CAPPluginReturnPromise),
+		CAPPluginMethod(name: "estimateVideoCompression", returnType: CAPPluginReturnPromise),
+		CAPPluginMethod(name: "compressVideo", returnType: CAPPluginReturnPromise),
 	]
 
 	static let appGroup = "group.space.riinswork.missririca"
@@ -149,6 +152,82 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 				}
 			} catch {
 				call.reject("アップロードに失敗しました: \(error.localizedDescription)")
+			}
+		}
+	}
+
+	// MARK: - 動画の圧縮（アップロード前。Cloudflare の 100MB 上限などに収めるため）
+
+	/// 圧縮の選択肢（解像度の上限 → AVFoundation の書き出し設定）
+	static let videoPresets: [(id: String, label: String, preset: String)] = [
+		("1080p", "1080p", AVAssetExportPreset1920x1080),
+		("720p", "720p", AVAssetExportPreset1280x720),
+		("540p", "540p", AVAssetExportPreset960x540),
+		("480p", "480p", AVAssetExportPreset640x480),
+	]
+
+	private func inboxFile(_ name: String?) -> URL? {
+		guard let name, !name.contains("/"), !name.contains(".."),
+			  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroup) else { return nil }
+		let url = container.appendingPathComponent(Self.inboxDir, isDirectory: true).appendingPathComponent(name)
+		return FileManager.default.fileExists(atPath: url.path) ? url : nil
+	}
+
+	/// 動画の長さと、各画質で圧縮したときの予想サイズを返す（書き出す前に AVFoundation が見積もる）。
+	/// 戻り値: { duration, options: [{ id, label, bytes }] }（元の解像度より大きい設定と、使えない設定は含めない）
+	@objc func estimateVideoCompression(_ call: CAPPluginCall) {
+		guard let fileURL = inboxFile(call.getString("name")) else {
+			call.reject("共有されたファイルが見つかりません")
+			return
+		}
+		Task {
+			let asset = AVURLAsset(url: fileURL)
+			let duration = (try? await asset.load(.duration).seconds) ?? 0
+			var options: [[String: Any]] = []
+			for item in Self.videoPresets {
+				guard let session = AVAssetExportSession(asset: asset, presetName: item.preset) else { continue }
+				session.outputFileType = .mp4
+				if let bytes = try? await session.estimatedOutputFileLengthInBytes, bytes > 0 {
+					options.append(["id": item.id, "label": item.label, "bytes": bytes])
+				}
+			}
+			call.resolve(["duration": duration, "options": options])
+		}
+	}
+
+	/// 動画を選んだ画質で圧縮し、inbox の元のファイルを置き換える。進み具合は "compressProgress" で通知する。
+	/// 戻り値: { name, size, type }
+	@objc func compressVideo(_ call: CAPPluginCall) {
+		guard let fileURL = inboxFile(call.getString("name")),
+			  let item = Self.videoPresets.first(where: { $0.id == call.getString("preset") }) else {
+			call.reject("引数が不正です")
+			return
+		}
+		Task {
+			let asset = AVURLAsset(url: fileURL)
+			guard let session = AVAssetExportSession(asset: asset, presetName: item.preset) else {
+				call.reject("この動画はこの画質で圧縮できません")
+				return
+			}
+			let outName = "\(UUID().uuidString).mp4"
+			let outURL = fileURL.deletingLastPathComponent().appendingPathComponent(outName)
+			let progressTask = Task { [weak self] in
+				for await state in session.states(updateInterval: 0.5) {
+					if case .exporting(let progress) = state {
+						self?.notifyListeners("compressProgress", data: ["progress": progress.fractionCompleted])
+					}
+				}
+			}
+			do {
+				try await session.export(to: outURL, as: .mp4)
+				progressTask.cancel()
+				let size = (try? outURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+				try? FileManager.default.removeItem(at: fileURL)
+				call.resolve(["name": outName, "size": size, "type": "video/mp4"])
+			} catch {
+				progressTask.cancel()
+				try? FileManager.default.removeItem(at: outURL)
+				call.reject("圧縮に失敗しました: \(error.localizedDescription)")
 			}
 		}
 	}

@@ -2400,6 +2400,67 @@ async function uploadShareImage(entry, image) {
 	return json.id;
 }
 
+// ---- 共有動画の圧縮（アップロード前。2026-12-03 オーナー要望） ----
+// Cloudflare の無料プランは 1 回の送信が 100MB まで（超えると送信途中で接続が切られる）。
+// 余裕を持たせた 95MB を超える動画は、画質ごとの予想サイズを見せて圧縮するか選んでもらう
+const SHARE_UPLOAD_LIMIT_BYTES = 95 * 1024 * 1024;
+
+const formatMb = (bytes) => `${Math.max(1, Math.round(bytes / 1024 / 1024))}MB`;
+
+/** 圧縮中の進み具合を画面の下に出す（トーストは更新できないので専用の表示） */
+function showCompressProgress() {
+	const el = document.createElement('div');
+	el.setAttribute('style', 'position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);z-index:2147483646;padding:12px 14px;border-radius:12px;background:#1f2d23;color:#e4ebe2;font:14px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4)');
+	el.textContent = '動画を圧縮しています…';
+	document.body.appendChild(el);
+	return {
+		update(fraction) { el.textContent = `動画を圧縮しています… ${Math.round(fraction * 100)}%`; },
+		remove() { el.remove(); },
+	};
+}
+
+/**
+ * 上限を超える動画なら、画質ごとの予想サイズを ActionSheet で見せて圧縮するか選んでもらう。
+ * 戻り値: 送るファイル（圧縮したら置き換わる）、または null（この動画は添付しない）
+ */
+async function maybeCompressShareVideo(image) {
+	const plugin = window.Capacitor?.Plugins?.RiricaShare;
+	const sheet = window.Capacitor?.Plugins?.ActionSheet;
+	if (!String(image.type ?? '').startsWith('video/') || typeof image.size !== 'number'
+		|| image.size <= SHARE_UPLOAD_LIMIT_BYTES || plugin?.estimateVideoCompression == null || sheet?.showActions == null) {
+		return image;
+	}
+	let estimate = null;
+	try {
+		estimate = await plugin.estimateVideoCompression({ name: image.name });
+	} catch { /* 見積もれなければ、そのまま送るか選んでもらうだけにする */ }
+	// 元より小さくなるものだけを候補にする
+	const options = (estimate?.options ?? []).filter((o) => typeof o.bytes === 'number' && o.bytes < image.size);
+	const actions = [
+		...options.map((o) => ({ title: `${o.label} で圧縮（約 ${formatMb(o.bytes)}${o.bytes > SHARE_UPLOAD_LIMIT_BYTES ? '・まだ上限超え' : ''}）` })),
+		{ title: `そのまま送る（${formatMb(image.size)}・失敗するかも）` },
+		{ title: 'この動画は添付しない', style: 'DESTRUCTIVE' },
+	];
+	const { index } = await sheet.showActions({
+		title: `動画が約 ${formatMb(image.size)} あります`,
+		message: `サーバーの上限（目安 ${formatMb(SHARE_UPLOAD_LIMIT_BYTES)}）を超えると送れません。画質を落として圧縮できます`,
+		options: actions,
+	});
+	if (index < 0 || index === actions.length - 1) return null;
+	if (index === options.length) return image;
+	const chosen = options[index];
+	const progress = showCompressProgress();
+	const listener = await plugin.addListener?.('compressProgress', (e) => progress.update(e?.progress ?? 0));
+	try {
+		const result = await plugin.compressVideo({ name: image.name, preset: chosen.id });
+		showSystemToast(`動画を ${chosen.label} に圧縮しました（${formatMb(image.size)} → ${formatMb(result.size)}）`);
+		return { ...image, name: result.name, size: result.size, type: result.type };
+	} finally {
+		progress.remove();
+		listener?.remove?.();
+	}
+}
+
 // 共有先アカウントを選ぶ。ネイティブは ActionSheet、プラグインが無い開発プレビューは
 // window.prompt の番号選択にフォールバックする
 async function pickShareAccount(accounts) {
@@ -2470,14 +2531,17 @@ async function routeShare() {
 	pendingNativeImages = null;
 	if (images != null && images.length > 0) {
 		let current = null;
-		showSystemToast(`添付ファイルをアップロードしています…（${images.length}件）`);
 		try {
 			const fileIds = [];
-			for (const image of images) {
+			for (const original of images) {
+				// 上限を超える動画は、送る前に圧縮するか選んでもらう（null = この動画は添付しない）
+				const image = await maybeCompressShareVideo(original);
+				if (image == null) continue;
 				current = image;
+				showSystemToast(`添付ファイルをアップロードしています…（${images.indexOf(original) + 1}/${images.length}）`);
 				fileIds.push(await uploadShareImage(target, image));
 			}
-			query.set('fileIds', fileIds.join(','));
+			if (fileIds.length > 0) query.set('fileIds', fileIds.join(','));
 		} catch (error) {
 			// 大きなファイルは、サーバーの手前（Cloudflare の無料プランは 1 回 100MB まで、nginx の
 			// client_max_body_size など）が送信の途中で接続を切ることがあり、iOS では 413 ではなく
