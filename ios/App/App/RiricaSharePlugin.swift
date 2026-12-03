@@ -62,7 +62,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 
 		var share: [String: Any] = [:]
 		// account は拡張のシート内で選ばれた台帳 entry の id
-		for key in ["text", "url", "title", "account"] {
+		for key in ["text", "url", "title", "account", "notice"] {
 			if let value = payload[key] as? String, !value.isEmpty { share[key] = value }
 		}
 
@@ -99,6 +99,8 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		case "gif": return "image/gif"
 		case "webp": return "image/webp"
 		case "heic", "heif": return "image/heic"
+		case "mp4", "m4v": return "video/mp4"
+		case "mov": return "video/quicktime"
 		default: return "application/octet-stream"
 		}
 	}

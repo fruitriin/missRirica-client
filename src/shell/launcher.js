@@ -2338,6 +2338,9 @@ function stashShare(urlShare, nativeShare) {
 		if (Array.isArray(nativeShare.images) && nativeShare.images.length > 0) {
 			pendingNativeImages = nativeShare.images;
 		}
+		if (nativeShare.notice === 'movieTooLarge') {
+			showSystemToast('動画が大きすぎるため添付できませんでした（100MB まで）');
+		}
 	}
 	if (share.text == null && share.url == null && share.title == null && pendingNativeImages == null) return false;
 	sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
@@ -2460,7 +2463,7 @@ async function routeShare() {
 	const images = pendingNativeImages;
 	pendingNativeImages = null;
 	if (images != null && images.length > 0) {
-		showSystemToast(`画像をアップロードしています…（${images.length}件）`);
+		showSystemToast(`添付ファイルをアップロードしています…（${images.length}件）`);
 		try {
 			const fileIds = [];
 			for (const image of images) {
@@ -2468,7 +2471,7 @@ async function routeShare() {
 			}
 			query.set('fileIds', fileIds.join(','));
 		} catch (error) {
-			showSystemToast(`画像のアップロードに失敗しました（${String(error?.message ?? error)}）。テキストのみで続行します`);
+			showSystemToast(`添付ファイルのアップロードに失敗しました（${String(error?.message ?? error)}）。テキストのみで続行します`);
 		}
 	}
 
