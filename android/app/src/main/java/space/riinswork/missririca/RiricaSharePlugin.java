@@ -59,9 +59,12 @@ public class RiricaSharePlugin extends Plugin {
 				if (!value.isEmpty()) share.put(key, value);
 			}
 
+			// ファイルの実体は渡さない（大きな動画を base64 でブリッジに通さないため）。
+			// 名前・種類・大きさだけを返し、アップロードは uploadShareFile がネイティブで行う
 			File inbox = new File(getContext().getFilesDir(), INBOX_DIR);
 			JSONArray names = payload.optJSONArray("images");
 			JSArray images = new JSArray();
+			java.util.HashSet<String> keep = new java.util.HashSet<>();
 			if (names != null) {
 				for (int i = 0; i < names.length(); i++) {
 					String name = names.optString(i, "");
@@ -69,20 +72,18 @@ public class RiricaSharePlugin extends Plugin {
 					if (name.isEmpty() || name.contains("/") || name.contains("..")) continue;
 					File file = new File(inbox, name);
 					if (!file.isFile()) continue;
-					byte[] bytes = readAll(file);
-					if (bytes == null) continue;
 					JSObject image = new JSObject();
 					image.put("name", name);
 					image.put("type", mimeType(name));
-					image.put("data", Base64.encodeToString(bytes, Base64.NO_WRAP));
+					image.put("size", file.length());
 					images.put(image);
-					file.delete();
+					keep.add(name);
 				}
 			}
-			// 消し残り（前回クラッシュ等）も掃除する
+			// 今回の共有以外の消し残り（前回クラッシュ等）は掃除する
 			File[] leftovers = inbox.listFiles();
 			if (leftovers != null) {
-				for (File file : leftovers) file.delete();
+				for (File file : leftovers) if (!keep.contains(file.getName())) file.delete();
 			}
 			if (images.length() > 0) share.put("images", images);
 
@@ -92,6 +93,80 @@ public class RiricaSharePlugin extends Plugin {
 			result.put("share", JSObject.NULL);
 			call.resolve(result);
 		}
+	}
+
+	/**
+	 * 共有で受け取ったファイルを、選んだアカウントのドライブへネイティブでアップロードする。
+	 * 本文はファイルから少しずつ読んで送る（チャンク転送）ので、アプリ側の大きさの上限は無い。
+	 * 引数: name（inbox のファイル名）、instanceUrl、token。成功で { id }、失敗はサーバーのエラーを伝える
+	 */
+	@PluginMethod
+	public void uploadShareFile(PluginCall call) {
+		String name = call.getString("name");
+		String instanceUrl = call.getString("instanceUrl");
+		String token = call.getString("token");
+		if (name == null || name.contains("/") || name.contains("..") || instanceUrl == null || token == null) {
+			call.reject("引数が不正です");
+			return;
+		}
+		File file = new File(new File(getContext().getFilesDir(), INBOX_DIR), name);
+		if (!file.isFile()) {
+			call.reject("共有されたファイルが見つかりません");
+			return;
+		}
+		new Thread(() -> {
+			java.net.HttpURLConnection conn = null;
+			try {
+				String boundary = "ririca-" + java.util.UUID.randomUUID();
+				java.net.URL url = new java.net.URL(instanceUrl.replaceAll("/+$", "") + "/api/drive/files/create");
+				conn = (java.net.HttpURLConnection) url.openConnection();
+				conn.setRequestMethod("POST");
+				conn.setDoOutput(true);
+				conn.setChunkedStreamingMode(1 << 16);
+				conn.setConnectTimeout(30_000);
+				conn.setReadTimeout(600_000);
+				conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+				try (java.io.OutputStream out = new java.io.BufferedOutputStream(conn.getOutputStream());
+					 InputStream in = new FileInputStream(file)) {
+					java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
+					out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"i\"\r\n\r\n" + token + "\r\n").getBytes(utf8));
+					out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n"
+						+ "Content-Type: " + mimeType(name) + "\r\n\r\n").getBytes(utf8));
+					byte[] buffer = new byte[1 << 16];
+					int n;
+					while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+					out.write(("\r\n--" + boundary + "--\r\n").getBytes(utf8));
+				}
+				int status = conn.getResponseCode();
+				InputStream body = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+				String text = body != null ? new String(readStream(body), java.nio.charset.StandardCharsets.UTF_8) : "";
+				JSONObject json = null;
+				try { json = new JSONObject(text); } catch (Exception ignored) { }
+				if (status >= 200 && status < 300 && json != null && json.has("id")) {
+					file.delete();
+					JSObject result = new JSObject();
+					result.put("id", json.getString("id"));
+					call.resolve(result);
+				} else {
+					JSONObject err = json != null ? json.optJSONObject("error") : null;
+					String message = err != null ? err.optString("message", "HTTP " + status) : "HTTP " + status;
+					String code = err != null ? err.optString("code", "HTTP_" + status) : "HTTP_" + status;
+					call.reject(message, code);
+				}
+			} catch (Exception e) {
+				call.reject("アップロードに失敗しました: " + e.getMessage());
+			} finally {
+				if (conn != null) conn.disconnect();
+			}
+		}).start();
+	}
+
+	private static byte[] readStream(InputStream in) throws java.io.IOException {
+		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+		byte[] buffer = new byte[8192];
+		int n;
+		while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+		return out.toByteArray();
 	}
 
 	private static byte[] readAll(File file) {

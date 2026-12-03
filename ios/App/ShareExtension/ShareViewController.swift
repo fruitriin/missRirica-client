@@ -215,7 +215,6 @@ class ShareViewController: UIViewController {
 		var text: String?
 		var urlString: String?
 		var imageNames: [String] = []
-		var movieTooLarge = false
 
 		let inbox = Self.inboxURL()
 		if let inbox { try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true) }
@@ -232,7 +231,6 @@ class ShareViewController: UIViewController {
 					if imageNames.count < maxImages, let inbox {
 						switch await Self.saveMovie(provider: provider, inbox: inbox) {
 						case .saved(let name): imageNames.append(name)
-						case .tooLarge: movieTooLarge = true
 						case .failed: break
 						}
 					}
@@ -261,8 +259,6 @@ class ShareViewController: UIViewController {
 		if let text { payload["text"] = text }
 		if let urlString { payload["url"] = urlString }
 		if !imageNames.isEmpty { payload["images"] = imageNames }
-		// 大きすぎて添付できなかった動画があったことを本体に知らせる（本体がトーストで伝える）
-		if movieTooLarge { payload["notice"] = "movieTooLarge" }
 		return payload.isEmpty ? nil : payload
 	}
 
@@ -327,10 +323,7 @@ class ShareViewController: UIViewController {
 		}
 	}
 
-	enum MovieSaveResult { case saved(String), tooLarge, failed }
-
-	/// 動画の上限。本体へは base64 でブリッジを渡るため、大きすぎる動画は WebView のメモリを圧迫する
-	static let maxMovieBytes = 100 * 1024 * 1024
+	enum MovieSaveResult { case saved(String), failed }
 
 	/// 動画を App Group の inbox にコピーしてファイル名を返す（拡張子は元のまま。MIME は本体が判定）
 	static func saveMovie(provider: NSItemProvider, inbox: URL) async -> MovieSaveResult {
@@ -338,11 +331,6 @@ class ShareViewController: UIViewController {
 			provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
 				guard let url else {
 					continuation.resume(returning: .failed)
-					return
-				}
-				let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-				if size > maxMovieBytes {
-					continuation.resume(returning: .tooLarge)
 					return
 				}
 				let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()

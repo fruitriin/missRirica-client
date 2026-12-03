@@ -7,7 +7,7 @@ import Capacitor
 /// - 読み出し側: src/shell/launcher.js の collectNativeShare()
 /// 形式: UserDefaults(suite) の "pendingShare" に JSON
 ///   { text?, url?, title?, images?: [ファイル名] }
-///   画像の実体は App Group コンテナの share-inbox/ 配下。
+///   画像・動画の実体は App Group コンテナの share-inbox/ 配下。アップロードは uploadShareFile がネイティブで行う。
 @objc(RiricaSharePlugin)
 public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 	public let identifier = "RiricaSharePlugin"
@@ -15,6 +15,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 	public let pluginMethods: [CAPPluginMethod] = [
 		CAPPluginMethod(name: "consumePendingShare", returnType: CAPPluginReturnPromise),
 		CAPPluginMethod(name: "syncAccounts", returnType: CAPPluginReturnPromise),
+		CAPPluginMethod(name: "uploadShareFile", returnType: CAPPluginReturnPromise),
 	]
 
 	static let appGroup = "group.space.riinswork.missririca"
@@ -62,34 +63,94 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 
 		var share: [String: Any] = [:]
 		// account は拡張のシート内で選ばれた台帳 entry の id
-		for key in ["text", "url", "title", "account", "notice"] {
+		for key in ["text", "url", "title", "account"] {
 			if let value = payload[key] as? String, !value.isEmpty { share[key] = value }
 		}
 
-		var images: [[String: String]] = []
+		// ファイルの実体は渡さない（大きな動画を base64 でブリッジに通さないため）。
+		// 名前・種類・大きさだけを返し、アップロードは uploadShareFile がネイティブで行う
+		var images: [[String: Any]] = []
 		if let names = payload["images"] as? [String],
 		   let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroup) {
 			let inbox = container.appendingPathComponent(Self.inboxDir, isDirectory: true)
+			var keep = Set<String>()
 			for name in names {
 				// ファイル名はエクステンションが生成した UUID ベースのみを想定。パス区切りは拒否する
 				guard !name.contains("/"), !name.contains("..") else { continue }
 				let fileURL = inbox.appendingPathComponent(name)
-				guard let fileData = try? Data(contentsOf: fileURL) else { continue }
+				guard let size = (try? fileURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize else { continue }
 				images.append([
 					"name": name,
 					"type": Self.mimeType(for: (name as NSString).pathExtension),
-					"data": fileData.base64EncodedString(),
+					"size": size,
 				])
-				try? FileManager.default.removeItem(at: fileURL)
+				keep.insert(name)
 			}
-			// 消し残り（前回クラッシュ等）も掃除する
+			// 今回の共有以外の消し残り（前回クラッシュ等）は掃除する
 			if let leftovers = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil) {
-				for url in leftovers { try? FileManager.default.removeItem(at: url) }
+				for url in leftovers where !keep.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
 			}
 		}
 		if !images.isEmpty { share["images"] = images }
 
 		call.resolve(["share": share.isEmpty ? NSNull() : share])
+	}
+
+	/// 共有で受け取ったファイルを、選んだアカウントのドライブへネイティブでアップロードする。
+	/// 本文はファイルから少しずつ読んで送る（メモリに全部載せない）ので、アプリ側の大きさの上限は無い。
+	/// 引数: name（inbox のファイル名）、instanceUrl、token。成功で { id }、失敗はサーバーのエラーを伝える
+	@objc func uploadShareFile(_ call: CAPPluginCall) {
+		guard let name = call.getString("name"), !name.contains("/"), !name.contains(".."),
+			  let instanceUrl = call.getString("instanceUrl"), let base = URL(string: instanceUrl),
+			  let token = call.getString("token"),
+			  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroup) else {
+			call.reject("引数が不正です")
+			return
+		}
+		let fileURL = container.appendingPathComponent(Self.inboxDir, isDirectory: true).appendingPathComponent(name)
+		guard FileManager.default.fileExists(atPath: fileURL.path) else {
+			call.reject("共有されたファイルが見つかりません")
+			return
+		}
+		Task {
+			let boundary = "ririca-\(UUID().uuidString)"
+			let bodyURL = FileManager.default.temporaryDirectory.appendingPathComponent("upload-\(UUID().uuidString)")
+			defer { try? FileManager.default.removeItem(at: bodyURL) }
+			do {
+				// multipart の本文を一時ファイルに組み立てる（ファイル部分はストリームでコピー）
+				FileManager.default.createFile(atPath: bodyURL.path, contents: nil)
+				let out = try FileHandle(forWritingTo: bodyURL)
+				func write(_ text: String) throws { try out.write(contentsOf: Data(text.utf8)) }
+				try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"i\"\r\n\r\n\(token)\r\n")
+				try write("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(name)\"\r\n")
+				try write("Content-Type: \(Self.mimeType(for: (name as NSString).pathExtension))\r\n\r\n")
+				let input = try FileHandle(forReadingFrom: fileURL)
+				while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+					try out.write(contentsOf: chunk)
+				}
+				try input.close()
+				try write("\r\n--\(boundary)--\r\n")
+				try out.close()
+
+				var request = URLRequest(url: base.appendingPathComponent("api/drive/files/create"))
+				request.httpMethod = "POST"
+				request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+				request.timeoutInterval = 600
+				let (data, response) = try await URLSession.shared.upload(for: request, fromFile: bodyURL)
+				let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+				let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+				if (200..<300).contains(status), let id = json?["id"] as? String {
+					try? FileManager.default.removeItem(at: fileURL)
+					call.resolve(["id": id])
+				} else {
+					let err = json?["error"] as? [String: Any]
+					let message = (err?["message"] as? String) ?? "HTTP \(status)"
+					call.reject(message, (err?["code"] as? String) ?? "HTTP_\(status)")
+				}
+			} catch {
+				call.reject("アップロードに失敗しました: \(error.localizedDescription)")
+			}
+		}
 	}
 
 	static func mimeType(for ext: String) -> String {

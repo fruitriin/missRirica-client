@@ -2338,9 +2338,6 @@ function stashShare(urlShare, nativeShare) {
 		if (Array.isArray(nativeShare.images) && nativeShare.images.length > 0) {
 			pendingNativeImages = nativeShare.images;
 		}
-		if (nativeShare.notice === 'movieTooLarge') {
-			showSystemToast('動画が大きすぎるため添付できませんでした（100MB まで）');
-		}
 	}
 	if (share.text == null && share.url == null && share.title == null && pendingNativeImages == null) return false;
 	sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
@@ -2376,8 +2373,17 @@ async function setupNativeShare() {
 	} catch { /* 共有が拾えなくても通常起動は続ける */ }
 }
 
-// 共有画像を選択アカウントのドライブへアップロードして fileId を返す
+// 共有ファイル（画像・動画）を選択アカウントのドライブへアップロードして fileId を返す。
+// ネイティブ（RiricaShare.uploadShareFile）がファイルから直接送る。WebView に中身を通さないので
+// アプリ側の大きさの上限は無く、効くのはサーバー側の上限だけ（超えたらサーバーのエラーを伝える）
 async function uploadShareImage(entry, image) {
+	const plugin = window.Capacitor?.Plugins?.RiricaShare;
+	if (plugin?.uploadShareFile != null && image.data == null) {
+		const res = await plugin.uploadShareFile({ name: image.name, instanceUrl: entry.instanceUrl, token: entry.account.token });
+		if (typeof res?.id !== 'string') throw new Error('アップロード応答が不正です');
+		return res.id;
+	}
+	// 旧形式（base64 で中身を受け取った場合）の互換
 	const bytes = Uint8Array.from(atob(image.data), (c) => c.charCodeAt(0));
 	const blob = new Blob([bytes], { type: image.type || 'application/octet-stream' });
 	const form = new FormData();
