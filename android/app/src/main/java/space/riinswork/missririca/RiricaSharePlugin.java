@@ -23,6 +23,7 @@ import java.io.InputStream;
  * 形式: SharedPreferences("ririca-share") の "pendingShare" に JSON
  *   { text?, url?, title?, images?: [ファイル名] }、実体は filesDir/share-inbox/。
  */
+@androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 @CapacitorPlugin(name = "RiricaShare")
 public class RiricaSharePlugin extends Plugin {
 	static final String PREFS = "ririca-share";
@@ -159,6 +160,145 @@ public class RiricaSharePlugin extends Plugin {
 				if (conn != null) conn.disconnect();
 			}
 		}).start();
+	}
+
+	// ---- 共有動画の圧縮（アップロード前） ----
+
+	/** 圧縮の選択肢: id・短辺の画素数・映像の目標ビットレート（bps） */
+	private static final Object[][] VIDEO_PRESETS = {
+		{ "1080p", 1080, 8_000_000 },
+		{ "720p", 720, 5_000_000 },
+		{ "540p", 540, 2_500_000 },
+		{ "480p", 480, 1_500_000 },
+	};
+	private static final int AUDIO_BITRATE = 128_000;
+
+	private File inboxFile(String name) {
+		if (name == null || name.contains("/") || name.contains("..")) return null;
+		File file = new File(new File(getContext().getFilesDir(), INBOX_DIR), name);
+		return file.isFile() ? file : null;
+	}
+
+	/**
+	 * 動画の長さと、各画質で圧縮したときの予想サイズを返す。Media3 には見積もりの API が無いので、
+	 * 目標ビットレート（映像 + 音声）× 長さで計算する（ビットレートを指定して圧縮するので、ほぼこの値に収まる）。
+	 * 元の短辺以上の画質は含めない。戻り値: { duration, options: [{ id, label, bytes }] }
+	 */
+	@PluginMethod
+	public void estimateVideoCompression(PluginCall call) {
+		File file = inboxFile(call.getString("name"));
+		if (file == null) {
+			call.reject("共有されたファイルが見つかりません");
+			return;
+		}
+		android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+		try {
+			retriever.setDataSource(file.getAbsolutePath());
+			long durationMs = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+			long width = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+			long height = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+			long shortSide = Math.min(width, height);
+			JSArray options = new JSArray();
+			for (Object[] preset : VIDEO_PRESETS) {
+				int side = (Integer) preset[1];
+				if (shortSide > 0 && side >= shortSide) continue;
+				long bytes = (long) (((Integer) preset[2] + AUDIO_BITRATE) / 8.0 * durationMs / 1000.0);
+				JSObject option = new JSObject();
+				option.put("id", preset[0]);
+				option.put("label", preset[0]);
+				option.put("bytes", bytes);
+				options.put(option);
+			}
+			JSObject result = new JSObject();
+			result.put("duration", durationMs / 1000.0);
+			result.put("options", options);
+			call.resolve(result);
+		} catch (Exception e) {
+			call.reject("動画の情報を読めませんでした: " + e.getMessage());
+		} finally {
+			try { retriever.release(); } catch (Exception ignored) { }
+		}
+	}
+
+	private static long parseLong(String value) {
+		try { return value != null ? Long.parseLong(value) : 0; } catch (NumberFormatException e) { return 0; }
+	}
+
+	/**
+	 * 動画を選んだ画質（短辺の画素数と目標ビットレート）で H.264 / AAC に圧縮し、inbox の元のファイルを置き換える。
+	 * 進み具合は "compressProgress" で通知する。Transformer はメインスレッド（Looper）で動かす。
+	 * 戻り値: { name, size, type }
+	 */
+	@PluginMethod
+	public void compressVideo(PluginCall call) {
+		File file = inboxFile(call.getString("name"));
+		Object[] preset = null;
+		for (Object[] p : VIDEO_PRESETS) if (p[0].equals(call.getString("preset"))) preset = p;
+		if (file == null || preset == null) {
+			call.reject("引数が不正です");
+			return;
+		}
+		final int side = (Integer) preset[1];
+		final int bitrate = (Integer) preset[2];
+		final File out = new File(file.getParentFile(), java.util.UUID.randomUUID() + ".mp4");
+		final android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+		main.post(() -> {
+			try {
+				androidx.media3.transformer.EditedMediaItem item = new androidx.media3.transformer.EditedMediaItem.Builder(
+					androidx.media3.common.MediaItem.fromUri(android.net.Uri.fromFile(file)))
+					.setEffects(new androidx.media3.transformer.Effects(
+						java.util.Collections.emptyList(),
+						java.util.Collections.singletonList(androidx.media3.effect.Presentation.createForShortSide(side))))
+					.build();
+				androidx.media3.transformer.Transformer[] holder = new androidx.media3.transformer.Transformer[1];
+				Runnable[] poll = new Runnable[1];
+				androidx.media3.transformer.Transformer transformer = new androidx.media3.transformer.Transformer.Builder(getContext())
+					.setVideoMimeType(androidx.media3.common.MimeTypes.VIDEO_H264)
+					.setAudioMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC)
+					.setEncoderFactory(new androidx.media3.transformer.DefaultEncoderFactory.Builder(getContext())
+						.setRequestedVideoEncoderSettings(new androidx.media3.transformer.VideoEncoderSettings.Builder()
+							.setBitrate(bitrate).build())
+						.build())
+					.addListener(new androidx.media3.transformer.Transformer.Listener() {
+						@Override
+						public void onCompleted(androidx.media3.transformer.Composition composition,
+								androidx.media3.transformer.ExportResult result) {
+							main.removeCallbacks(poll[0]);
+							file.delete();
+							JSObject done = new JSObject();
+							done.put("name", out.getName());
+							done.put("size", out.length());
+							done.put("type", "video/mp4");
+							call.resolve(done);
+						}
+
+						@Override
+						public void onError(androidx.media3.transformer.Composition composition,
+								androidx.media3.transformer.ExportResult result,
+								androidx.media3.transformer.ExportException exception) {
+							main.removeCallbacks(poll[0]);
+							out.delete();
+							call.reject("圧縮に失敗しました: " + exception.getMessage());
+						}
+					})
+					.build();
+				holder[0] = transformer;
+				androidx.media3.transformer.ProgressHolder progressHolder = new androidx.media3.transformer.ProgressHolder();
+				poll[0] = () -> {
+					if (holder[0].getProgress(progressHolder) == androidx.media3.transformer.Transformer.PROGRESS_STATE_AVAILABLE) {
+						JSObject data = new JSObject();
+						data.put("progress", progressHolder.progress / 100.0);
+						notifyListeners("compressProgress", data);
+					}
+					main.postDelayed(poll[0], 500);
+				};
+				transformer.start(item, out.getAbsolutePath());
+				main.postDelayed(poll[0], 500);
+			} catch (Exception e) {
+				out.delete();
+				call.reject("圧縮を始められませんでした: " + e.getMessage());
+			}
+		});
 	}
 
 	private static byte[] readStream(InputStream in) throws java.io.IOException {
