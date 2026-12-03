@@ -11,6 +11,7 @@
 |---|---|---|---|
 | 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱と公開・Capacitor 9（targetSdk 37）・ストア文面の下書き済み。残: 審査アカウントとメモ、スクリーンショット、ストア入力、AAB の内部テスト提出、R8 の実機確認） |
 | 最高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し（misskey-dev の表示バージョン・dev2 でマルチサーバー）、加工 v1、フィーチャー グラフィック、掲載後の追跡） |
+| 高 | - | [0017-self-hosted-live-update.md](.claude/addf/plans/0017-self-hosted-live-update.md) | 未着手（2026-12-03 起案。@capgo/capacitor-updater を Cloudflare で自前運用し、JS・HTML・CSS の更新をストアを通さず配る。Capacitor 9 対応の 9.0.1 公開待ち） |
 | 高 | - | [0011-per-account-notification-filters-and-reaction-emoji.md](.claude/addf/plans/0011-per-account-notification-filters-and-reaction-emoji.md) | ほぼ完了（2026-12-02。フィルタ・文面スタイル・絵文字/添付画像・iOS NSE（通信通知でアバター表示）まで実装し、iOS 実機で確認。TestFlight ビルド 14 に収録。残: ビルド 14 での実機確認、Android 実機での通知画像確認） |
 | 高 | - | [0013-sentry-error-monitoring.md](.claude/addf/plans/0013-sentry-error-monitoring.md) | 大部分実装済み（2026-12-03。オプトインのエラー報告・バージョン不一致と起動エラーの報告・全イベントのタグ・MCP/CLI 導入まで。残: variant のソースマップを Sentry へ、3本指診断のドキュメント化、ネイティブクラッシュの確認） |
 | 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+動画+配布対応まで実装済み（2026-12-03。iOS・Android とも実機の共有シートで確認。動画はネイティブでアップロードし、上限超えは予想サイズを見せて圧縮。残: Phase C） |
