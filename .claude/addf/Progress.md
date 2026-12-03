@@ -168,6 +168,16 @@ Sentry CLI を認証済み、テスト由来 issue と MISSRIRICA-7 は解決済
 実機で 363MB → 480p 予想 80MB / 実際 79MB、添付まで成功。キーボードの裏に進み具合が隠れる件は
 blur と上部表示で解消（e4461dc893）。
 **次の自分へ**: Android の圧縮も実装し実機で OK（0643db1e46、2026-12-03 オーナー確認）。残りは配布と push。
+
+##### 2026-12-03 16:30 — オーナーの一括指示（改名・案内・0009・0013・0014）
+**やったこと**: TODO のずれ修正（154f62ef98）。「ランチャ」→「Riricaメニュー」（画面・現行文書、fork token-signin 3399fe2412。
+variant の作り直しで反映）。起動 20 回に 1 回の報告先案内（ba01cabbaf）。Plan 0009: サーバーごとの表示バージョン
+手動選択（125aae8dda）、12 variant 起動確認（tempura の DOMContentLoaded 起動に対応 327592b3b1）。
+3 本指診断の文書化と審査用アカウント（misskey.systems / tester_ririca、パスワードは書かない）を文書へ（8f25ea009b）。
+**次の自分へ**: サブエージェント 2 本が稼働中: (a) Plan 0013 ソースマップ（fork・script・entry.js を触る）
+(b) Plan 0014 スクショ（dev1 に架空ユーザー、iOS シミュレータ、store/screenshots/）。終わったら結果を確認して報告。
+そのあと全 variant 作り直し（fork の Riricaメニュー表記を反映）→ 配布と push。
+**気になっていること**: (a) と全 variant 作り直しは misskey/ を取り合うので、(a) の完了を待ってから作り直す
 **気になっていること**: なし
 
 ### 現在のタスク: Plan 0009 — マルチ frontend 同梱とバージョン切り替え
