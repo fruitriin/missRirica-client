@@ -22,8 +22,8 @@ android {
         applicationId "space.riinswork.missririca"
         minSdkVersion rootProject.ext.minSdkVersion
         // Play の 1.x 公開版より大きい値から 2.0 系を開始する
-        versionCode 20004
-        versionName "2.0.2"
+        versionCode 20005
+        versionName "2.0.3"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

@@ -13,6 +13,7 @@
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
 import { setupAndroidBackButton } from './back-button.js';
+import { setupAndroidClipboardRead } from './clipboard.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
@@ -3544,6 +3545,8 @@ function startShell() {
 	mirrorAccountsForShareSheet(loadAccounts());
 	// Android の戻る: Misskey の中では戻り、戻りきったら標準どおりアプリを離れる（back-button.js）
 	setupAndroidBackButton({ launcherEl });
+	// Android の WebView はクリップボードを読めないので、readText をネイティブ経由にする（clipboard.js）
+	setupAndroidClipboardRead();
 	await setupNativeShare();
 	// 通知のタップ（iOS はここで足すリスナーに、コールドスタートのタップも届く）
 	await setupNotificationTap();

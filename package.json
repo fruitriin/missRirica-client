@@ -1,6 +1,6 @@
 {
   "name": "missririca-client",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "private": true,
   "type": "module",
   "scripts": {
@@ -19,6 +19,7 @@
     "@capacitor/action-sheet": "^9.0.0",
     "@capacitor/android": "^9.0.0",
     "@capacitor/app": "^9.0.0",
+    "@capacitor/clipboard": "^9.0.2",
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
     "@capgo/capacitor-updater": "9.0.1",
