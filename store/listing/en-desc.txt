@@ -12,6 +12,6 @@ Post photos, text, and web page URLs to Misskey from the share sheet of other ap
 
 - Privacy
 Your login information is stored only on your device. No ads, no tracking.
-Error reports are sent only if you turn them on in the settings.
+The app sends error reports to help fix bugs (never your posts or account). You can turn them off in the Ririca menu.
 
 Emoji graphics: Twemoji (https://github.com/twitter/twemoji, CC-BY 4.0)

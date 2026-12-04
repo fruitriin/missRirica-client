@@ -23,14 +23,17 @@ const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（ses
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
-const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'on' のときだけ Sentry へ送る（Plan 0013。既定オフ）
+const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（Plan 0013。2026-12-04 に既定オンへ変更）
+const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
 
-// エラー報告（Plan 0013）。オンのときだけ SDK（/sentry.js）を読み込んで初期化する。
+// エラー報告（Plan 0013）。オフにしていなければ SDK（/sentry.js）を読み込んで初期化する。
+// 既定はオン（2026-12-04 オーナー判断。オプトインでは報告がほぼ届かず、同梱の更新に必要な
+// バージョン不一致すら把握できなかった）。キーが無い＝一度も触っていない、なのでオンとして扱う
 // frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
 let sentryModule = null;
 async function startErrorReporting() {
-	if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'on' || sentryModule != null) return sentryModule;
+	if (localStorage.getItem(ERROR_REPORTING_KEY) === 'off' || sentryModule != null) return sentryModule;
 	try {
 		sentryModule = await import('/sentry.js');
 		let release = 'missririca';
@@ -47,6 +50,11 @@ async function startErrorReporting() {
 	return sentryModule;
 }
 startErrorReporting();
+// 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
+if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
+	try { localStorage.setItem(ERROR_REPORTING_NOTICE_KEY, '1'); } catch { /* 保存できなければ次の起動でもう一度出る */ }
+	window.setTimeout(() => showSystemToast('不具合を直すため、アプリのエラーを開発者に送っています（投稿の本文・アカウント・トークンは送りません）。Riricaメニューの「エラー報告」でオフにできます'), 1500);
+}
 // 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
 const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
 // push 中継（Plan 0003。relay/ 参照）
@@ -1740,7 +1748,7 @@ function buildVariantPicker(instanceUrl, entries) {
 	return wrap;
 }
 
-/** エラー報告のオン/オフ（Plan 0013）。既定オフで、オンにした端末だけ Sentry へ送る */
+/** エラー報告のオン/オフ（Plan 0013）。既定オンで、オフにした端末は Sentry へ送らない */
 function buildErrorReportingPanel() {
 	const details = document.createElement('details');
 	details.className = 'notify-default error-reporting';
@@ -1750,11 +1758,11 @@ function buildErrorReportingPanel() {
 	row.className = 'notify-style-row';
 	const cb = document.createElement('input');
 	cb.type = 'checkbox';
-	cb.checked = localStorage.getItem(ERROR_REPORTING_KEY) === 'on';
+	cb.checked = localStorage.getItem(ERROR_REPORTING_KEY) !== 'off';
 	row.append(cb, ' アプリのエラーを開発者に送る');
 	const note = document.createElement('p');
 	note.className = 'notify-note';
-	note.textContent = 'エラーの内容と発生した画面、サーバーとアプリのバージョンが合わないときはサーバー名とそのバージョンを送ります（Sentry 経由）。ノートの本文・アカウント・トークンは送りません。オフに戻すと、アプリを再起動したあとから送らなくなります。';
+	note.textContent = 'エラーの内容と発生した画面、サーバーとアプリのバージョンが合わないときはサーバー名とそのバージョンを送ります（Sentry 経由）。ノートの本文・アカウント・トークンは送りません。既定でオンです。オフにすると、それ以降は送りません。';
 	const testBtn = document.createElement('button');
 	testBtn.type = 'button';
 	testBtn.className = 'secondary';
@@ -1768,7 +1776,7 @@ function buildErrorReportingPanel() {
 			localStorage.setItem(ERROR_REPORTING_KEY, 'on');
 			await startErrorReporting();
 		} else {
-			localStorage.removeItem(ERROR_REPORTING_KEY);
+			localStorage.setItem(ERROR_REPORTING_KEY, 'off');
 			// 送信を止める（SDK の破棄は再起動で完了する）
 			if (sentryModule != null) await sentryModule.closeSentry();
 			sentryModule = null;
@@ -2139,7 +2147,15 @@ function renderAccountList() {
 	accountsEl.textContent = '';
 	accountsEl.hidden = accounts.length === 0;
 	renderNotifyList(accounts);
-	if (accounts.length === 0) return;
+	// アカウントが無い（初回）ときはアカウント一覧が出ないので、エラー報告のパネルをフッターの上に置く。
+	// 既定オンの案内で「Riricaメニューの『エラー報告』でオフにできる」と伝えているため、ログイン前にも出す
+	document.querySelector('.error-reporting.standalone')?.remove();
+	if (accounts.length === 0) {
+		const panel = buildErrorReportingPanel();
+		panel.classList.add('standalone');
+		document.querySelector('.launcher-footer')?.before(panel);
+		return;
+	}
 
 	accountsEl.appendChild(buildTransferGuide(accounts));
 	accountsEl.appendChild(buildErrorReportingPanel());
