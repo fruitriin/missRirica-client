@@ -716,3 +716,14 @@ Play 2.0.2 (20003) を製品版で審査に送信。新機能の文面は store/
 Play の説明文は古いまま（別セッションの下書きが残っていなかった）→ 新しい ja-desc / en-desc に差し替えて審査に送る要。
 Play のホームにポリシーの問題が 1 件（未確認）。
 **気になっていること**: asc web auth は未ログイン（評価のリセットは Chrome で代替）
+
+##### 2026-12-05 00:10 — メンションのアイコン・Sentry のフィルタ・OTA .4（beta）・Android の通知画像の調査
+**やったこと**: 本文中のメンションのアイコン（MkMention の /avatar/@user@host）が 404 → シェルの画像救済に /avatar/ を追加（66bde8f29c）。
+Sentry チェックのたびにフィルタを検討する決まりを CLAUDE.repo.md に（96ce9abec0）。noise-filter.js で AiScript のエラーと
+開発・検証の環境（environment=web・接続先 localhost 系）を送らない（34fe912862。送りたいときは localStorage ririca:sentryDevReports=on）。
+検証由来の issue 12 件と N を解決、Z を無視。OTA `2.0.2+ota.20261204.4` を beta に（新規 4 ファイル・0.3MB）。
+.3 は別セッションが 22:12 に production へ出していた（yami・Riricaメニュー手直し・io のログインの CapacitorHttp 化を含む）。
+gamelore の利用者の Android で GIF 絵文字のリアクション画像が付かない報告: リレーは URL を正しく解決（KV に GIF の URL）、
+配信元も Dalvik UA で 200。オーナーの Pixel 5a では GIF でも付く → 端末側（Xiaomi らしい。裏での通信の制限）と見立て。
+**次の自分へ**: .4 の実機確認後に promote。リレーの Workers Logs（observability）は未有効（提案中）。
+**気になっていること**: 2.0.2 の審査結果待ち（hold: ios 24 / android 20003・20004）
