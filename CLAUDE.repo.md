@@ -112,7 +112,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
        `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
        （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。
        **package.json の version を上げたら上げ直す**（リリース名で突き合わせるため）
-    - 確かめ方: Web（dev-server）でエラー報告をオンにして frontend のコードの中で例外を起こし、
+    - 確かめ方: Web（dev-server）でエラー報告をオンにし、**localStorage の `ririca:sentryDevReports` を `'on'` にして**
+      （開発・検証の環境〔environment が web、接続先が localhost・*.localhost・*.orb.local〕からの報告は
+      既定で送らない。`src/shell-sentry/noise-filter.js` の isDevEvent）frontend のコードの中で例外を起こし、
       `npx sentry issue view <ID>` のスタックが `../../../packages/frontend/src/stream.ts:30` のように
       元のファイルと行（ソースの抜粋つき）で出ることを見る。試験の issue は `npx sentry issue resolve <ID>`
   - **Sentry チェックをするときは、毎回フィルタの更新を検討する**（2026-12-04 オーナー指示）。

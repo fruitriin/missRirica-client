@@ -4,6 +4,15 @@
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
 import { createSeenSet, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
+import { isAiScriptError, isDevEvent } from './noise-filter.js';
+
+function readDevReportsOptIn() {
+	try {
+		return globalThis.localStorage?.getItem('ririca:sentryDevReports') === 'on';
+	} catch {
+		return false;
+	}
+}
 
 const DSN = 'https://998c86c828305928a4bf76d6be403fa7@o4507818342219776.ingest.us.sentry.io/4512532259274752';
 
@@ -42,6 +51,9 @@ const sentApiErrors = createSeenSet();
 function beforeSend(event, hint) {
 	// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる
 	const reason = hint?.originalException;
+	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
+	if (isAiScriptError(reason)) return null;
+	if (isDevEvent(event, { optIn: readDevReportsOptIn() })) return null;
 	if (isMisskeyApiError(reason)) {
 		if (!sentApiErrors.first(reason)) return null;
 		rewriteMisskeyApiErrorEvent(event, reason);
