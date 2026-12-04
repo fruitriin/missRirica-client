@@ -231,6 +231,23 @@ export interface FcmSendResult {
 }
 
 /**
+ * APNs の設定。iOS は aps.sound が無いと無音で表示するだけなので、既定の通知音を鳴らす（2026-12-04 オーナー決定。
+ * Android は既定のチャンネルの音で鳴る）。画像や送り主があれば NSE を通すため mutable-content も立てる
+ */
+export function buildApnsConfig(imageUrl?: string | null, sender?: NotificationSender | null): Record<string, unknown> {
+	return {
+		headers: { 'apns-priority': '10' },
+		payload: {
+			aps: {
+				sound: 'default',
+				...(imageUrl != null || sender != null ? { 'mutable-content': 1 } : {}),
+			},
+		},
+		...(imageUrl != null ? { fcm_options: { image: imageUrl } } : {}),
+	};
+}
+
+/**
  * Misskey の通知ペイロード（復号済み JSON 文字列）を FCM に送る。
  * data に生ペイロードとタップ用の ririca_*（buildRoutingData）を載せ、notification には
  * buildNotification で整形したタイトル・本文を付ける。タップするとアプリが起動し、
@@ -267,13 +284,7 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 					} : {}),
 				},
 				android: { priority: 'HIGH' },
-				apns: {
-					headers: { 'apns-priority': '10' },
-					...(imageUrl != null || sender != null ? {
-						payload: { aps: { 'mutable-content': 1 } },
-					} : {}),
-					...(imageUrl != null ? { fcm_options: { image: imageUrl } } : {}),
-				},
+				apns: buildApnsConfig(imageUrl, sender),
 			},
 		}),
 	});
