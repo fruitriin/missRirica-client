@@ -74,6 +74,12 @@ test('代表的なサーバーの版で期待どおりの variant を選ぶ', ()
 	assert.equal(recommendVariant(null, table.rules, ALL), '2026.11.1');
 });
 
+test('やみすきー（yami.ski）の版で yami を選ぶ', () => {
+	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, [...ALL, 'yami']), 'yami');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, ALL), '2026.11.1');
+});
+
 test('表に行を足すだけで新しい fork を選べる', () => {
 	const rules = [...table.rules, { match: '-newfork', variant: 'newfork' }];
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, [...ALL, 'newfork']), 'newfork');

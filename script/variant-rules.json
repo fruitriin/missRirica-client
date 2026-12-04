@@ -4,7 +4,8 @@
 		{ "match": "MISTEMS", "variant": "mistems", "note": "mistems/mistems（例: 2026.12.0-alpha.2-MISTEMS.125）" },
 		{ "match": "-(io|mhq)([.\\d-]|$)", "variant": "io", "note": "MisskeyIO/misskey。version の接尾辞は時期により -io / -mhq" },
 		{ "match": "-tempura", "variant": "tempura", "note": "lqvp/misskey-tempura（例: 2026.11.1-tempura-2.0.27-dev）" },
-		{ "match": "-vrtl", "variant": "anatawa12", "note": "anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）" }
+		{ "match": "-vrtl", "variant": "anatawa12", "note": "anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）" },
+		{ "match": "-yami-", "variant": "yami", "note": "yamisskey-dev/yamisskey（やみすきー yami.ski。例: 2026.11.1-yami-1.9.41）" }
 	],
 	"quirks": {
 		"tempura": ["dom-content-loaded"]
