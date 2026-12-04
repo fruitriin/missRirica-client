@@ -5,6 +5,17 @@
 	"plugins": {
 		"SystemBars": {
 			"insetsHandling": "disable"
+		},
+		"CapacitorUpdater": {
+			"autoUpdate": "off",
+			"updateUrl": "http://localhost:4790/updates",
+			"statsUrl": "",
+			"channelUrl": "",
+			"httpsOnly": false,
+			"appReadyTimeout": 10000,
+			"autoDeleteFailed": true,
+			"autoDeletePrevious": true,
+			"publicKey": "-----BEGIN RSA PUBLIC KEY-----\nMIIBCgKCAQEA04HTaLALPAX3xYMPb5G33owd0ubl9ZL5bnIyWZD+GDQlOMp8EJ2j\nZSOs9slQGxD/Q7DAjnJhz/p+nEQFi15su2w/oZW+FntZ8y+nd/hRcb8tocCP4mpY\nifyPVIAc9L6uMf2WiGudgEk6KTelkjI29m4UahLte+OKHhMet8vXjmkgjmnGPuhN\n+spJdU/Oy2hlVnsxxc7PRswsWakRW3SRqjb6sGqVMt+XOBQ6V4gSaq3IimxMe2d/\n8QWTx6itS8Iy0BMDuozWJszoUUAS4TDy9Fzqbms3XQJ9xbJRdj7BMfAkY6lMWXEf\nqwxhAkToM734yHVpwiINhyqTr59jbZRV9wIDAQAB\n-----END RSA PUBLIC KEY-----\n"
 		}
 	}
 }

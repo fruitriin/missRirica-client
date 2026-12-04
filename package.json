@@ -19,6 +19,7 @@
     "@capacitor/app": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
+    "@capgo/capacitor-updater": "^9.0.1",
     "@sentry/browser": "10.76.2",
     "@sentry/capacitor": "4.6.0"
   },
