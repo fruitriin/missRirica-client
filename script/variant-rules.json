@@ -1,0 +1,12 @@
+{
+	"$comment": "frontend variant の判定の表（Plan 0017 項目 7）。build-shell が ririca-assets.json の variantRules / variants[].quirks に写し、シェル（src/shell/variant-select.js）が解釈する。rules は上から順に、接続先の /api/meta の version に match（正規表現）が当たれば variant を選ぶ（同梱に無ければ本家の最新へ倒す）。どれにも当たらなければ本家系（数字始まりの名前）から一番近い版。quirks は起動の仕方が違う fork への手当ての印（dom-content-loaded: boot.js が document の DOMContentLoaded で本体を始める）。fork を足すときはここに行を足すだけで、シェルのコードは変えない",
+	"rules": [
+		{ "match": "MISTEMS", "variant": "mistems", "note": "mistems/mistems（例: 2026.12.0-alpha.2-MISTEMS.125）" },
+		{ "match": "-(io|mhq)([.\\d-]|$)", "variant": "io", "note": "MisskeyIO/misskey。version の接尾辞は時期により -io / -mhq" },
+		{ "match": "-tempura", "variant": "tempura", "note": "lqvp/misskey-tempura（例: 2026.11.1-tempura-2.0.27-dev）" },
+		{ "match": "-vrtl", "variant": "anatawa12", "note": "anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）" }
+	],
+	"quirks": {
+		"tempura": ["dom-content-loaded"]
+	}
+}

@@ -1,0 +1,65 @@
+// frontend variant の選び方（Plan 0009・Plan 0017 項目 7）。
+// 判定の表（どの版の文字列にどの variant を当てるか）はコードに持たず、ririca-assets.json の
+// variantRules（元は script/variant-rules.json）から受け取る。fork を足すときは表に行を足すだけで済む。
+// launcher.js と、node のテスト（test/shell/）の両方から読む
+
+/** 本家系の variant（数字始まりの名前。例 2026.11.1）を版の順に並べる */
+export function upstreamVariants(names) {
+	return names
+		.filter((n) => /^\d{4}\./.test(n))
+		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** 表の 1 行の正規表現。壊れた行は null（その行を飛ばす） */
+function ruleRegExp(rule) {
+	if (rule == null || typeof rule.match !== 'string' || typeof rule.variant !== 'string') return null;
+	try {
+		return new RegExp(rule.match);
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * インスタンスの version 文字列から variant を選ぶ。
+ * @param {string | null | undefined} versionString 接続先の /api/meta の version
+ * @param {Array<{ match: string, variant: string }> | undefined} rules 判定の表（上から順に見る）
+ * @param {string[]} names 選べる variant の名前
+ * @returns {string | null}
+ * - 表の行の match が当たれば、その variant（names に無ければ本家系の最新）
+ * - どれにも当たらなければ、本家系から版の数字が一番近いもの
+ * - version が無ければ本家系の最新
+ */
+export function recommendVariant(versionString, rules, names) {
+	const upstream = upstreamVariants(names);
+	const latestUpstream = upstream.at(-1) ?? null;
+	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
+	for (const rule of Array.isArray(rules) ? rules : []) {
+		const re = ruleRegExp(rule);
+		if (re != null && re.test(versionString)) {
+			return names.includes(rule.variant) ? rule.variant : latestUpstream;
+		}
+	}
+	// NOTE: taiyme/misskey は素の本家の版の文字列（例: 2026.3.2）を名乗るため version からは判別できない。
+	// 近い本家の版へ倒れる（taiyme は Riricaメニューのサーバーごとの手動選択で選ぶ）
+	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
+	const target = parse(versionString);
+	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
+	let best = latestUpstream;
+	let bestScore = Infinity;
+	for (const name of upstream) {
+		const own = parse(name);
+		if (own.length !== 3) continue;
+		const score = Math.abs(own[0] - target[0]) * 10000 + Math.abs(own[1] - target[1]) * 100 + Math.abs(own[2] - target[2]);
+		if (score < bestScore) {
+			bestScore = score;
+			best = name;
+		}
+	}
+	return best;
+}
+
+/** variant に手当ての印（script/variant-rules.json の quirks）が付いているか */
+export function hasQuirk(variant, quirk) {
+	return Array.isArray(variant?.quirks) && variant.quirks.includes(quirk);
+}

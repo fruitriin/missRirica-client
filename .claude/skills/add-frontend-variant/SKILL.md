@@ -63,10 +63,15 @@ fish script/build-flavor-only.sh <flavor>
 
 ### 4. シェル側の配線
 
-- `src/shell/launcher.js` の `recommendVariant` に判定を追加（サフィックス → flavor 名）。
-  判別不能 fork はコメントで明記する
+- **シェルのコードは変えない**（Plan 0017 項目 7。variant の追加はデータと素材だけで済ませ、
+  ライブアップデートで配れる形にする）。`script/variant-rules.json` の `rules` に
+  `{ "match": "<version に当てる正規表現>", "variant": "<flavor>" }` を 1 行足す（上から順に評価。
+  判別できない fork は行を足さず、`note` か本文に明記する）。起動の仕方が違う fork は `quirks` に印を足す
+  （今あるのは `dom-content-loaded`。新しい種類の手当てが要るときだけシェルのコードを変え、それはストア経由になる）
+- `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test`
 - `script/build-all-flavors.sh` の targets に `"<flavor>:<base-ref>"` を追記
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認
+- 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）
 
 ### 5. 検証（webview-dev-mode でビルド不要）
 

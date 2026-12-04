@@ -133,6 +133,8 @@ for (const name of flavorNames) {
 }
 
 const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+// variant の判定の表（Plan 0017 項目 7）。シェルのコードではなくデータとして ririca-assets.json に載せる
+const variantRules = JSON.parse(readFileSync(join(repoRoot, 'script', 'variant-rules.json'), 'utf-8'));
 
 rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
@@ -148,6 +150,10 @@ cpSync(shellSrc, wwwDir, { recursive: true });
 		.replace('href="/launcher.css"', `href="/launcher.css?v=${stamp}"`)
 		.replace('src="/launcher.js"', `src="/launcher.js?v=${stamp}"`);
 	writeFileSync(indexPath, html);
+	// launcher.js が import するシェルのモジュール（./variant-select.js など）にも同じクエリを付ける
+	const launcherPath = join(wwwDir, 'launcher.js');
+	writeFileSync(launcherPath, readFileSync(launcherPath, 'utf-8')
+		.replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${stamp}'`));
 }
 
 // Sentry の SDK（Plan 0013）: シェルはバンドラ無しなので、SDK だけを ES モジュール 1 本にまとめる。
@@ -223,6 +229,8 @@ for (const flavor of flavorNames) {
 		clientEntry: entryJs,
 		css,
 		langs,
+		// 起動の仕方が違う fork への手当ての印（script/variant-rules.json の quirks）
+		...(variantRules.quirks?.[flavor] != null ? { quirks: variantRules.quirks[flavor] } : {}),
 	};
 	console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
 }
@@ -236,6 +244,7 @@ const defaultFlavor = upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	shellVersion,
 	default: defaultFlavor,
+	variantRules: variantRules.rules.map(({ match, variant }) => ({ match, variant })),
 	variants,
 }, null, '\t'));
 

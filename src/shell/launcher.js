@@ -12,6 +12,8 @@
 //   接続先が前回と変わったブートでは frontend のインスタンスキャッシュ
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
+import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
+
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
@@ -476,50 +478,10 @@ function showSystemToast(body) {
 
 // ---- frontend variant（Plan 0009） --------------------------------------------
 
-// インスタンスの version 文字列から推奨 variant を決める（オーナー回答のフォールバック規則）:
-// MISTEMS → mistems / -io → io / それ以外は upstream 系（数字始まりの flavor）から一番近い版。
-// 系統が判定できても該当 flavor が同梱に無いときは upstream 系へ倒す
-function recommendVariant(versionString, variants) {
-	const names = Object.keys(variants);
-	const upstream = names
-		.filter((n) => /^\d{4}\./.test(n))
-		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-	const latestUpstream = upstream.at(-1) ?? null;
-	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
-	if (versionString.includes('MISTEMS')) {
-		return names.includes('mistems') ? 'mistems' : latestUpstream;
-	}
-	// misskey.io の version サフィックスは時期により -io / -mhq（MisskeyHQ）等
-	if (/-(io|mhq)[.\d-]/.test(versionString) || /-(io|mhq)$/.test(versionString)) {
-		return names.includes('io') ? 'io' : latestUpstream;
-	}
-	// lqvp/misskey-tempura（例: 2026.11.1-tempura-2.0.27-dev）
-	if (versionString.includes('-tempura')) {
-		return names.includes('tempura') ? 'tempura' : latestUpstream;
-	}
-	// anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）
-	if (versionString.includes('-vrtl')) {
-		return names.includes('anatawa12') ? 'anatawa12' : latestUpstream;
-	}
-	// NOTE: taiyme/misskey は素の upstream 版文字列（例: 2026.3.2）を名乗るため
-	// version からは判別できない。近い upstream 版へ倒れる（taiyme variant の選択は
-	// 手動上書き UI の実装後に可能になる）
-	// upstream 系: バージョンの数値列で一番近い同梱版を選ぶ
-	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
-	const target = parse(versionString);
-	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
-	let best = latestUpstream;
-	let bestScore = Infinity;
-	for (const name of upstream) {
-		const own = parse(name);
-		if (own.length !== 3) continue;
-		const score = Math.abs(own[0] - target[0]) * 10000 + Math.abs(own[1] - target[1]) * 100 + Math.abs(own[2] - target[2]);
-		if (score < bestScore) {
-			bestScore = score;
-			best = name;
-		}
-	}
-	return best;
+// インスタンスの version 文字列から推奨 variant を決める。判定の表はコードに持たず、
+// ririca-assets.json の variantRules（元は script/variant-rules.json）を使う（Plan 0017 項目 7）
+function recommendVariant(versionString, assets, names = Object.keys(assets?.variants ?? {})) {
+	return selectVariantByRules(versionString, assets?.variantRules, names);
 }
 
 // サーバーの版と、起動した同梱 variant の元の版が食い違っていたらシステムトーストで知らせる
@@ -546,7 +508,7 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 }
 
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
-async function detectVariant(instanceUrl, variants) {
+async function detectVariant(instanceUrl, assets) {
 	try {
 		const res = await fetch(`${instanceUrl}/api/meta`, {
 			method: 'POST',
@@ -556,7 +518,7 @@ async function detectVariant(instanceUrl, variants) {
 		});
 		if (!res.ok) return null;
 		const meta = await res.json().catch(() => null);
-		return recommendVariant(meta?.version, variants);
+		return recommendVariant(meta?.version, assets);
 	} catch {
 		return null;
 	}
@@ -1321,11 +1283,12 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			document.head.appendChild(link);
 		}
 
-		// tempura などの boot.js は本体を DOMContentLoaded の中で始める。シェルが boot.js を読むのは
+		// tempura などの boot.js は本体を document の DOMContentLoaded の中で始める。シェルが boot.js を読むのは
 		// ページの読み込み後なので、そのままではイベントが二度と来ず起動しない（2026-12-03 variant の
-		// 起動確認で判明）。boot.js の評価中に登録された DOMContentLoaded の処理はその場で呼ぶ
+		// 起動確認で判明）。boot.js の評価中に登録された DOMContentLoaded の処理はその場で呼ぶ。
+		// 手当てが要る variant は ririca-assets.json の quirks（script/variant-rules.json）で印を付ける
 		const originalAddEventListener = document.addEventListener;
-		if (document.readyState !== 'loading') {
+		if (document.readyState !== 'loading' && hasQuirk(variant, 'dom-content-loaded')) {
 			document.addEventListener = function (type, listener, options) {
 				if (type === 'DOMContentLoaded' && typeof listener === 'function') {
 					queueMicrotask(() => listener.call(document, new Event('DOMContentLoaded')));
@@ -2303,7 +2266,7 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 			entry.frontendVariant = manual.frontendVariant;
 			entry.frontendVariantManual = true;
 		} else {
-			const recommended = await detectVariant(instanceUrl, assets.variants);
+			const recommended = await detectVariant(instanceUrl, assets);
 			if (recommended != null) entry.frontendVariant = recommended;
 		}
 	} catch { /* 推奨に失敗しても接続は続行する */ }
@@ -3071,7 +3034,7 @@ function startShell() {
 			(async () => {
 				try {
 					const assets = await (await fetch('/ririca-assets.json')).json();
-					const recommended = await detectVariant(activeEntry.instanceUrl, assets.variants);
+					const recommended = await detectVariant(activeEntry.instanceUrl, assets);
 					if (recommended != null) {
 						activeEntry.frontendVariant = recommended;
 						upsertAccount(activeEntry);
@@ -3088,7 +3051,7 @@ function startShell() {
 			let variant = null;
 			try {
 				const assets = await (await fetch('/ririca-assets.json')).json();
-				variant = await detectVariant(visitorInstance, assets.variants);
+				variant = await detectVariant(visitorInstance, assets);
 			} catch { /* 既定で起動 */ }
 			bootApp(visitorInstance, null, variant ?? undefined);
 		})();

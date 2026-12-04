@@ -3,7 +3,7 @@ import js from '@eslint/js';
 export default [
 	js.configs.recommended,
 	{
-		files: ['script/**/*.mjs'],
+		files: ['script/**/*.mjs', 'test/**/*.mjs'],
 		languageOptions: {
 			ecmaVersion: 2024,
 			sourceType: 'module',
