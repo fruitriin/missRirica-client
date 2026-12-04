@@ -1,0 +1,5 @@
+- Keeps up with new Misskey versions without waiting for an app update
+- Sign-in shows the server's icon and name, and warns if the address redirects elsewhere
+- Better sign-in with two-factor authentication, plus guidance for servers that require a captcha
+- Tapping a notification opens the related screen with the account that received it
+- Android: the back button follows the Android standard, and the screen no longer overlaps the 3-button navigation bar
