@@ -2461,12 +2461,45 @@ function openNotifySettingsFor(entryId) {
 	item.scrollIntoView({ block: 'start' });
 }
 
+// 台帳のアカウントを使用中にして Misskey を開く（切替はリロード方式。今の URL のまま開き直すので、
+// Misskey の設定画面から来たときはその画面へ戻る）
+function openAccount(entryId) {
+	document.activeElement?.blur?.();
+	localStorage.setItem(ACTIVE_KEY, entryId);
+	sessionStorage.removeItem(VISITOR_KEY);
+	location.reload();
+}
+
+// アカウント・通知タブの下端の「Misskey に戻る」。使用中のアカウントで開き直す。
+// 使用中のアカウントが無い（アカウントゼロ・起動に失敗して外れた）ときは出さない
+function buildReturnToMisskey(accounts, activeId) {
+	const entry = accounts.find((a) => a.id === activeId);
+	if (entry == null) return null;
+	const button = document.createElement('button');
+	button.type = 'button';
+	button.className = 'launcher-secondary launcher-return';
+	const title = document.createElement('span');
+	title.textContent = 'Misskey に戻る';
+	const who = document.createElement('span');
+	who.className = 'launcher-return-account';
+	who.textContent = `@${entry.username} · ${displayHost(entry.instanceUrl)}`;
+	button.append(title, who);
+	button.addEventListener('click', () => openAccount(entry.id));
+	// 一覧が長いときに画面の下端へ貼り付ける帯（launcher.css の .launcher-return-bar）
+	const bar = document.createElement('div');
+	bar.className = 'launcher-return-bar';
+	bar.appendChild(button);
+	return bar;
+}
+
 function renderAccountList() {
 	const accounts = loadAccounts();
 	const activeId = localStorage.getItem(ACTIVE_KEY);
 	accountsEl.textContent = '';
 	accountsEl.hidden = accounts.length === 0;
 	renderNotifyList(accounts);
+	const notifyReturn = buildReturnToMisskey(accounts, activeId);
+	if (notifyReturn != null) notifyListEl.appendChild(notifyReturn);
 	// アカウントが無い（初回）ときはアカウント一覧が出ないので、エラー報告のパネルをフッターの上に置く。
 	// 既定オンの案内で「Riricaメニューの『エラー報告』でオフにできる」と伝えているため、ログイン前にも出す
 	document.querySelector('.error-reporting.standalone')?.remove();
@@ -2479,6 +2512,13 @@ function renderAccountList() {
 
 	accountsEl.appendChild(buildTransferGuide(accounts));
 	accountsEl.appendChild(buildErrorReportingPanel());
+
+	// 行を押すとそのアカウントで開くことを、一覧の上の 1 行で伝える（アカウントが 1 つだと
+	// 「選ぶ」画面に見えにくいため。オーナー指摘 2026-12-04）
+	const hint = document.createElement('p');
+	hint.className = 'account-hint';
+	hint.textContent = 'アカウントを選ぶと、そのアカウントで Misskey を開きます。';
+	accountsEl.appendChild(hint);
 
 	// サーバーごとにグルーピングして表示する（必須要項5）
 	const byServer = new Map();
@@ -2537,6 +2577,7 @@ function renderAccountList() {
 				openButton.appendChild(avatar);
 			}
 			const label = document.createElement('span');
+			label.className = 'account-name';
 			label.textContent = entry.name ? `${entry.name}（@${entry.username}）` : `@${entry.username}`;
 			openButton.appendChild(label);
 			if (entry.id === activeId) {
@@ -2552,11 +2593,15 @@ function renderAccountList() {
 				note.title = 'このログイン方法ではプッシュ通知を受け取れません。パスワードでログインし直すと有効になります';
 				openButton.appendChild(note);
 			}
-			openButton.addEventListener('click', () => {
-				localStorage.setItem(ACTIVE_KEY, entry.id);
-				sessionStorage.removeItem(VISITOR_KEY);
-				location.reload();
-			});
+			// 押せる行であることの合図（右端の ›）。名前を削らないよう記号だけにし、
+			// 意味は一覧の上の 1 行と読み上げ用の名前で伝える
+			const go = document.createElement('span');
+			go.className = 'account-go';
+			go.setAttribute('aria-hidden', 'true');
+			go.textContent = '›';
+			openButton.appendChild(go);
+			openButton.setAttribute('aria-label', `${label.textContent} で開く${entry.id === activeId ? '（使用中）' : ''}`);
+			openButton.addEventListener('click', () => openAccount(entry.id));
 			row.appendChild(openButton);
 
 			// 通知設定は relay に購読があるアカウントだけ（MiAuth・手動トークンは購読不可）。
@@ -2592,6 +2637,9 @@ function renderAccountList() {
 		}
 		accountsEl.appendChild(group);
 	}
+
+	const accountsReturn = buildReturnToMisskey(accounts, activeId);
+	if (accountsReturn != null) accountsEl.appendChild(accountsReturn);
 }
 
 // トークンでログインして台帳へ保存する（手入力・MiAuth・パスワードログインの共通経路）。
