@@ -1,0 +1,17 @@
+{
+	// MissRirica の更新サーバー（Plan 0017）。デプロイ: updater/ で `npm run deploy`
+	// 初回だけ（オーナーの確認のうえで）:
+	//   wrangler r2 bucket create missririca-updater
+	//   wrangler kv namespace create UPDATER   → 出力の id を下の kv_namespaces に書く
+	//   wrangler secret put ADMIN_TOKEN        → 管理 API のトークン（32 文字以上の乱数。配信のスクリプトに環境変数で渡す）
+	// 手元での確認: `npm run dev -- --var ADMIN_TOKEN:<トークン>`（R2・KV は .wrangler/ のローカルの模擬）
+	"name": "missririca-updater",
+	"main": "src/index.ts",
+	"compatibility_date": "2026-11-01",
+	"r2_buckets": [
+		{ "binding": "BUCKET", "bucket_name": "missririca-updater" }
+	],
+	"kv_namespaces": [
+		{ "binding": "UPDATER", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+	]
+}

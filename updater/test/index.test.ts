@@ -1,0 +1,180 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import worker from '../src/index';
+import { fakeEnv } from './fakes';
+
+const BASE = 'http://updater.test';
+const sha256 = (s: string | Uint8Array) => createHash('sha256').update(s).digest('hex');
+
+function entry(name: string, content: string) {
+	const h = sha256(content);
+	return { file_name: name, file_hash: h, download_url: `${BASE}/files/${h}?k=plain`, file_size: content.length };
+}
+const partText = (entries: object[]) => entries.map((e) => JSON.stringify(e)).join(',');
+
+async function call(env: unknown, method: string, path: string, body?: unknown, token?: string) {
+	const headers: Record<string, string> = {};
+	if (token != null) headers.Authorization = `Bearer ${token}`;
+	let payload: BodyInit | undefined;
+	if (body instanceof Uint8Array || typeof body === 'string') payload = body as BodyInit;
+	else if (body !== undefined) {
+		payload = JSON.stringify(body);
+		headers['Content-Type'] = 'application/json';
+	}
+	return worker.fetch(new Request(`${BASE}${path}`, { method, headers, body: payload }), env as never);
+}
+
+/** シェル 2 ファイル・variant 2 本の版を管理 API で登録する */
+async function publish(env: unknown, token: string, version: string, extra: Record<string, unknown> = {}) {
+	const shell = partText([entry('index.html', `<html>${version}`), entry('launcher.js', 'console.log(1)')]);
+	const v1 = partText([entry('vite/2026.11.1/loader/boot.js', 'boot-upstream')]);
+	const v2 = partText([entry('vite/mistems/loader/boot.js', 'boot-mistems'), entry('vite/mistems/a.js', 'a')]);
+	for (const p of [shell, v1, v2]) {
+		const res = await call(env, 'PUT', `/admin/parts/${sha256(p)}`, p, token);
+		expect(res.status).toBe(200);
+	}
+	const release = {
+		version,
+		native: version.split('+')[0],
+		channel: 'beta',
+		keyId: 'plain',
+		sessionKey: null,
+		shell: { part: sha256(shell), files: 2, bytes: 20 },
+		variants: {
+			'2026.11.1': { part: sha256(v1), files: 1, bytes: 13, version: '2026.11.1-ririca.0' },
+			mistems: { part: sha256(v2), files: 2, bytes: 13, version: '2026.12.0-MISTEMS.125-ririca.0' },
+		},
+		catalog: { default: '2026.11.1', variants: { '2026.11.1': '2026.11.1-ririca.0', mistems: '2026.12.0-MISTEMS.125-ririca.0' } },
+		...extra,
+	};
+	return call(env, 'PUT', `/admin/releases/${encodeURIComponent(version)}`, release, token);
+}
+
+describe('管理 API', () => {
+	it('トークンが無い・違うと 401', async () => {
+		const { env } = fakeEnv();
+		expect((await call(env, 'GET', '/admin/config')).status).toBe(401);
+		expect((await call(env, 'GET', '/admin/config', undefined, 'wrong-token-0123456789')).status).toBe(401);
+	});
+	it('ADMIN_TOKEN が未設定なら管理 API は使えない', async () => {
+		const { env } = fakeEnv('');
+		expect((await call(env, 'GET', '/admin/config', undefined, '')).status).toBe(401);
+	});
+	it('断片の本文が sha256 と合わなければ拒む', async () => {
+		const { env, adminToken } = fakeEnv();
+		const res = await call(env, 'PUT', `/admin/parts/${sha256('x')}`, 'y', adminToken);
+		expect(res.status).toBe(400);
+	});
+	it('断片が揃っていない版は登録できない', async () => {
+		const { env, adminToken } = fakeEnv();
+		const res = await call(env, 'PUT', '/admin/releases/2.0.1%2Bota.20261204.1', {
+			version: '2.0.1+ota.20261204.1', native: '2.0.1', channel: 'beta', keyId: 'plain',
+			shell: { part: 'a'.repeat(64), files: 1, bytes: 1 },
+			variants: { x: { part: 'b'.repeat(64), files: 1, bytes: 1, version: 'x' } },
+			catalog: { default: 'x', variants: { x: 'x' } },
+		}, adminToken);
+		expect(res.status).toBe(400);
+	});
+	it('同じ版名は二度登録できない', async () => {
+		const { env, adminToken } = fakeEnv();
+		expect((await publish(env, adminToken, '2.0.1+ota.20261204.1')).status).toBe(200);
+		expect((await publish(env, adminToken, '2.0.1+ota.20261204.1')).status).toBe(409);
+	});
+	it('R2 に無いファイルだけを返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		const have = sha256('have');
+		expect((await call(env, 'PUT', `/admin/files/plain/${have}`, 'have', adminToken)).status).toBe(200);
+		const res = await call(env, 'POST', '/admin/files/missing', { keyId: 'plain', hashes: [have, sha256('new')] }, adminToken);
+		expect(await res.json()).toEqual({ missing: [sha256('new')] });
+	});
+	it('暗号化なし（plain）のファイルは本文の sha256 を確かめる', async () => {
+		const { env, adminToken } = fakeEnv();
+		expect((await call(env, 'PUT', `/admin/files/plain/${sha256('a')}`, 'b', adminToken)).status).toBe(400);
+	});
+});
+
+describe('/check', () => {
+	it('beta の版は beta の端末にだけ返し、promote で production にも返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		const q = '/check?platform=ios&native=2.0.1&build=23&current=';
+		expect(await (await call(env, 'GET', q)).json()).toMatchObject({ version: null, reason: 'none' });
+		const beta = await (await call(env, 'GET', `${q}&channel=beta`)).json() as { version: string; catalog: { default: string } };
+		expect(beta.version).toBe('2.0.1+ota.20261204.1');
+		expect(beta.catalog.default).toBe('2026.11.1');
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/promote', undefined, adminToken);
+		expect(await (await call(env, 'GET', q)).json()).toMatchObject({ version: '2.0.1+ota.20261204.1' });
+	});
+	it('緊急停止と審査中のビルドを設定で切り替える', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1', { channel: 'production' });
+		await call(env, 'PUT', '/admin/config', { holdBuilds: { ios: ['24'] } }, adminToken);
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=24')).json()).toMatchObject({ reason: 'hold' });
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json()).toMatchObject({ version: '2.0.1+ota.20261204.1' });
+		await call(env, 'PUT', '/admin/config', { paused: true }, adminToken);
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json()).toMatchObject({ reason: 'paused' });
+	});
+	it('取り下げると前の版を返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1', { channel: 'production' });
+		await publish(env, adminToken, '2.0.1+ota.20261204.2', { channel: 'production' });
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.2/withdraw', undefined, adminToken);
+		const res = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23&current=2.0.1%2Bota.20261204.2')).json();
+		expect(res).toMatchObject({ version: '2.0.1+ota.20261204.1', currentWithdrawn: true });
+	});
+	it('引数が足りなければ 400', async () => {
+		const { env } = fakeEnv();
+		expect((await call(env, 'GET', '/check?platform=ios')).status).toBe(400);
+		expect((await call(env, 'GET', '/check?platform=web&native=2.0.1&build=1')).status).toBe(400);
+	});
+});
+
+describe('/manifest', () => {
+	it('シェルと指定した variant のファイルだけを返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		const res = await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1', variants: ['mistems', 'unknown'] });
+		expect(res.status).toBe(200);
+		const body = await res.json() as { variants: string[]; files: number; manifest: { file_name: string }[]; session_key: string };
+		expect(body.variants).toEqual(['mistems']);
+		expect(body.files).toBe(4);
+		expect(body.session_key).toBe('');
+		expect(body.manifest.map((e) => e.file_name)).toEqual([
+			'index.html', 'launcher.js', 'vite/mistems/loader/boot.js', 'vite/mistems/a.js',
+		]);
+	});
+	it('variant を指定しなければ既定を入れる', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		const body = await (await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1' })).json() as { variants: string[] };
+		expect(body.variants).toEqual(['2026.11.1']);
+	});
+	it('取り下げた版・無い版は 404', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/withdraw', undefined, adminToken);
+		expect((await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1' })).status).toBe(404);
+		expect((await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.9' })).status).toBe(404);
+	});
+});
+
+describe('/files', () => {
+	it('置いたファイルを返し、長くキャッシュさせる', async () => {
+		const { env, adminToken } = fakeEnv();
+		const h = sha256('hello');
+		await call(env, 'PUT', `/admin/files/k1/${h}`, 'encrypted-bytes', adminToken);
+		const res = await call(env, 'GET', `/files/${h}?k=k1`);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe('encrypted-bytes');
+		expect(res.headers.get('Cache-Control')).toContain('immutable');
+		expect((await call(env, 'GET', `/files/${h}?k=k2`)).status).toBe(404);
+		expect((await call(env, 'GET', '/files/not-a-hash')).status).toBe(400);
+	});
+});
+
+describe('/capgo/updates', () => {
+	it('プラグインの getLatest には常に「新しい版なし」を返す', async () => {
+		const { env } = fakeEnv();
+		expect(await (await call(env, 'POST', '/capgo/updates', {})).json()).toMatchObject({ error: 'no_new_version_available' });
+	});
+});

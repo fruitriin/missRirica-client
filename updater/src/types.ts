@@ -1,0 +1,77 @@
+// 更新サーバー（Plan 0017）の型。保存の形は README ではなくここを正とする。
+//
+// R2（BUCKET）
+//   files/<keyId>/<sha256>  … 配るファイル本体。sha256 は平文の sha256（hex）。keyId が 'plain' 以外なら
+//                             AES-128-CBC で暗号化したもの（鍵は版をまたいで固定。script/ota-keygen.mjs 参照）
+//   parts/<sha256>.json     … manifest の断片（エントリの JSON をカンマでつないだもの。前後の [] は無い）。
+//                             シェル 1 つ・variant ごとに 1 つ。中身が同じなら版をまたいで同じキーになる
+// KV（UPDATER）
+//   config                  … 配信の設定（UpdaterConfig）
+//   releases:<ストアの版>    … その版向けに出した版名の一覧（古い順）
+//   release:<版名>           … 版のメタデータ（Release）
+
+export interface Env {
+	BUCKET: R2Bucket;
+	UPDATER: KVNamespace;
+	/** 管理 API（/admin/*）の Bearer トークン（wrangler secret put ADMIN_TOKEN）。未設定なら管理 API は使えない */
+	ADMIN_TOKEN?: string;
+}
+
+export type Platform = 'ios' | 'android';
+export type Channel = 'beta' | 'production';
+
+export interface UpdaterConfig {
+	/** 緊急停止。true のあいだ /check は新しい版を返さない */
+	paused: boolean;
+	/** 審査中など、配らないビルド番号（プラットフォームごと） */
+	holdBuilds: Record<Platform, string[]>;
+	/** beta の版も受け取るビルド番号（TestFlight / App Distribution のビルド） */
+	betaBuilds: Record<Platform, string[]>;
+}
+
+/** manifest の断片 1 つ（シェルか variant 1 本）の要約 */
+export interface PartRef {
+	/** parts/<sha256>.json の sha256 */
+	part: string;
+	files: number;
+	/** 平文の合計バイト数 */
+	bytes: number;
+}
+
+export interface VariantRef extends PartRef {
+	/** variant の frontend の版（ririca-assets.json の variants[name].version） */
+	version: string;
+}
+
+/** 端末が variant を選ぶための情報（/check で返す。ririca-assets.json から作る） */
+export interface Catalog {
+	default: string;
+	variants: Record<string, string>;
+	/** variant の判定の表（ririca-assets.json の variantRules。中身はシェルが解釈する） */
+	variantRules?: unknown;
+}
+
+export interface Release {
+	/** 版名。<ストアの版>+ota.<YYYYMMDD>.<n> */
+	version: string;
+	/** 対応するストアの版（major.minor.patch） */
+	native: string;
+	channel: Channel;
+	withdrawn: boolean;
+	publishedAt: string;
+	/** 暗号化の鍵の名前。'plain' は暗号化なし（開発用） */
+	keyId: string;
+	/** @capgo/capacitor-updater の session_key。暗号化なしなら null */
+	sessionKey: string | null;
+	shell: PartRef;
+	variants: Record<string, VariantRef>;
+	catalog: Catalog;
+}
+
+export const PLATFORMS: readonly Platform[] = ['ios', 'android'];
+
+export const DEFAULT_CONFIG: UpdaterConfig = {
+	paused: false,
+	holdBuilds: { ios: [], android: [] },
+	betaBuilds: { ios: [], android: [] },
+};
