@@ -12,7 +12,8 @@
 //
 // 画面に依存しない部分だけをここに置き、node --test で確かめる（test/shell/server-preview.test.mjs）
 
-const ACCOUNT_RE = /^@?([A-Za-z0-9_.-]+)@([^\s@/]+\.[^\s@/]+)$/;
+
+const ACCOUNT_RE =/^@?([A-Za-z0-9_.-]+)@([^\s@/]+\.[^\s@/]+)$/;
 
 /**
  * サーバーの欄の値を読む。`@user@host`・`user@host` はアカウントの形式として分けて返す
@@ -90,6 +91,18 @@ async function fetchMeta(origin, request, timeoutMs) {
 	};
 }
 
+/**
+ * meta で captcha が有効か。有効なら、2 段階認証を使っていないアカウントのパスワードログインは
+ * captcha で止まる（SigninApiService は twoFactorEnabled が false のときだけ captcha を検証する）。
+ * シェルのモジュール同士の import は build-shell のキャッシュ対策（?v=）が付かないので、
+ * signin-error.js からは import せず、ここに置く
+ */
+export function metaRequiresCaptcha(meta) {
+	if (meta == null || typeof meta !== 'object') return false;
+	return ['enableHcaptcha', 'enableMcaptcha', 'enableRecaptcha', 'enableTurnstile', 'enableTestcaptcha']
+		.some((key) => meta[key] === true);
+}
+
 /** meta から画面に出す分だけを取り出す（アイコンは相対パスでも絶対 URL にする） */
 export function summarizeMeta(meta, origin) {
 	if (meta == null) return null;
@@ -102,6 +115,8 @@ export function summarizeMeta(meta, origin) {
 		iconUrl,
 		// アイコン未設定のサーバーでも Misskey は /favicon.ico を返す
 		fallbackIconUrl: `${origin}/favicon.ico`,
+		// captcha が有効なサーバーでは、2 段階認証なしのパスワードログインが captcha で止まる
+		captcha: metaRequiresCaptcha(meta),
 	};
 }
 

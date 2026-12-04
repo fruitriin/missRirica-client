@@ -1,7 +1,7 @@
 // サーバーの欄の下見（src/shell/server-preview.js）の判定を確かめる。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { displayHost, parseServerInput, probeServer } from '../../src/shell/server-preview.js';
+import { displayHost, metaRequiresCaptcha, parseServerInput, probeServer } from '../../src/shell/server-preview.js';
 
 const META = (over = {}) => ({ version: '2026.11.1', name: 'テスト鯖', iconUrl: null, uri: 'https://example.social', ...over });
 
@@ -102,4 +102,23 @@ test('Misskey でない・つながらない・応答なし', async () => {
 	assert.equal((await probeServer('https://html.example', request)).state, 'not-misskey');
 	assert.equal((await probeServer('https://slow.example', request)).state, 'timeout');
 	assert.equal((await probeServer('https://nowhere.invalid', request)).state, 'unreachable');
+});
+
+test('metaRequiresCaptcha: captcha のどれか 1 つでも有効なら true', () => {
+	assert.equal(metaRequiresCaptcha({ enableTurnstile: true }), true);
+	assert.equal(metaRequiresCaptcha({ enableHcaptcha: false, enableRecaptcha: true }), true);
+	assert.equal(metaRequiresCaptcha({ enableMcaptcha: true }), true);
+	assert.equal(metaRequiresCaptcha({ enableTestcaptcha: true }), true);
+	assert.equal(metaRequiresCaptcha({ enableTurnstile: false, enableHcaptcha: false }), false);
+	assert.equal(metaRequiresCaptcha({}), false);
+	assert.equal(metaRequiresCaptcha(null), false);
+});
+
+test('下見の結果に captcha の有無が載る（ok と moved の行き先）', async () => {
+	const { request } = fakeRequest({
+		'https://example.social/api/meta': { body: JSON.stringify(META({ enableTurnstile: true })) },
+		'https://plain.example/api/meta': { body: JSON.stringify(META({ uri: 'https://plain.example' })) },
+	});
+	assert.equal((await probeServer('https://example.social', request)).server.captcha, true);
+	assert.equal((await probeServer('https://plain.example', request)).server.captcha, false);
 });

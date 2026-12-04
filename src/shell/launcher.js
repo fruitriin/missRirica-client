@@ -14,6 +14,7 @@
 
 import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
+import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -118,6 +119,7 @@ const signinOtpRow = document.getElementById('signin-otp-row');
 const signinOtpInput = document.getElementById('signin-otp');
 const signinButton = document.getElementById('signin-button');
 const serverPreviewEl = document.getElementById('server-preview');
+const captchaHelpEl = document.getElementById('signin-captcha-help');
 
 function showError(message, anchorEl) {
 	errorEl.textContent = message;
@@ -2184,6 +2186,22 @@ function renderServerPreview(result, parsed) {
 		row('is-muted').append(text('server-preview-text', `${fromHost} につながりませんでした`));
 	}
 
+	// captcha が有効なサーバー: 2 段階認証を設定していないとパスワードでのログインが通らないことを
+	// 控えめに添える（ログインは止めない。設定済みの人は普通に通る）
+	if ((result.state === 'ok' || result.state === 'moved') && result.server?.captcha === true) {
+		const r = row('is-muted server-preview-captcha');
+		r.append(text('server-preview-text', CAPTCHA_GUIDE.previewNote));
+		const info = document.createElement('button');
+		info.type = 'button';
+		info.className = 'note-info';
+		info.setAttribute('aria-label', 'captcha についてのよくある質問を開く');
+		info.setAttribute('aria-haspopup', 'dialog');
+		info.setAttribute('aria-controls', 'faq-dialog');
+		info.textContent = 'i';
+		info.addEventListener('click', () => openFaqItem?.(info, 'faq-captcha'));
+		r.append(info);
+	}
+
 	// `@user@host` をサーバーの欄に入れたとき: ユーザー名の欄へ分けられるようにする
 	if (parsed?.kind === 'account' && result.state !== 'loading') {
 		const r = row('is-muted');
@@ -2248,6 +2266,9 @@ function setupServerPreview() {
 	if (instanceInput.value.trim() !== '') runServerPreview();
 }
 
+// よくある質問の 1 項目を開いた状態でパネルを出す（setupFaqDialog が入れる。サーバーの下見の i マークから使う）
+let openFaqItem = null;
+
 // よくある質問のパネル（dialog）。画面の上に重ねて開き、ログイン・新規登録のボタンを動かさない。
 // showModal なので Esc で閉じ、フォーカスはパネルの中に留まり、閉じると「よくある質問」のボタンへ戻る
 function setupFaqDialog() {
@@ -2274,6 +2295,7 @@ function setupFaqDialog() {
 			closeButton.focus();
 		}
 	};
+	openFaqItem = openFaq;
 	openButton.addEventListener('click', () => openFaq(openButton));
 	// 入力画面の「パスキー認証は不可能です」の横の i マーク: パスキーの質問を開いた状態で出す
 	const passkeyInfo = document.getElementById('passkey-info');
@@ -2642,9 +2664,84 @@ async function signinFlowRequest(instanceUrl, body) {
 	return { status: res.status, json: await res.json().catch(() => null) };
 }
 
+// 失敗のあと、この時間はログインを送らない（連打で signin-flow の回数制限 — IP ごとに 1 時間 10 回・
+// 1 秒に 1 回。成功も数える — を使い切らないように）。失敗しても自動では送り直さない
+const SIGNIN_COOLDOWN_MS = 1500;
+let signinInFlight = false;
+let signinCooldownUntil = 0;
+
+function hideCaptchaHelp() {
+	captchaHelpEl.hidden = true;
+	captchaHelpEl.replaceChildren();
+}
+
+/**
+ * captcha に引っかかったときの案内（2 段階認証の設定と MiAuth）を、ログインのボタンのすぐ上に出す。
+ * 2 段階認証を設定したアカウントは captcha を求められない（SigninApiService）ので、設定すれば
+ * パスワードと確認コードでログインでき、通知も使える。MiAuth は captcha を通らないが通知を受け取れない
+ */
+function showCaptchaHelp(instanceUrl) {
+	captchaHelpEl.replaceChildren();
+	const lead = document.createElement('p');
+	lead.className = 'captcha-help-lead';
+	lead.textContent = CAPTCHA_GUIDE.lead;
+	captchaHelpEl.append(lead);
+
+	const option = (label, note, { strong = false, external = false, onClick }) => {
+		const box = document.createElement('div');
+		box.className = 'captcha-help-option';
+		const button = document.createElement('button');
+		button.type = 'button';
+		button.className = 'launcher-secondary';
+		button.textContent = label;
+		if (external) {
+			const arrow = document.createElement('span');
+			arrow.setAttribute('aria-hidden', 'true');
+			arrow.textContent = ' ↗';
+			button.append(arrow);
+		}
+		button.addEventListener('click', onClick);
+		const p = document.createElement('p');
+		p.className = 'captcha-help-note';
+		if (strong) {
+			const s = document.createElement('strong');
+			s.textContent = note;
+			p.append(s);
+		} else {
+			p.textContent = note;
+		}
+		box.append(button, p);
+		captchaHelpEl.append(box);
+	};
+	option(CAPTCHA_GUIDE.twoFactorLabel, CAPTCHA_GUIDE.twoFactorNote, {
+		external: true,
+		// 外部ブラウザで開く（_blank は Capacitor がシステムブラウザへ逃がす。MiAuth と同じ）
+		onClick: () => window.open(securitySettingsUrl(instanceUrl), '_blank', 'noopener'),
+	});
+	option(CAPTCHA_GUIDE.miauthLabel, CAPTCHA_GUIDE.miauthNote, {
+		strong: true,
+		onClick: () => {
+			hideCaptchaHelp();
+			// 既存の MiAuth の流れに乗せる（承認待ちの表示とキャンセルは「ほかの方法でログイン」の中のボタンが持つ）
+			const alt = miauthButton.closest('details');
+			if (alt != null) alt.open = true;
+			if (miauthButton.dataset.waiting !== '1') handleMiauth();
+			miauthButton.scrollIntoView({ block: 'center', behavior: 'smooth' });
+		},
+	});
+	captchaHelpEl.hidden = false;
+	captchaHelpEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
 async function handlePasswordSignin() {
+	// Enter キーやフォームの submit からも呼ばれるので、ボタンの disabled だけに頼らず止める
+	if (signinInFlight || Date.now() < signinCooldownUntil) return;
+	signinInFlight = true;
 	errorEl.hidden = true;
+	hideCaptchaHelp();
 	signinButton.disabled = true;
+	// サーバーに送って断られたとき（確認コードの入力を求められたときを除く）は少し間を置く
+	let cooldown = false;
 	try {
 		if (instanceInput.value.trim() === '') throw new Error('サーバーを入力してください。');
 		const instanceUrl = normalizeInstanceUrl(instanceInput.value.trim());
@@ -2656,7 +2753,9 @@ async function handlePasswordSignin() {
 		if (otp !== '') body.token = otp;
 
 		const { status, json } = await signinFlowRequest(instanceUrl, body);
+		cooldown = true;
 		if (json?.finished === true && typeof json.i === 'string') {
+			cooldown = false;
 			await loginWithToken(instanceUrl, json.i, 'native');
 			location.reload();
 			return;
@@ -2667,31 +2766,35 @@ async function handlePasswordSignin() {
 		// 本家 Web の「確認コードを使う」と同じく password + token で送り直せば通る
 		// （SigninApiService は token があればパスキーより先に TOTP で検証する）
 		if (json?.finished === false && (json.next === 'totp' || json.next === 'passkey')) {
+			cooldown = false; // 確認コードを打つ間があるので、ボタンはすぐ押せるままにする
 			signinOtpRow.hidden = false;
 			signinOtpInput.focus();
 			throw new Error(json.next === 'passkey'
 				? 'このアカウントにはパスキーが登録されています。アプリではパスキーを使えないため、認証アプリの確認コード（またはバックアップコード）を入力して、もう一度「ログイン」を押してください。'
 				: '2 段階認証の確認コードを入力して、もう一度「ログイン」を押してください。');
 		}
-		// signin-flow の失敗は message なしで error.id だけを返すので、主なものを言葉にする。
-		// 確認コードの誤りは本家では専用の id（cdf1235b…）、古い版や io ではパスワード誤りと同じ id
-		const errorId = json?.error?.id;
-		if (errorId === 'cdf1235b-ac71-46d4-a3a6-84ccce48df6f') {
-			throw new Error('確認コードが正しくありません。認証アプリに表示されている最新のコードを入力してください。');
+		// 失敗を言葉にする（error.id・最上位の message・error.message を見る。signin-error.js）。
+		// captcha に引っかかったときは、2 段階認証の設定と MiAuth の案内を出す
+		const failure = describeSigninFailure({ status, json, otpSent: otp !== '' });
+		if (failure.kind === 'captcha') {
+			showCaptchaHelp(instanceUrl);
+			return;
 		}
-		if (errorId === '932c904e-9460-45b7-9ce6-7ed33be7eb2c') {
-			throw new Error(otp !== ''
-				? 'パスワードか確認コードが正しくありません。確認コードは認証アプリに表示されている最新のものを入力してください。'
-				: 'ユーザー名かパスワードが正しくありません。');
-		}
-		if (errorId === '6cc579cc-885d-43d8-95c2-b8c7fc963280') throw new Error('このサーバーにそのユーザー名のアカウントが見つかりません。');
-		throw new Error(json?.error?.message ?? `ログインに失敗しました（HTTP ${status}）。`);
+		throw new Error(failure.message);
 	} catch (error) {
 		showError(error instanceof TypeError
 			? `サーバーに接続できませんでした。サーバー名とネットワークを確認してください。（${error.message}）`
 			: String(error?.message ?? error), signinButton);
 	} finally {
-		signinButton.disabled = false;
+		signinInFlight = false;
+		if (cooldown) {
+			signinCooldownUntil = Date.now() + SIGNIN_COOLDOWN_MS;
+			window.setTimeout(() => {
+				signinButton.disabled = false;
+			}, SIGNIN_COOLDOWN_MS);
+		} else {
+			signinButton.disabled = false;
+		}
 	}
 }
 
@@ -2889,6 +2992,8 @@ function showLauncher(options = {}) {
 				signinOtpRow.hidden = true;
 			});
 		}
+		// サーバーを変えたら、前のサーバーの captcha の案内は消す
+		instanceInput.addEventListener('input', hideCaptchaHelp);
 	}
 }
 

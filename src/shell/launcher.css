@@ -984,6 +984,51 @@
 	word-break: break-all;
 }
 
+/* captcha に引っかかったときの案内（ログインのボタンのすぐ上）。エラーの赤ではなく、案内の色にする */
+.captcha-help {
+	margin: 12px 0;
+	padding: 12px;
+	border: 1px solid #6b5a2e;
+	border-radius: 8px;
+	background: #2e2a1c;
+	color: #dfddcc;
+	font-size: 13px;
+	line-height: 1.6;
+}
+
+.captcha-help-lead {
+	margin: 0 0 10px;
+}
+
+.captcha-help-option + .captcha-help-option {
+	margin-top: 12px;
+}
+
+.captcha-help-option .launcher-secondary {
+	padding: 10px;
+	font-size: 14px;
+}
+
+.captcha-help-note {
+	margin: 6px 0 0;
+	color: #b9c4b4;
+}
+
+.captcha-help-note strong {
+	color: #f2c879;
+}
+
+/* サーバーの下見の captcha の注記（控えめに。i マークでよくある質問を開く） */
+.server-preview-captcha .note-info {
+	flex: none;
+	margin-left: 2px;
+	font-size: 11px;
+}
+
+.launcher-faq-item strong {
+	color: #dfddcc;
+}
+
 /* プライバシーポリシーと利用規約へのリンク（リリース準備 Plan 0014） */
 .launcher-footer {
 	margin: 20px 0 0;

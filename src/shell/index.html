@@ -58,6 +58,12 @@
 								<summary>パスキーしか登録していない場合は？</summary>
 								<p>Misskey では、パスキー（セキュリティキー）を登録する前に 2 段階認証（認証アプリ）を有効にする仕組みになっています。そのため、パスキーを登録したアカウントでは認証アプリも設定済みです。ユーザー名・パスワードと、認証アプリに表示される確認コードでログインできます。「パスワードレスログイン」をオンにしていても、この方法でログインできます。</p>
 							</details>
+							<details id="faq-captcha" class="launcher-faq-item">
+								<summary>「captcha」と出てログインできない</summary>
+								<p>サーバーが、ログインのときに captcha（ロボットでないことの確認）を求めています。MissRirica ではパスワードでのログインに captcha を使えないため、次のどちらかでログインしてください。</p>
+								<p><strong>2 段階認証を設定する</strong>: サーバーの Web サイトの「設定」→「セキュリティ」で 2 段階認証（認証アプリ）を設定すると、captcha を求められなくなり、パスワードと確認コードでログインできます（通知も使えます）。</p>
+								<p><strong>ブラウザで承認してログイン（MiAuth）</strong>: 「ほかの方法でログイン」から使えます。<strong>この方法ではプッシュ通知を受け取れません。</strong></p>
+							</details>
 							<details class="launcher-faq-item">
 								<summary>認証アプリが手元にないときは？</summary>
 								<p>2 段階認証を有効にしたときに表示されたバックアップコードを、確認コードの欄に入力してもログインできます（1 つのコードは 1 回だけ使えます）。</p>
@@ -111,6 +117,8 @@
 							<input id="signin-otp" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" placeholder="認証アプリの 6 桁の数字">
 						</label>
 						<p class="launcher-note launcher-signin-note">2 段階認証にも対応しています<br>パスキー認証は不可能です<button id="passkey-info" type="button" class="note-info" aria-label="パスキーについてのよくある質問を開く" aria-haspopup="dialog" aria-controls="faq-dialog">i</button></p>
+						<!-- captcha に引っかかったときの案内（2 段階認証の設定と MiAuth）。launcher.js の showCaptchaHelp -->
+						<div id="signin-captcha-help" class="captcha-help" role="alert" hidden></div>
 						<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
 						<details class="launcher-alt">
 							<summary>ほかの方法でログイン</summary>
