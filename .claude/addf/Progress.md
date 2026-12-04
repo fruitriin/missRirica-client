@@ -687,3 +687,13 @@ Sentry の定期監視タスク missririca-sentry-watch（1 日 5 回、slack-se
 実サイズで判定＋Capgo へ提案、で進めるか。Android は版ごとに約 410MB コピーするので古い版の削除が必須。
 次のストアのリリースは OTA の本実装と同時（オーナー方針）。
 **気になっていること**: iPhone 17 シミュレータと missririca-dev AVD にスパイクの名残
+
+##### 2026-12-04 15:35 — 更新サーバーの本番準備・API キーの制限・サーバー欄の下見
+**やったこと**: feat/live-update を 2.0 にマージ。本番の署名鍵 prod-2026-12（~/.keystores/missririca-ota、1Password 保管済み）を
+アプリに入れ指紋を登録（fae7159924）。cf CLI で R2 バケット・KV を作り、ADMIN_TOKEN を登録して updater をデプロイ（39693b8c05、
+https://missririca-updater.riinsworkspace.workers.dev）。サーバー欄の下見（c5f748530d。gamelore.fun は misskey.gamelore.fun の
+トップへ 301 でパスを落とす）。公開リポジトリの整理（4de72a0c71）。Firebase の Android キーに Android アプリの制限
+（パッケージ小文字 + 署名 3 つ。Play 署名 EE:80…、アップロード 47:49…、デバッグ 22:00…）。Installations API で正しい署名 200・偽 403 を確認。
+実機: iPhone（Lanner）にデバッグ直送、Pixel 5a はデバッグ版（既存がデバッグ署名だったため。リリース版は署名違いで入らない）。
+**次の自分へ**: 実機で gamelore.fun の下見と、通知の登録（API キーの制限後）を確認。そのあと 2.0.1 (23) をストアに出して最初の OTA 配信。
+**気になっていること**: iOS・Browser の Firebase キーは制限なしのまま（iOS のキーは GoogleService-Info.plist で git 管理外）
