@@ -92,3 +92,14 @@ test('手当ての印は tempura にだけ付いている', () => {
 	assert.equal(hasQuirk({ quirks: table.quirks.tempura }, 'dom-content-loaded'), true);
 	assert.equal(hasQuirk({}, 'dom-content-loaded'), false);
 });
+
+test('版の不一致の判定: ハッシュと io / mhq の違いは同じ版とみなす', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	assert.equal(sameServerVersion('2026.7.0-io.3k-dfdb2e4ee2', '2026.7.0-mhq.3k'), true);
+	assert.equal(sameServerVersion('2026.7.0-io.3j-1cd1657d04', '2026.7.0-mhq.3k'), false);
+	assert.equal(sameServerVersion('2026.11.1', '2026.11.1'), true);
+	assert.equal(sameServerVersion('2026.12.4+05cb07', '2026.11.1'), false);
+	assert.equal(sameServerVersion('2026.11.1+abc1234', '2026.11.1'), true);
+	assert.equal(sameServerVersion('2026.12.0-alpha.2-MISTEMS.125', '2026.12.0-alpha.2-MISTEMS.125'), true);
+	assert.equal(sameServerVersion('', '2026.11.1'), false);
+});

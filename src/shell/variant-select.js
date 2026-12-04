@@ -63,3 +63,24 @@ export function recommendVariant(versionString, rules, names) {
 export function hasQuirk(variant, quirk) {
 	return Array.isArray(variant?.quirks) && variant.quirks.includes(quirk);
 }
+
+/**
+ * サーバーの版と同梱 variant の元の版を比べるための正規化（版の不一致の警告用）。
+ * - 末尾のコミットのハッシュを外す（misskey.io の `2026.7.0-io.3k-dfdb2e4ee2`、`2026.12.4+05cb07` など）
+ * - misskey.io は時期によって `-io.` と `-mhq.`（MisskeyHQ）の名前を使い分けるので、同じものとして扱う
+ *   （サーバーは io.3k、io/main のブランチは mhq.3k と名乗り、中身は同じ）
+ */
+export function normalizeServerVersion(version) {
+	if (typeof version !== 'string') return '';
+	return version
+		.trim()
+		.replace(/\+[0-9a-z.]+$/i, '')
+		.replace(/-[0-9a-f]{7,40}$/i, '')
+		.replace(/-(io|mhq)\./i, '-io.');
+}
+
+/** サーバーの版と同梱の元の版が同じ中身を指すか */
+export function sameServerVersion(serverVersion, bundledVersion) {
+	const a = normalizeServerVersion(serverVersion);
+	return a !== '' && a === normalizeServerVersion(bundledVersion);
+}

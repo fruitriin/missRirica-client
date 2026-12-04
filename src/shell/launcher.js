@@ -13,7 +13,7 @@
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
 import { setupAndroidBackButton } from './back-button.js';
-import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
+import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
@@ -599,7 +599,8 @@ function showVariantProgress(name) {
 function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantVersion) {
 	if (typeof serverVersion !== 'string' || serverVersion === '' || typeof variantVersion !== 'string') return;
 	const bundledBase = variantVersion.replace(/-ririca\.\d+.*$/, '');
-	if (serverVersion === bundledBase) return;
+	// コミットのハッシュの有無や misskey.io の io / mhq の名前の違いは同じ版とみなす
+	if (sameServerVersion(serverVersion, bundledBase)) return;
 	const shownKey = `${serverVersion}|${variantName}@${variantVersion}`;
 	let shown = {};
 	try { shown = JSON.parse(localStorage.getItem(VERSION_MISMATCH_SHOWN_KEY) ?? '{}') ?? {}; } catch { shown = {}; }
