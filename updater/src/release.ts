@@ -23,6 +23,11 @@ export const isBuild = (v: unknown): v is string => typeof v === 'string' && BUI
 export const isPlatform = (v: unknown): v is Platform => v === 'ios' || v === 'android';
 export const isKeyId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9-]{1,32}$/.test(v);
 
+/** /check・/manifest で KV から読む版の数（新しい方から）。これより古い版は配らない */
+export const RECENT_RELEASES = 10;
+/** /admin/files/missing で 1 回に受け付けるハッシュの数（R2 の head を 50 件ずつ並列で調べる） */
+export const MISSING_BATCH_LIMIT = 200;
+
 /** 保存されている設定を、欠けた項目を補いながら読む */
 export function normalizeConfig(raw: unknown): UpdaterConfig {
 	const config: UpdaterConfig = structuredClone(DEFAULT_CONFIG);
@@ -40,12 +45,32 @@ export function normalizeConfig(raw: unknown): UpdaterConfig {
 	return config;
 }
 
-export interface CheckQuery {
+/** 端末の情報（/check と /manifest の両方で受け取る） */
+export interface DeviceQuery {
 	platform: Platform;
 	native: string;
 	build: string;
-	current: string | null;
 	channel: Channel;
+}
+
+export interface CheckQuery extends DeviceQuery {
+	current: string | null;
+}
+
+/**
+ * この端末に配ってよいかと、beta として扱うか。/check と /manifest で同じ判定を使う
+ * - 緊急停止中・審査中のビルドには配らない
+ * - beta の端末 = query.channel が beta か、設定の betaBuilds に入っているビルド
+ */
+export function decideDelivery(query: DeviceQuery, config: UpdaterConfig): { allowed: false; reason: 'paused' | 'hold' } | { allowed: true; beta: boolean } {
+	if (config.paused) return { allowed: false, reason: 'paused' };
+	if (config.holdBuilds[query.platform].includes(query.build)) return { allowed: false, reason: 'hold' };
+	return { allowed: true, beta: query.channel === 'beta' || config.betaBuilds[query.platform].includes(query.build) };
+}
+
+/** この端末がこの版を受け取れるか（ストアの版が同じで、取り下げられておらず、beta の版なら beta の端末） */
+export function releaseVisibleTo(release: Release, native: string, beta: boolean): boolean {
+	return !release.withdrawn && release.native === native && (beta || release.channel === 'production');
 }
 
 export interface CheckResult {
@@ -62,7 +87,7 @@ export interface CheckResult {
 }
 
 /**
- * /check の判定。releases は ストアの版 query.native 向けの版（古い順）。
+ * /check の判定。releases は ストアの版 query.native 向けの版（古い順。新しい方から最大 RECENT_RELEASES 件と端末の今の版）。
  * - 緊急停止中・審査中のビルドには何も返さない
  * - beta の端末（query.channel が beta か、設定の betaBuilds に入っているビルド）は beta と production の最新、
  *   それ以外は production の最新を返す。取り下げた版は飛ばす
@@ -71,14 +96,12 @@ export interface CheckResult {
 export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
 	const currentRelease = query.current == null ? null : releases.find((r) => r.version === query.current);
 	const currentWithdrawn = currentRelease?.withdrawn === true;
-	if (config.paused) return { version: null, reason: 'paused', currentWithdrawn };
-	if (config.holdBuilds[query.platform].includes(query.build)) return { version: null, reason: 'hold', currentWithdrawn };
-	const beta = query.channel === 'beta' || config.betaBuilds[query.platform].includes(query.build);
+	const delivery = decideDelivery(query, config);
+	if (!delivery.allowed) return { version: null, reason: delivery.reason, currentWithdrawn };
 	for (let i = releases.length - 1; i >= 0; i--) {
 		const release = releases[i];
-		if (release.withdrawn || release.native !== query.native) continue;
-		if (!beta && release.channel !== 'production') continue;
-		return { version: release.version, catalog: release.catalog, channel: beta ? 'beta' : 'production', currentWithdrawn };
+		if (!releaseVisibleTo(release, query.native, delivery.beta)) continue;
+		return { version: release.version, catalog: release.catalog, channel: delivery.beta ? 'beta' : 'production', currentWithdrawn };
 	}
 	return { version: null, reason: 'none', currentWithdrawn };
 }

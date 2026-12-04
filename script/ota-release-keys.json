@@ -1,0 +1,4 @@
+{
+	"$comment": "ライブアップデートの本番の公開鍵の指紋（Plan 0017）。script/ota-keygen.mjs が表示する値を、本番の鍵を作ったときに足す。fastlane のレーン（ensure_release_ota_public_key）と ota-publish.mjs --remote は、capacitor.config.json の publicKey と配信の鍵の指紋がここに無ければ止まる。開発用の鍵は足さない",
+	"fingerprints": []
+}

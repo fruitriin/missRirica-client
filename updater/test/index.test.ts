@@ -11,6 +11,7 @@ function entry(name: string, content: string) {
 	return { file_name: name, file_hash: h, download_url: `${BASE}/files/${h}?k=plain`, file_size: content.length };
 }
 const partText = (entries: object[]) => entries.map((e) => JSON.stringify(e)).join(',');
+const DEVICE = { platform: 'ios', native: '2.0.1', build: '23', channel: 'beta' };
 
 async function call(env: unknown, method: string, path: string, body?: unknown, token?: string) {
 	const headers: Record<string, string> = {};
@@ -54,7 +55,11 @@ describe('管理 API', () => {
 	it('トークンが無い・違うと 401', async () => {
 		const { env } = fakeEnv();
 		expect((await call(env, 'GET', '/admin/config')).status).toBe(401);
-		expect((await call(env, 'GET', '/admin/config', undefined, 'wrong-token-0123456789')).status).toBe(401);
+		expect((await call(env, 'GET', '/admin/config', undefined, 'wrong-token-0123456789abcdefghijklm')).status).toBe(401);
+	});
+	it('32 文字に満たない ADMIN_TOKEN では管理 API を開かない', async () => {
+		const { env } = fakeEnv('short-token-0123456789');
+		expect((await call(env, 'GET', '/admin/config', undefined, 'short-token-0123456789')).status).toBe(401);
 	});
 	it('ADMIN_TOKEN が未設定なら管理 API は使えない', async () => {
 		const { env } = fakeEnv('');
@@ -86,6 +91,13 @@ describe('管理 API', () => {
 		expect((await call(env, 'PUT', `/admin/files/plain/${have}`, 'have', adminToken)).status).toBe(200);
 		const res = await call(env, 'POST', '/admin/files/missing', { keyId: 'plain', hashes: [have, sha256('new')] }, adminToken);
 		expect(await res.json()).toEqual({ missing: [sha256('new')] });
+	});
+	it('1 回に調べるハッシュの数を制限する', async () => {
+		const { env, adminToken } = fakeEnv();
+		const hashes = Array.from({ length: 201 }, (_, i) => sha256(String(i)));
+		expect((await call(env, 'POST', '/admin/files/missing', { keyId: 'plain', hashes }, adminToken)).status).toBe(400);
+		const ok = await call(env, 'POST', '/admin/files/missing', { keyId: 'plain', hashes: hashes.slice(0, 200) }, adminToken);
+		expect(((await ok.json()) as { missing: string[] }).missing).toHaveLength(200);
 	});
 	it('暗号化なし（plain）のファイルは本文の sha256 を確かめる', async () => {
 		const { env, adminToken } = fakeEnv();
@@ -133,7 +145,7 @@ describe('/manifest', () => {
 	it('シェルと指定した variant のファイルだけを返す', async () => {
 		const { env, adminToken } = fakeEnv();
 		await publish(env, adminToken, '2.0.1+ota.20261204.1');
-		const res = await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1', variants: ['mistems', 'unknown'] });
+		const res = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1', variants: ['mistems', 'unknown'] });
 		expect(res.status).toBe(200);
 		const body = await res.json() as { variants: string[]; files: number; manifest: { file_name: string }[]; session_key: string };
 		expect(body.variants).toEqual(['mistems']);
@@ -146,15 +158,57 @@ describe('/manifest', () => {
 	it('variant を指定しなければ既定を入れる', async () => {
 		const { env, adminToken } = fakeEnv();
 		await publish(env, adminToken, '2.0.1+ota.20261204.1');
-		const body = await (await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1' })).json() as { variants: string[] };
+		const body = await (await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' })).json() as { variants: string[] };
 		expect(body.variants).toEqual(['2026.11.1']);
 	});
 	it('取り下げた版・無い版は 404', async () => {
 		const { env, adminToken } = fakeEnv();
 		await publish(env, adminToken, '2.0.1+ota.20261204.1');
 		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/withdraw', undefined, adminToken);
-		expect((await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1' })).status).toBe(404);
-		expect((await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.9' })).status).toBe(404);
+		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' })).status).toBe(404);
+		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.9' })).status).toBe(404);
+	});
+});
+
+describe('/manifest の配信の判定（/check と同じ）', () => {
+	it('緊急停止中・審査中のビルドには 403', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		await call(env, 'PUT', '/admin/config', { holdBuilds: { ios: ['23'] } }, adminToken);
+		const held = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' });
+		expect(held.status).toBe(403);
+		expect(await held.json()).toMatchObject({ error: 'hold', version: null });
+		await call(env, 'PUT', '/admin/config', { paused: true }, adminToken);
+		const paused = await call(env, 'POST', '/manifest', { ...DEVICE, build: '24', version: '2.0.1+ota.20261204.1' });
+		expect(paused.status).toBe(403);
+		expect(await paused.json()).toMatchObject({ error: 'paused' });
+	});
+	it('beta の版は production の端末に返さない', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		expect((await call(env, 'POST', '/manifest', { ...DEVICE, channel: 'production', version: '2.0.1+ota.20261204.1' })).status).toBe(404);
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/promote', undefined, adminToken);
+		expect((await call(env, 'POST', '/manifest', { ...DEVICE, channel: 'production', version: '2.0.1+ota.20261204.1' })).status).toBe(200);
+	});
+	it('ストアの版が違う端末・端末の情報が無い要求には返さない', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		expect((await call(env, 'POST', '/manifest', { ...DEVICE, native: '2.0.2', version: '2.0.1+ota.20261204.1' })).status).toBe(404);
+		expect((await call(env, 'POST', '/manifest', { version: '2.0.1+ota.20261204.1' })).status).toBe(400);
+	});
+});
+
+describe('版の読み込み', () => {
+	it('/check は新しい方から 10 件だけを見て、範囲外の端末の今の版の取り下げも分かる', async () => {
+		const { env, adminToken, kv } = fakeEnv();
+		for (let n = 1; n <= 12; n++) await publish(env, adminToken, `2.0.1+ota.20261204.${n}`, { channel: 'production' });
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/withdraw', undefined, adminToken);
+		let reads = 0;
+		const get = kv.get.bind(kv);
+		kv.get = async (key: string, type?: string) => { if (key.startsWith('release:')) reads++; return get(key, type); };
+		const res = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23&current=2.0.1%2Bota.20261204.1')).json();
+		expect(res).toMatchObject({ version: '2.0.1+ota.20261204.12', currentWithdrawn: true });
+		expect(reads).toBe(11);
 	});
 });
 

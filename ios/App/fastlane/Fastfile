@@ -4,6 +4,7 @@
 # fastlane は frontend のフルビルドを呼ばない（役割分担 — Plan 0007 項目3）。
 # 機密は fastlane/.env に置く（書式は .env.example。fastlane が自動で読み込む）。
 
+require "digest"
 require "json"
 require "shellwords"
 require "tmpdir"
@@ -19,6 +20,7 @@ platform :ios do
 
     ensure_www_built
     ensure_no_dev_server_url
+    ensure_release_ota_public_key
 
     # 認証と採番を ios/ 配下の書き換え（sync）より先に済ませる。
     # .env の記入ミスや API 失敗のとき、副作用なしで止められる
@@ -137,6 +139,24 @@ platform :ios do
     UI.user_error!(
       "capacitor.config.json に開発用の server.url（#{url}）が残っています。" \
       "server ブロックを外して `npm run sync` してから再実行してください（webview-dev-mode スキル参照）",
+    )
+  end
+
+  # ライブアップデート（Plan 0017）: capacitor.config.json の publicKey が本番の鍵であること。
+  # 開発用の鍵のまま出すと、本番の更新サーバーが配る版をすべて署名の検証で拒む（更新が届かないアプリになる）。
+  # 本番の鍵の指紋は script/ota-release-keys.json に載せる（script/ota-keygen.mjs が表示する。計算は script/lib/ota-keys.mjs と同じ）
+  def ensure_release_ota_public_key
+    config = JSON.parse(File.read(File.join(REPO_ROOT, "capacitor.config.json")))
+    key = config.dig("plugins", "CapacitorUpdater", "publicKey").to_s
+    UI.user_error!("capacitor.config.json に plugins.CapacitorUpdater.publicKey がありません（ライブアップデートの公開鍵）") if key.empty?
+
+    fingerprint = Digest::SHA256.hexdigest(key.gsub(/\s+/, ""))
+    allowed = JSON.parse(File.read(File.join(REPO_ROOT, "script", "ota-release-keys.json"))).fetch("fingerprints", [])
+    return if allowed.include?(fingerprint)
+
+    UI.user_error!(
+      "capacitor.config.json の publicKey（指紋 #{fingerprint}）は本番の鍵として登録されていません（開発用の鍵のままの可能性）。" \
+      "本番の鍵を script/ota-keygen.mjs で作って publicKey を差し替え、指紋を script/ota-release-keys.json に足してから再実行してください（CLAUDE.repo.md「ライブアップデート」）",
     )
   end
 

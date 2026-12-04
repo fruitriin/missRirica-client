@@ -4,35 +4,42 @@
 // 公開 API（シェルが呼ぶ。CORS は * — 中身は誰に見られても困らない公開物）:
 //   GET  /check?platform=&native=&build=&current=&channel=
 //        … 新しい版があれば版名と variant の情報（catalog）だけを返す。manifest は返さない
-//   POST /manifest { version, variants: [...] }
-//        … シェル＋指定した variant のファイルだけの manifest（Capacitor Updater の download() に渡す形）
+//   POST /manifest { platform, native, build, channel, version, variants: [...] }
+//        … シェル＋指定した variant のファイルだけの manifest（Capacitor Updater の download() に渡す形）。
+//          /check と同じ判定（緊急停止・審査中のビルド・channel・取り下げ）を通った版だけを返す
 //   GET  /files/<sha256>?k=<keyId>
 //        … manifest の download_url。中身は不変なので長くキャッシュしてよい
 //   POST /capgo/updates
 //        … プラグインの updateUrl（getLatest 用）。手動モードでは使わないので、常に「新しい版なし」を返す
 //
 // 管理 API（/admin/*。Authorization: Bearer <ADMIN_TOKEN>。script/ota-publish.mjs と運用の手作業が使う）:
-//   POST /admin/files/missing { keyId, hashes }  … R2 に無い sha256 だけを返す
+//   POST /admin/files/missing { keyId, hashes }  … R2 に無い sha256 だけを返す（1 回 200 件まで）
 //   PUT  /admin/files/<keyId>/<sha256>           … ファイル本体を置く
 //   PUT  /admin/parts/<sha256>                   … manifest の断片を置く（本文の sha256 を確かめる）
 //   PUT  /admin/releases/<版名>                   … 版を登録する（断片が揃っているか確かめる）
 //   POST /admin/releases/<版名>/promote | withdraw | restore
 //   GET  /admin/releases?native=<ストアの版>        … 版の一覧
 //   GET  /admin/config ・ PUT /admin/config         … 緊急停止・審査中のビルド・beta のビルド
+// 管理 API は読んでから書く（版の一覧・設定）ので、配信のスクリプトを同時に動かさないこと（運用は 1 人の前提）
 
 import {
 	decideCheck,
+	decideDelivery,
 	isBuild,
 	isKeyId,
 	isNativeVersion,
 	isPlatform,
 	isSha256,
 	normalizeConfig,
+	MISSING_BATCH_LIMIT,
 	parseVersion,
+	RECENT_RELEASES,
+	releaseVisibleTo,
 	selectVariants,
 	validateRelease,
+	type DeviceQuery,
 } from './release';
-import type { Channel, Env, Release, UpdaterConfig } from './types';
+import type { Env, Release, UpdaterConfig } from './types';
 
 const CORS_HEADERS = {
 	'Access-Control-Allow-Origin': '*',
@@ -66,24 +73,33 @@ async function loadRelease(env: Env, version: string): Promise<Release | null> {
 	return (await env.UPDATER.get(`release:${version}`, 'json')) as Release | null;
 }
 
-async function loadReleases(env: Env, native: string): Promise<Release[]> {
-	const versions = await loadIndex(env, native);
+/**
+ * ストアの版 native 向けの版を、新しい方から最大 limit 件（古い順で返す）。
+ * extra（端末の今の版など）が範囲の外にあれば、それも読む（取り下げの判定に使う）
+ */
+async function loadReleases(env: Env, native: string, limit = RECENT_RELEASES, extra: string | null = null): Promise<Release[]> {
+	const index = await loadIndex(env, native);
+	const versions = index.slice(-limit);
+	if (extra != null && index.includes(extra) && !versions.includes(extra)) versions.unshift(extra);
 	const releases = await Promise.all(versions.map((v) => loadRelease(env, v)));
 	return releases.filter((r): r is Release => r != null);
 }
 
+function parseDevice(get: (key: string) => unknown): DeviceQuery | null {
+	const platform = get('platform');
+	const native = get('native');
+	const build = String(get('build') ?? '');
+	if (!isPlatform(platform) || !isNativeVersion(native) || !isBuild(build)) return null;
+	return { platform, native, build, channel: get('channel') === 'beta' ? 'beta' : 'production' };
+}
+
 async function handleCheck(url: URL, env: Env): Promise<Response> {
 	const q = url.searchParams;
-	const platform = q.get('platform');
-	const native = q.get('native');
-	const build = q.get('build') ?? '';
-	if (!isPlatform(platform) || !isNativeVersion(native) || !isBuild(build)) {
-		return json(400, { error: 'bad_request', message: 'platform, native, build are required' });
-	}
-	const current = q.get('current');
-	const channel: Channel = q.get('channel') === 'beta' ? 'beta' : 'production';
-	const [config, releases] = await Promise.all([loadConfig(env), loadReleases(env, native)]);
-	const result = decideCheck({ platform, native, build, current: current || null, channel }, config, releases);
+	const device = parseDevice((key) => q.get(key));
+	if (device == null) return json(400, { error: 'bad_request', message: 'platform, native, build are required' });
+	const current = q.get('current') || null;
+	const [config, releases] = await Promise.all([loadConfig(env), loadReleases(env, device.native, RECENT_RELEASES, current)]);
+	const result = decideCheck({ ...device, current }, config, releases);
 	return json(200, result);
 }
 
@@ -93,17 +109,24 @@ async function handleCheck(url: URL, env: Env): Promise<Response> {
  * 応答: { version, session_key, variants, files, bytes, manifest: [...] }
  */
 async function handleManifest(request: Request, env: Env): Promise<Response> {
-	let body: { version?: unknown; variants?: unknown };
+	let body: Record<string, unknown>;
 	try {
 		body = await request.json();
 	} catch {
 		return json(400, { error: 'bad_request', message: 'invalid json' });
 	}
+	const device = parseDevice((key) => body[key]);
+	if (device == null) return json(400, { error: 'bad_request', message: 'platform, native, build are required' });
 	if (typeof body.version !== 'string' || parseVersion(body.version) == null) {
 		return json(400, { error: 'bad_request', message: 'version is required' });
 	}
+	// /check と同じ判定（緊急停止・審査中のビルド・channel・取り下げ・ストアの版）
+	const delivery = decideDelivery(device, await loadConfig(env));
+	if (!delivery.allowed) return json(403, { error: delivery.reason, version: null });
 	const release = await loadRelease(env, body.version);
-	if (release == null || release.withdrawn) return json(404, { error: 'not_found', message: 'no such version' });
+	if (release == null || !releaseVisibleTo(release, device.native, delivery.beta)) {
+		return json(404, { error: 'not_found', message: 'no such version for this device' });
+	}
 	const variants = selectVariants(release, body.variants);
 	const refs = [release.shell, ...variants.map((n) => release.variants[n])];
 	const objects = await Promise.all(refs.map((ref) => env.BUCKET.get(`parts/${ref.part}.json`)));
@@ -171,21 +194,21 @@ function timingSafeEqual(a: string, b: string): boolean {
 
 function isAdmin(request: Request, env: Env): boolean {
 	const token = env.ADMIN_TOKEN;
-	if (token == null || token.length < 16) return false;
+	// トークンは 32 文字以上（wrangler.jsonc・CLAUDE.repo.md の手順と同じ）。短いものは設定ミスとみなして管理 API を閉じる
+	if (token == null || token.length < 32) return false;
 	const header = request.headers.get('Authorization') ?? '';
 	return header.startsWith('Bearer ') && timingSafeEqual(header.slice('Bearer '.length), token);
 }
 
-async function listAllFiles(env: Env, keyId: string): Promise<Set<string>> {
-	const found = new Set<string>();
-	const prefix = `files/${keyId}/`;
-	let cursor: string | undefined;
-	do {
-		const page = await env.BUCKET.list({ prefix, cursor, limit: 1000 });
-		for (const o of page.objects) found.add(o.key.slice(prefix.length));
-		cursor = page.truncated ? page.cursor : undefined;
-	} while (cursor != null);
-	return found;
+/** R2 に無いハッシュ。head を 50 件ずつ並列で調べる（1 回の要求で調べるのは MISSING_BATCH_LIMIT 件まで） */
+async function findMissingFiles(env: Env, keyId: string, hashes: string[]): Promise<string[]> {
+	const missing: string[] = [];
+	for (let i = 0; i < hashes.length; i += 50) {
+		const batch = hashes.slice(i, i + 50);
+		const heads = await Promise.all(batch.map((h) => env.BUCKET.head(`files/${keyId}/${h}`)));
+		batch.forEach((h, j) => { if (heads[j] == null) missing.push(h); });
+	}
+	return missing;
 }
 
 async function saveRelease(env: Env, release: Release): Promise<void> {
@@ -204,8 +227,9 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 	if (kind === 'files' && a === 'missing' && request.method === 'POST') {
 		const body = (await request.json().catch(() => null)) as { keyId?: unknown; hashes?: unknown } | null;
 		if (body == null || !isKeyId(body.keyId) || !Array.isArray(body.hashes)) return json(400, { error: 'bad_request' });
-		const existing = await listAllFiles(env, body.keyId);
-		return json(200, { missing: body.hashes.filter((h) => isSha256(h) && !existing.has(h)) });
+		if (body.hashes.length > MISSING_BATCH_LIMIT) return json(400, { error: 'bad_request', message: `send at most ${MISSING_BATCH_LIMIT} hashes per request` });
+		const hashes = [...new Set(body.hashes.filter(isSha256))];
+		return json(200, { missing: await findMissingFiles(env, body.keyId, hashes) });
 	}
 	if (kind === 'files' && request.method === 'PUT' && isKeyId(a) && isSha256(b)) {
 		const data = await request.arrayBuffer();
@@ -244,7 +268,7 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 	if (kind === 'releases' && request.method === 'GET' && a == null) {
 		const native = url.searchParams.get('native');
 		if (!isNativeVersion(native)) return json(400, { error: 'bad_request', message: 'native is required' });
-		const releases = await loadReleases(env, native);
+		const releases = await loadReleases(env, native, Number.MAX_SAFE_INTEGER);
 		return json(200, {
 			releases: releases.map((r) => ({
 				version: r.version,

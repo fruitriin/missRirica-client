@@ -63,7 +63,7 @@ export function fakeR2() {
 	};
 }
 
-export function fakeEnv(adminToken = 'test-admin-token-0123456789') {
+export function fakeEnv(adminToken = 'test-admin-token-0123456789abcdefghij') {
 	const kv = fakeKv();
 	const r2 = fakeR2();
 	const env = { UPDATER: kv, BUCKET: r2, ADMIN_TOKEN: adminToken } as unknown as Env;

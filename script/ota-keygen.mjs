@@ -15,6 +15,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { publicKeyFingerprint } from './lib/ota-keys.mjs';
 
 const args = process.argv.slice(2);
 const outDir = args.find((a) => !a.startsWith('--'));
@@ -51,3 +52,5 @@ writeFileSync(join(outDir, 'ota-session.json'), JSON.stringify({
 console.log(`鍵を作りました（keyId: ${keyId}）: ${outDir}`);
 console.log('capacitor.config.json の plugins.CapacitorUpdater.publicKey に入れる値（JSON の文字列）:');
 console.log(JSON.stringify(publicKey));
+console.log(`公開鍵の指紋: ${publicKeyFingerprint(publicKey)}`);
+console.log('本番の鍵なら、この指紋を script/ota-release-keys.json の fingerprints に足してください（開発用の鍵は足さない）');

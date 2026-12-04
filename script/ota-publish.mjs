@@ -20,6 +20,8 @@
 //
 // 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1）。ストアの版は package.json の version。
 // バンドルはストアの版ごとに出す（プラグインは版の major.minor.patch がネイティブの版より小さいものを拒む）
+//
+// 注意: 管理 API は版の一覧・設定を読んでから書くので、このスクリプトを同時に 2 つ動かさないこと（運用は 1 人の前提）
 
 /* global Buffer, fetch, setTimeout */
 import { createCipheriv, createHash, privateEncrypt, constants } from 'node:crypto';
@@ -27,6 +29,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publicKeyFingerprint } from './lib/ota-keys.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PRODUCTION_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
@@ -92,16 +95,31 @@ async function forEachLimit(items, limit, fn) {
 // ---- 鍵と署名 -----------------------------------------------------------------
 
 function loadKeys() {
-	if (flag('--plain')) return { keyId: 'plain', privateKey: null, aesKey: null, iv: null, sessionKey: null };
+	if (flag('--plain')) {
+		if (flag('--remote')) fail('--plain（暗号化なし）は手元の確認用です。本番（--remote）には使えません');
+		return { keyId: 'plain', privateKey: null, aesKey: null, iv: null, sessionKey: null, fingerprint: 'plain' };
+	}
 	const keyDir = value('--key-dir') ?? process.env.OTA_KEY_DIR;
 	if (keyDir == null) fail('署名鍵のディレクトリを --key-dir か OTA_KEY_DIR で指定してください（script/ota-keygen.mjs が作ったもの）');
 	const privateKey = readFileSync(join(keyDir, 'ota-private.pem'), 'utf-8');
 	const session = JSON.parse(readFileSync(join(keyDir, 'ota-session.json'), 'utf-8'));
+	// 配信の鍵とアプリに入る公開鍵が違うと、配った版はすべて署名の検証で拒まれる。上げる前に止める
+	const fingerprint = publicKeyFingerprint(readFileSync(join(keyDir, 'ota-public.pem'), 'utf-8'));
+	const appKey = JSON.parse(readFileSync(join(repoRoot, 'capacitor.config.json'), 'utf-8')).plugins?.CapacitorUpdater?.publicKey ?? '';
+	if (publicKeyFingerprint(appKey) !== fingerprint) {
+		fail(`鍵が合いません: ${keyDir} の公開鍵と capacitor.config.json の publicKey が違います（配った版はアプリに拒まれます）`);
+	}
+	if (flag('--remote')) {
+		const releaseKeys = JSON.parse(readFileSync(join(repoRoot, 'script', 'ota-release-keys.json'), 'utf-8')).fingerprints ?? [];
+		if (!releaseKeys.includes(fingerprint)) {
+			fail(`本番の鍵として登録されていない鍵です（指紋 ${fingerprint}）。本番には script/ota-release-keys.json に載せた鍵だけで配信します`);
+		}
+	}
 	const aesKey = Buffer.from(session.aesKeyHex, 'hex');
 	const iv = Buffer.from(session.ivHex, 'hex');
 	// @capgo/capacitor-updater 9 の形式: base64(IV) + ':' + base64(privateEncrypt(秘密鍵, AES の鍵))（PKCS#1 v1.5）
 	const sessionKey = `${iv.toString('base64')}:${privateEncrypt({ key: privateKey, padding: constants.RSA_PKCS1_PADDING }, aesKey).toString('base64')}`;
-	return { keyId: session.keyId, privateKey, aesKey, iv, sessionKey };
+	return { keyId: session.keyId, privateKey, aesKey, iv, sessionKey, fingerprint };
 }
 
 function encrypt(keys, plain) {
@@ -171,13 +189,22 @@ async function publish() {
 
 	// 2. ハッシュと署名（署名は平文の sha256 ごとに覚えておく。鍵と IV が固定なので結果は毎回同じ）
 	mkdirSync(join(otaDir, 'cache'), { recursive: true });
-	const cachePath = join(otaDir, 'cache', `signatures-${keys.keyId}.json`);
+	// 名前に公開鍵の指紋を含める（同じ keyId で鍵を作り直したときに、前の鍵の署名を使い回さない）
+	const cachePath = join(otaDir, 'cache', `signatures-${keys.keyId}-${keys.fingerprint.slice(0, 16)}.json`);
 	const cache = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf-8')) : {};
 	const groups = { shell: [] };
 	const files = new Map(); // sha → 絶対パス（上げるときに読む）
 	let signedNow = 0;
 	const started = Date.now();
+	const unknownDirs = new Set();
 	for (const path of walkFiles(staging)) {
+		const m = /^vite\/([^/]+)\//.exec(path);
+		const group = m != null ? m[1] : 'shell';
+		// ririca-assets.json に載っていない vite/<名前>/ は、シェルが使わないので上げない
+		if (group !== 'shell' && assets.variants?.[group] == null) {
+			unknownDirs.add(group);
+			continue;
+		}
 		const abs = join(staging, path);
 		const plain = readFileSync(abs);
 		const sha = sha256(plain);
@@ -188,11 +215,10 @@ async function publish() {
 			signedNow++;
 		}
 		files.set(sha, abs);
-		const m = /^vite\/([^/]+)\//.exec(path);
-		const group = m != null ? m[1] : 'shell';
 		(groups[group] ??= []).push({ file_name: path, file_hash: fileHash, download_url: `${base}/files/${sha}?k=${keys.keyId}`, file_size: plain.length, sha });
 	}
 	writeFileSync(cachePath, JSON.stringify(cache));
+	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
 	console.log(`ファイル ${files.size} 種（新しく署名 ${signedNow} 件、${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
 
 	const parts = {};
@@ -234,7 +260,13 @@ async function publish() {
 	}
 
 	// 3. R2 に無いファイルだけを上げる → 断片 → 版
-	const { missing } = await admin('POST', '/admin/files/missing', { keyId: keys.keyId, hashes: [...files.keys()] });
+	// R2 に無いものを 200 件ずつ問い合わせる（更新サーバーの 1 回の上限）
+	const allHashes = [...files.keys()];
+	const missing = [];
+	for (let i = 0; i < allHashes.length; i += 200) {
+		const res = await admin('POST', '/admin/files/missing', { keyId: keys.keyId, hashes: allHashes.slice(i, i + 200) });
+		missing.push(...res.missing);
+	}
 	let uploadedBytes = 0;
 	let done = 0;
 	await forEachLimit(missing, 16, async (sha) => {
