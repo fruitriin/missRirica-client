@@ -2513,13 +2513,6 @@ function renderAccountList() {
 	accountsEl.appendChild(buildTransferGuide(accounts));
 	accountsEl.appendChild(buildErrorReportingPanel());
 
-	// 行を押すとそのアカウントで開くことを、一覧の上の 1 行で伝える（アカウントが 1 つだと
-	// 「選ぶ」画面に見えにくいため。オーナー指摘 2026-12-04）
-	const hint = document.createElement('p');
-	hint.className = 'account-hint';
-	hint.textContent = 'アカウントを選ぶと、そのアカウントで Misskey を開きます。';
-	accountsEl.appendChild(hint);
-
 	// サーバーごとにグルーピングして表示する（必須要項5）
 	const byServer = new Map();
 	for (const entry of accounts) {
