@@ -169,17 +169,19 @@ export async function probeServer(origin, request, { timeoutMs = 8000, isLocalOr
 
 /**
  * 実際の通信。ネイティブ（iOS・Android）は CapacitorHttp で CORS の外から問い合わせ、
- * 転送を辿ったあとの url を得る。Web（開発プレビュー）は fetch を使う
+ * 転送を辿ったあとの url を得る。Web（開発プレビュー）は fetch を使う。
+ * userAgent はネイティブの通信に付ける User-Agent を返す関数（launcher.js の user-agent.js。null なら付けない）
  */
-export function createRequest(win = globalThis) {
+export function createRequest(win = globalThis, { userAgent = async () => null } = {}) {
 	const cap = win.Capacitor;
 	const http = cap?.Plugins?.CapacitorHttp;
 	if (http != null && typeof cap?.getPlatform === 'function' && cap.getPlatform() !== 'web') {
 		return async ({ url, timeoutMs }) => {
+			const ua = await userAgent().catch(() => null);
 			const res = await http.request({
 				url,
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
+				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}) },
 				data: { detail: false },
 				connectTimeout: timeoutMs,
 				readTimeout: timeoutMs,

@@ -15,6 +15,7 @@
 import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
+import { createShellUserAgent } from './user-agent.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -68,6 +69,20 @@ async function startErrorReporting() {
 startErrorReporting();
 // 版を問わず使うメタ情報（ririca-assets.json）。ライブアップデートの版では全 variant の情報と版名が入っている
 const assetsPromise = fetch('/ririca-assets.json').then((r) => r.json());
+// シェルがネイティブ（CapacitorHttp）で送る通信の User-Agent（`MissRirica/<版> (<OS> <版>; Capacitor)`。
+// user-agent.js）。Web では null で、ブラウザの UA のまま送る
+let shellUserAgentPromise = null;
+function shellUserAgent() {
+	shellUserAgentPromise ??= assetsPromise.catch(() => null)
+		.then((assets) => createShellUserAgent(window, assets?.shellVersion))
+		.catch(() => null);
+	return shellUserAgentPromise;
+}
+/** CapacitorHttp の headers に足す User-Agent（Web では空） */
+async function userAgentHeader() {
+	const ua = await shellUserAgent();
+	return ua == null ? {} : { 'User-Agent': ua };
+}
 // ライブアップデート（Plan 0017）。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
 let showingMisskey = false; // ログイン中の Misskey の画面を表示している
 assetsPromise.then((assets) => startLiveUpdate({
@@ -1299,12 +1314,13 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					const target = new URL(`/url${parsed.search}`, instanceUrl).href;
 					const http = window.Capacitor?.Plugins?.CapacitorHttp;
 					if (http != null && window.Capacitor?.getPlatform?.() !== 'web') {
-						return http.request({
+						return userAgentHeader().then((headers) => http.request({
 							url: target,
 							method: 'GET',
+							headers,
 							connectTimeout: 15_000,
 							readTimeout: 15_000,
-						}).then((res) => {
+						})).then((res) => {
 							const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
 							return new Response(body, { status: res.status, headers: { 'Content-Type': 'application/json' } });
 						});
@@ -2241,7 +2257,7 @@ async function runServerPreview() {
 	let result = serverPreviewCache.get(origin);
 	if (result == null) {
 		renderServerPreview({ state: 'loading', from: origin }, parsed);
-		result = await probeServer(origin, createServerProbeRequest(window), {
+		result = await probeServer(origin, createServerProbeRequest(window, { userAgent: shellUserAgent }), {
 			isLocalOrigin: (o) => isLocalHostname(new URL(o).hostname),
 		});
 		if (!['timeout', 'unreachable', 'blocked'].includes(result.state)) serverPreviewCache.set(origin, result);
@@ -2638,7 +2654,7 @@ async function signinFlowRequest(instanceUrl, body) {
 		const res = await http.request({
 			url,
 			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
+			headers: { 'Content-Type': 'application/json', ...(await userAgentHeader()) },
 			data: body,
 			connectTimeout: 15_000,
 			readTimeout: 15_000,
