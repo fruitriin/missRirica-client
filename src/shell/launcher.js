@@ -12,6 +12,7 @@
 //   接続先が前回と変わったブートでは frontend のインスタンスキャッシュ
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
+import { setupAndroidBackButton } from './back-button.js';
 import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
@@ -1374,8 +1375,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 		// 端末端スワイプの「戻る」はネイティブに任せる（2026-12-02 実機確認）:
 		// iOS は allowsBackForwardNavigationGestures（ViewController.swift）が pushState の
-		// SPA でも発火する。Android は OS の戻るジェスチャ → BridgeActivity が
-		// WebView.goBack() する。かつての JS 実装（touchstart/touchmove → history.back）は
+		// SPA でも発火する。Android は OS の戻る（ボタン・ジェスチャ）を back-button.js が
+		// @capacitor/app の backButton で受ける。かつての JS 実装（touchstart/touchmove → history.back）は
 		// ネイティブとの二重発火を避けるため撤去した
 
 		// 絵文字画像の救済: frontend はルート相対の /twemoji/*.svg・/fluent-emoji/*.png
@@ -3519,6 +3520,8 @@ function startShell() {
 (async () => {
 	// 共有シートの送り先一覧を最新の台帳に合わせる（この機能より前に保存された台帳も拾う）
 	mirrorAccountsForShareSheet(loadAccounts());
+	// Android の戻る: Misskey の中では戻り、戻りきったら標準どおりアプリを離れる（back-button.js）
+	setupAndroidBackButton({ launcherEl });
 	await setupNativeShare();
 	// 通知のタップ（iOS はここで足すリスナーに、コールドスタートのタップも届く）
 	await setupNotificationTap();
