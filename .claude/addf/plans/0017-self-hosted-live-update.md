@@ -151,6 +151,34 @@
 - 未確認: Android の実機・エミュレータでの動作（`assembleDebug` は通る）、3 本指の診断からの reset（シミュレータで 3 本指を操作できない）、
   取得中の進み具合の表示（download イベントの percent が来ず、バーが動かなかった）、取り下げ（withdraw）を端末で受けたときの動き（サーバー側はテスト済み）
 
+## コードレビューの指摘への対応（2026-12-04）
+
+addf-code-review-agent の指摘を `feat/live-update` で直した。
+- H1: `/manifest` も `/check` と同じ判定（decideDelivery / releaseVisibleTo）を通す。端末は platform・native・build・channel を送る。
+  停止中・審査中は 403、beta の版を production の端末へは 404。足りない variant の取得は、保存したカタログではなくその場の /check に従う
+- M1: notifyAppReady は「variant の画面が #misskey_app に描かれたとき」か「Riricaメニューを出したとき」。12 秒たっても描かれず、
+  起動の失敗の印（JS のエラー・#errorInfo・tempura 型の [FAILED]）があれば呼ばない（20 秒で前の版へ戻る）。救済画面にも「同梱の版に戻す」。
+  足りない variant を取りに行く前には呼ぶ（取得が appReadyTimeout を超えるため）。appReadyTimeout は 20 秒に延ばした
+- M2: KV は新しい方から 10 件だけ読む（端末の今の版が範囲外なら追加で読む）。R2 に無いファイルの問い合わせは 1 回 200 件・head を 50 件ずつ
+- M3: 確認した時刻は応答を得てから記録する
+- M4: 鍵のガード（ota-publish の鍵の照合と --remote の本番の鍵の一覧、fastlane の ensure_release_ota_public_key）。
+  **今の capacitor.config.json は開発用の鍵なので、本番の鍵に差し替えて script/ota-release-keys.json に指紋を足すまで、TestFlight のレーンは止まる**
+- M5: 取得して set()/next() にするまでの版を掃除から守る。getNextBundle が失敗したらその回は掃除しない
+- L3: 判定の表（正規表現）は署名済みの ririca-assets.json のものだけを使う（/check の catalog は variant の名前の候補だけに使う）
+- L4: エラー報告の bundle タグは ririca-assets.json を読んでから付ける
+- L5: 署名の覚えのファイル名に公開鍵の指紋を含める
+- L6: 管理トークンは 32 文字以上（短ければ管理 API を閉じる）
+- L7: 配信のスクリプトを同時に動かさない旨をコメントと CLAUDE.repo.md に書いた
+- L8: ririca-assets.json に無い vite/<名前>/ は警告して上げない
+
+注意点として残すこと（コードは変えていない）:
+- **R2 のファイルの後始末（GC）は未実装**。ファイル・断片は内容アドレスで版をまたいで使い回すので、版を消しても消せるかは
+  ほかの版の参照を数えないと分からない。容量が問題になったら、残す版の断片から参照されるハッシュを集めて、それ以外を消すスクリプトを作る
+- **ririca-assets.json が読めないとき**: シェルの各所は失敗を受け止め、Riricaメニューは開ける（起動はできず、エラーを出してメニューに戻る）。
+  ライブアップデートの確認もしない（更新サーバーの URL が分からないため）。同梱の版に戻すのは 3 本指の診断から
+- 指摘の L1・L2 は、内容がこちらに届いていないため記録していない（親セッションで補うこと）
+- 確かめていないこと: M5（掃除との競合）の実機での再現、緊急停止中の「取得できなかった」案内の表示（Misskey の更新ダイアログの下に隠れて撮れなかった）
+
 ## 最初のリリースでまとめてやること
 
 次のストアのリリース（iOS 2.0.1 のビルド 23 以降、Android 2.0.2 など。版はこの Plan で決める）は、
@@ -164,9 +192,9 @@ OTA の本実装が 2.0 に入ってから、OTA 機能と同時に出す（オ�
   2.0.1 のバージョンを App Store Connect で作るときに、バージョンの設定の「概要の評価をリセット」を選ぶ
   （asc で設定できるかは `asc versions --help` などで確かめ、できなければ Web で選ぶ）。配信と同時に反映され、戻せない。文章のレビューは消えず残る
 - (f) ライブアップデートの準備（オーナーの確認のうえで）: Cloudflare に R2 バケット `missririca-updater` と KV（UPDATER）を作り、
-  `updater/wrangler.jsonc` に KV の id を書いて `wrangler secret put ADMIN_TOKEN` → `npm run deploy`。
-  本番の署名鍵を `node script/ota-keygen.mjs` で作り（秘密鍵はリポジトリの外・1Password）、**capacitor.config.json の publicKey を本番の鍵に差し替えてから**ストアのビルドを作る
-  （今は開発用の鍵。そのままだと本番の更新を受け付けない＝安全側に倒れる）
+  `updater/wrangler.jsonc` に KV の id を書いて `wrangler secret put ADMIN_TOKEN`（32 文字以上）→ `npm run deploy`。
+  本番の署名鍵を `node script/ota-keygen.mjs` で作り（秘密鍵はリポジトリの外・1Password）、**capacitor.config.json の publicKey を本番の鍵に差し替え、
+  表示された指紋を script/ota-release-keys.json に足してから**ストアのビルドを作る（足すまで fastlane のレーンは止まる）
 - (g) ストアの版に同梱する variant を絞るか決める（`RIRICA_BUNDLE_VARIANTS` で build-shell に渡せる。ほかの variant は初回の起動で取得する）
 
 ## 影響範囲

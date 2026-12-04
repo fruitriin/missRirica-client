@@ -2,7 +2,8 @@
 // 更新サーバー（updater/。ririca-assets.json の updater.url）に自分で問い合わせる。
 //
 // 流れ:
-//   - 起動直後に notifyAppReady()（呼ばない版は約 10 秒で前の版に戻る）
+//   - シェルが variant の起動を始めた時点か、Riricaメニューを出した時点で notifyAppReady()（confirmAppReady。
+//     呼ばない版は約 10 秒で前の版に戻る。variant の中の起動失敗は救済画面の「同梱の版に戻す」で抜ける）
 //   - 起動時と前面に戻ったときに /check（1 時間に 1 回まで）→ 新しい版があれば、台帳から「この端末が使う variant」を
 //     計算して /manifest → download() → next()（アプリが裏に回ったときに切り替わる）
 //   - Misskey の画面で取得し終えたら System Message で知らせ、「今すぐ再読み込み」で set()（自動ではリロードしない）
@@ -41,6 +42,19 @@ function writeJson(key, value) {
 
 let deps = null; // { assets, toast, isMisskeyScreen, loadAccounts }
 let checking = null;
+// 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
+const protectedIds = new Set();
+let appReadyConfirmed = false;
+
+/** この版が動いたことをプラグインに伝える（何度呼んでもよい） */
+export function confirmAppReady() {
+	if (appReadyConfirmed || !isNative()) return;
+	appReadyConfirmed = true;
+	updater().notifyAppReady().catch((error) => {
+		appReadyConfirmed = false;
+		console.log(`[ota] notifyAppReady に失敗しました: ${String(error)}`);
+	});
+}
 
 /** 今動いているバンドル。{ kind: 'builtin' | 'ota', version, id } */
 export async function bundleInfo() {
@@ -116,22 +130,28 @@ function serverUrl() {
 	return deps?.assets?.updater?.url ?? null;
 }
 
-async function callCheck() {
-	const base = serverUrl();
+/** 端末の情報（/check と /manifest の両方に渡す。更新サーバーは同じ判定で緊急停止・審査中・channel を見る） */
+async function deviceParams() {
 	const { native, build } = await nativeInfo();
-	if (base == null || native == null || !/^\d+$/.test(build)) return null;
-	const current = await bundleInfo();
-	const params = new URLSearchParams({
+	if (native == null || !/^\d+$/.test(build)) return null;
+	return {
 		platform: window.Capacitor.getPlatform(),
 		native,
 		build,
-		current: current.kind === 'ota' ? current.version : '',
 		channel: localStorage.getItem(CHANNEL_KEY) === 'beta' ? 'beta' : 'production',
-	});
+	};
+}
+
+async function callCheck() {
+	const base = serverUrl();
+	const device = await deviceParams();
+	if (base == null || device == null) return null;
+	const current = await bundleInfo();
+	const params = new URLSearchParams({ ...device, current: current.kind === 'ota' ? current.version : '' });
 	const res = await fetch(`${base}/check?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
 	if (!res.ok) return null;
 	const body = await res.json();
-	if (body.version != null && body.catalog != null) writeJson(CATALOG_KEY, { version: body.version, native, catalog: body.catalog });
+	if (body.version != null && body.catalog != null) writeJson(CATALOG_KEY, { version: body.version, native: device.native, catalog: body.catalog });
 	return { ...body, current };
 }
 
@@ -139,10 +159,12 @@ async function callCheck() {
 async function downloadRelease(version, variants, onProgress) {
 	const U = updater();
 	const base = serverUrl();
+	const device = await deviceParams();
+	if (device == null) throw new Error('端末の情報が取れません');
 	const res = await fetch(`${base}/manifest`, {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ version, variants }),
+		body: JSON.stringify({ ...device, version, variants }),
 		signal: AbortSignal.timeout(60_000),
 	});
 	if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
@@ -181,8 +203,13 @@ async function cleanupBundles() {
 			kept.current = current.id;
 			writeJson(BUNDLES_KEY, kept);
 		}
-		const next = await U.getNextBundle().catch(() => null);
-		const keep = new Set(['builtin', current.id, kept.previous, next?.id].filter((v) => v != null));
+		let next;
+		try {
+			next = await U.getNextBundle();
+		} catch {
+			return; // 次の版が分からないときは消さない（取得直後の版を消しかねないため）
+		}
+		const keep = new Set(['builtin', current.id, kept.previous, next?.id, ...protectedIds].filter((v) => v != null));
 		const { bundles } = await U.list();
 		for (const b of bundles ?? []) {
 			if (keep.has(b.id)) continue;
@@ -209,9 +236,10 @@ export function checkForUpdate({ force = false } = {}) {
 	if (!force && Date.now() - last < CHECK_INTERVAL_MS) return Promise.resolve('skipped');
 	checking = (async () => {
 		try {
-			localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
 			const result = await callCheck();
 			if (result == null) return 'error';
+			// 応答を得られたときだけ記録する（通信できなかったら次の機会にすぐ確かめ直す）
+			localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
 			const U = updater();
 			if (result.version == null) {
 				// 今の版が取り下げられ、戻す先の版も無い → 裏に回ったときに同梱の版へ戻す
@@ -232,6 +260,7 @@ export function checkForUpdate({ force = false } = {}) {
 			const next = await U.getNextBundle().catch(() => null);
 			if (next?.version === result.version && next.id !== result.current.id) return 'none'; // 取得済みで切り替え待ち
 			const { bundle } = await downloadRelease(result.version, variants);
+			protectedIds.add(bundle.id);
 			await U.next({ id: bundle.id });
 			console.log(`[ota] ${bundle.version} を取得しました（次に裏に回ったときに切り替わります）`);
 			announce(bundle);
@@ -268,14 +297,13 @@ function announce(bundle) {
 export async function fetchMissingVariant(name, onProgress) {
 	if (!isNative()) return false;
 	try {
-		let saved = readJson(CATALOG_KEY, null);
-		if (saved?.catalog?.variants?.[name] == null) {
-			await checkForUpdate({ force: true });
-			saved = readJson(CATALOG_KEY, null);
-		}
-		if (saved?.version == null || saved.catalog?.variants?.[name] == null) return false;
-		const { bundle, variants } = await downloadRelease(saved.version, neededVariants([name]), onProgress);
+		// 保存済みのカタログの版は使わず、今の /check の結果に従う（緊急停止中・審査中のビルド・取り下げなら取得しない）
+		const result = await callCheck();
+		if (result?.version == null || result.catalog?.variants?.[name] == null) return false;
+		localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+		const { bundle, variants } = await downloadRelease(result.version, neededVariants([name]), onProgress);
 		if (!variants.includes(name)) return false;
+		protectedIds.add(bundle.id);
 		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
 		await updater().set({ id: bundle.id });
 		return true;
@@ -311,7 +339,7 @@ export async function startLiveUpdate(options) {
 	deps = options;
 	if (!isNative()) return;
 	const U = updater();
-	try { await U.notifyAppReady(); } catch (error) { console.log(`[ota] notifyAppReady に失敗しました: ${String(error)}`); }
+	// notifyAppReady は起動の入口まで進んでから呼ぶ（confirmAppReady。launcher.js が呼ぶ）
 	// 前の起動で新しい版が notifyAppReady() を呼べずに戻された（プラグインが約 10 秒で最後に成功した版へ戻す）
 	try {
 		const failed = await U.getFailedUpdate();

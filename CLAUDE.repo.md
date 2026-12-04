@@ -226,19 +226,29 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）
 - **鍵**: `node script/ota-keygen.mjs <リポジトリの外のディレクトリ> --key-id <名前>` で作る（秘密鍵・AES の鍵はコミットしない。
   本番の鍵は 1Password などに保管）。公開鍵は capacitor.config.json の `plugins.CapacitorUpdater.publicKey`。
+  本番の鍵の指紋（keygen が表示する）は `script/ota-release-keys.json` に足す。
   **今入っているのは開発用の鍵**で、本番の鍵に差し替えるまで本番の更新は受け付けない（Plan 0017「最初のリリースでまとめてやること」）
-- **配信の手順**（`OTA_ADMIN_TOKEN` に管理 API のトークン、`OTA_KEY_DIR` に鍵のディレクトリ）:
+- **鍵のガード**: fastlane のレーン（`ensure_release_ota_public_key`）は、capacitor.config.json の publicKey の指紋が
+  `script/ota-release-keys.json` に無ければ止まる（**開発用の鍵のままでは TestFlight に上げられない**）。
+  `ota-publish.mjs` は鍵のディレクトリの公開鍵と capacitor.config.json の publicKey が違えば止まり、`--remote` では
+  ota-release-keys.json に載った鍵しか使わない（`--plain` も使えない）
+- **配信の手順**（`OTA_ADMIN_TOKEN` に管理 API のトークン〔32 文字以上〕、`OTA_KEY_DIR` に鍵のディレクトリ。
+  管理 API は読んでから書くので、配信のスクリプトを同時に 2 つ動かさない）:
   1. `npm run build:frontend` / variant のビルド済みの状態で `node script/ota-publish.mjs publish --remote`
      （全 variant 入りの www を `.ota/staging` に組み、R2 に無いファイルだけを上げて beta に出す。`--dry-run` で大きさだけ見られる）
   2. TestFlight / App Distribution の端末で確かめる（beta のビルドは `config --beta ios:<ビルド番号>` で登録する）
   3. `node script/ota-publish.mjs promote <版名> --remote` で production にも出す
   4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）
 - **審査中のビルドに配らない**: 審査に出したら `config --hold ios:<ビルド番号> --remote`、通ったら `--unhold`
-- **ロールバック**: 端末は新しい版が `notifyAppReady()` を呼べないと約 10 秒で前の版へ戻り、その版を取り直さない。
+- **ロールバック**: シェルは variant の画面が描かれた（`#misskey_app` に中身ができた）とき、または Riricaメニューを出したときに
+  `notifyAppReady()` を呼ぶ。呼べないまま appReadyTimeout（20 秒）が過ぎると前の版へ戻り、端末はその版を取り直さない。
+  variant の起動の失敗（boot.js のエラー表示）では、救済画面に「アプリに同梱の版に戻す」も出る。
   配った版に問題があれば `withdraw <版名> --remote`（端末は前の版を取り直す。戻す先が無ければ裏に回ったときに同梱の版へ戻る）。
   利用者側の逃げ道は 3 本指の診断の「同梱の版に戻す」
 - **緊急停止**: `config --pause --remote`（全端末への配信を止める。再開は `--resume`）
-- 端末の動き: 起動時と前面に戻ったときに確認（1 時間に 1 回）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
+- 更新サーバーは `/manifest` でも `/check` と同じ判定（緊急停止・審査中のビルド・channel・取り下げ）をする。
+  足りない variant を取りに行くときも、端末は保存したカタログではなくその場の `/check` の結果に従う
+- 端末の動き: 起動時と前面に戻ったときに確認（応答を得てから 1 時間は確かめない）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
   取得した版はアプリが裏に回ったときに切り替わる（Misskey の画面では「今すぐ再読み込み」も出す）。
   端末が使う variant（台帳のアカウント・30 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
 - 手元での確認: `cd updater && npm run dev -- --persist-to <scratchpad> --var ADMIN_TOKEN:<トークン>` →

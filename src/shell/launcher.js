@@ -17,6 +17,7 @@ import {
 	availableVariants,
 	bundleInfo,
 	checkForUpdate,
+	confirmAppReady,
 	fetchMissingVariant,
 	isVariantAvailable,
 	markVariantUsed,
@@ -74,7 +75,10 @@ assetsPromise.then((assets) => startLiveUpdate({
 	loadAccounts: () => loadAccounts(),
 })).catch((error) => console.log(`ライブアップデートの準備に失敗しました: ${String(error)}`));
 // エラー報告に今のバンドルの版（同梱か OTA か）を付ける
-bundleInfo().then((b) => startErrorReporting().then((mod) => mod?.setRiricaTags({ bundle: b.version ?? '', bundle_kind: b.kind })));
+// （同梱の版の版名は ririca-assets.json の shellVersion なので、読み終えてから付ける）
+assetsPromise.catch(() => null).then(() => bundleInfo())
+	.then((b) => startErrorReporting().then((mod) => mod?.setRiricaTags({ bundle: b.version ?? '', bundle_kind: b.kind })))
+	.catch(() => { /* タグが付けられなくても続ける */ });
 // 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
 if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
 	try { localStorage.setItem(ERROR_REPORTING_NOTICE_KEY, '1'); } catch { /* 保存できなければ次の起動でもう一度出る */ }
@@ -517,11 +521,12 @@ function showSystemToast(body, options = {}) {
 // インスタンスの version 文字列から推奨 variant を決める。判定の表はコードに持たず、
 // ririca-assets.json の variantRules（元は script/variant-rules.json）を使う（Plan 0017 項目 7）
 // 更新サーバーが知っている variant（最後の /check の結果）も候補に入れる。手元に無い variant は起動時に取得する
-// （Plan 0017 項目 8）。表も更新サーバーの新しいものがあればそれを使う
+// （Plan 0017 項目 8）。判定の表（正規表現）は署名済みのバンドルの ririca-assets.json のものだけを使う
+// （/check の応答は署名されていないため。新しい fork の判定は、表を含む版が届いてから効く）
 function recommendVariant(versionString, assets) {
 	const catalog = serverCatalog();
 	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
-	return selectVariantByRules(versionString, catalog?.variantRules ?? assets?.variantRules, names);
+	return selectVariantByRules(versionString, assets?.variantRules, names);
 }
 
 /**
@@ -533,6 +538,8 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion) {
 	if (assets.variants[wanted] != null && await isVariantAvailable(wanted)) return wanted;
 	const catalog = serverCatalog();
 	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
+		// 取得は appReadyTimeout（10 秒）を超えることがある。シェル自体は動いているので先に「成功」にする
+		confirmAppReady();
 		const overlay = showVariantProgress(wanted);
 		const fetched = await fetchMissingVariant(wanted, (percent) => overlay.update(percent));
 		overlay.remove();
@@ -990,6 +997,39 @@ window.addEventListener('error', (e) => {
 	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
 });
 
+/**
+ * variant の画面が #misskey_app（全 variant 共通の描画先）に描かれたら confirmAppReady() を呼ぶ。
+ * 12 秒たっても描かれないときは、起動の失敗の印（JS のエラー・boot.js のエラー表示・tempura 型の [FAILED] 表示）が
+ * 無ければ通信待ちとみなして成功にする。印があれば成功にせず、ライブアップデートの版ならプラグインが
+ * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面と 2 本指の長押しで抜ける）
+ */
+function confirmWhenMounted() {
+	const mounted = () => (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
+	if (mounted()) {
+		confirmAppReady();
+		return;
+	}
+	let timer = null;
+	const observer = new MutationObserver(() => {
+		if (!mounted()) return;
+		observer.disconnect();
+		window.clearTimeout(timer);
+		confirmAppReady();
+	});
+	observer.observe(document.body, { childList: true, subtree: true });
+	timer = window.setTimeout(() => {
+		observer.disconnect();
+		if (mounted()) {
+			confirmAppReady();
+			return;
+		}
+		const failed = bootFailures.length > 0 || document.getElementById('errorInfo') != null
+			|| /\[FAILED\]/.test(document.body?.innerText ?? '');
+		if (failed) console.log('[ota] 画面を描けなかったため、この版を成功にしません');
+		else confirmAppReady();
+	}, 12_000);
+}
+
 function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 	let shown = false;
 	const observer = new MutationObserver(() => {
@@ -1051,6 +1091,14 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				location.reload();
 			}),
 		);
+		// ライブアップデートの版で開けなかったときは、アプリに同梱の版へ戻す手段も出す（Plan 0017。
+		// notifyAppReady はシェルが variant の起動を始めた時点で呼ぶので、variant の中の失敗では自動では戻らない）
+		bundleInfo().then((bundle) => {
+			if (bundle.kind !== 'ota') return;
+			bar.append(mkButton(`アプリに同梱の版に戻す（今は ${bundle.version}）`, false, () => {
+				resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+			}));
+		}).catch(() => { /* 版が分からなければ出さない */ });
 		document.body.appendChild(bar);
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
@@ -1399,6 +1447,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
 		showingMisskey = account != null;
+		// variant の画面が描かれたら、この版（ライブアップデートの版）を「成功」にする（Plan 0017）
+		confirmWhenMounted();
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）。
 		// 毎回は出さない: サーバーごとに「前回知らせた variant と版」を覚えておき、変わったときだけ
@@ -1467,7 +1517,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// ブートに失敗したらランチャへ戻し、保存済み設定での自動ブートループを防ぐ
 		localStorage.removeItem(ACTIVE_KEY);
 		sessionStorage.removeItem(VISITOR_KEY);
-		showLauncher();
+		showLauncher({ failed: true });
 		// タブより上（カード先頭）に出す。どちらのタブが開いていても見える
 		showError(`起動に失敗しました: ${String(error?.message ?? error)}`, tabsEl);
 	}
@@ -2625,10 +2675,12 @@ async function renderBundleVersion() {
 	});
 }
 
-function showLauncher() {
+// options.failed: 起動に失敗して戻ってきたとき。この版を「成功」にしない（ライブアップデートの版なら約 10 秒で前の版へ戻る）
+function showLauncher(options = {}) {
 	renderAccountList();
 	updateLauncherTabs();
 	renderBundleVersion();
+	if (options.failed !== true) confirmAppReady();
 	launcherEl.hidden = false;
 	connectButton.disabled = false;
 	if (!formEl.dataset.bound) {
