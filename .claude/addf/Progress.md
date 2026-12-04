@@ -727,3 +727,16 @@ gamelore の利用者の Android で GIF 絵文字のリアクション画像が
 配信元も Dalvik UA で 200。オーナーの Pixel 5a では GIF でも付く → 端末側（Xiaomi らしい。裏での通信の制限）と見立て。
 **次の自分へ**: .4 の実機確認後に promote。リレーの Workers Logs（observability）は未有効（提案中）。
 **気になっていること**: 2.0.2 の審査結果待ち（hold: ios 24 / android 20003・20004）
+
+##### 2026-12-05 04:40 — Sentry の 10 件をトリアージ・Android のクリップボード対応を 2.0.3 で TestFlight / FAD へ
+**やったこと**: X（yami）・R（io.3k）・12（AiScript）を解決、V と T を統合（T に残った）。14（設定の読み込みで PNG を選んだ）・
+W（チャットの scrollTop）・Y（AudioContext の二重 close）は Misskey の画面の不具合でアーカイブ候補（オーナーの返事待ち）。
+13（voskey.icalo.net）は 2026.11.1 に落ちて動いているので記録用に残す。MISSRIRICA-11 は Android の WebView が readText を
+常に拒否するのが原因 → @capacitor/clipboard を入れ readText を差し替え（src/shell/clipboard.js、7de082c394）。
+オーナー指示「リリースはしない、TestFlight と Distributed まで」。審査中の 2.0.2 と分け、2.0.2 向け OTA で同梱のシェルを
+上書きされないよう版を 2.0.3（Android 20005）に上げた。エミュレータで readText → ネイティブの文字が読めることを確認。
+FAD 20005 配布済み、Sentry のソースマップ（missririca@2.0.3）送信済み、TestFlight はレーン実行中。
+**今の見立て**: 2.0.3 には OTA の版が無いので、2.0.3 の端末は同梱のまま動く（updater は native の版で絞る）。
+**次の自分へ**: 2.0.3 をストアに出すときは、2.0.2 の承認を待ってから。2.0.3 向けの OTA を出すときは ota-publish が
+package.json の版（2.0.3）で組む点に注意（2.0.2 の端末向けの OTA を出すなら版を一時的に戻す必要がある）。
+**気になっていること**: package.json が 2.0.3 になったので、2.0.2 向けの OTA（.5 以降）をこの作業ツリーから出すと 2.0.3 向けになる
