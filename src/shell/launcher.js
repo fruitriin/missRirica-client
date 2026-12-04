@@ -13,6 +13,17 @@
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
 import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
+import {
+	availableVariants,
+	bundleInfo,
+	checkForUpdate,
+	fetchMissingVariant,
+	isVariantAvailable,
+	markVariantUsed,
+	resetToBuiltin,
+	serverCatalog,
+	startLiveUpdate,
+} from './live-update.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -52,6 +63,18 @@ async function startErrorReporting() {
 	return sentryModule;
 }
 startErrorReporting();
+// 版を問わず使うメタ情報（ririca-assets.json）。ライブアップデートの版では全 variant の情報と版名が入っている
+const assetsPromise = fetch('/ririca-assets.json').then((r) => r.json());
+// ライブアップデート（Plan 0017）。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
+let showingMisskey = false; // ログイン中の Misskey の画面を表示している
+assetsPromise.then((assets) => startLiveUpdate({
+	assets,
+	toast: (body, options) => showSystemToast(body, options),
+	isMisskeyScreen: () => showingMisskey,
+	loadAccounts: () => loadAccounts(),
+})).catch((error) => console.log(`ライブアップデートの準備に失敗しました: ${String(error)}`));
+// エラー報告に今のバンドルの版（同梱か OTA か）を付ける
+bundleInfo().then((b) => startErrorReporting().then((mod) => mod?.setRiricaTags({ bundle: b.version ?? '', bundle_kind: b.kind })));
 // 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
 if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
 	try { localStorage.setItem(ERROR_REPORTING_NOTICE_KEY, '1'); } catch { /* 保存できなければ次の起動でもう一度出る */ }
@@ -444,7 +467,8 @@ function normalizeInstanceUrl(input) {
 
 // Misskey の通知ポップアップ風のシステムトースト。タイトルは固定で System Message、
 // アイコンは Ririca アイコン。アプリ本体には触れず、シェルが body 直下に描画する
-function showSystemToast(body) {
+// options: { actionLabel, onAction, duration } … 操作のボタンを 1 つ付けられる（ライブアップデートの「今すぐ再読み込み」など）
+function showSystemToast(body, options = {}) {
 	const el = document.createElement('div');
 	el.className = 'ririca-system-toast';
 	const icon = document.createElement('img');
@@ -460,6 +484,18 @@ function showSystemToast(body) {
 	bodyEl.className = 'toast-body';
 	bodyEl.textContent = body;
 	textBox.append(header, bodyEl);
+	if (typeof options.actionLabel === 'string' && typeof options.onAction === 'function') {
+		el.classList.add('has-action');
+		const action = document.createElement('button');
+		action.type = 'button';
+		action.className = 'toast-action';
+		action.textContent = options.actionLabel;
+		action.addEventListener('click', () => {
+			el.classList.remove('visible');
+			options.onAction();
+		});
+		textBox.append(action);
+	}
 	el.append(icon, textBox);
 	// 複数のトーストが同時に出ても重ならないよう、縦に積むコンテナに入れる
 	let stack = document.getElementById('ririca-toast-stack');
@@ -473,15 +509,60 @@ function showSystemToast(body) {
 	window.setTimeout(() => {
 		el.classList.remove('visible');
 		window.setTimeout(() => el.remove(), 400);
-	}, 6000);
+	}, options.duration ?? 6000);
 }
 
 // ---- frontend variant（Plan 0009） --------------------------------------------
 
 // インスタンスの version 文字列から推奨 variant を決める。判定の表はコードに持たず、
 // ririca-assets.json の variantRules（元は script/variant-rules.json）を使う（Plan 0017 項目 7）
-function recommendVariant(versionString, assets, names = Object.keys(assets?.variants ?? {})) {
-	return selectVariantByRules(versionString, assets?.variantRules, names);
+// 更新サーバーが知っている variant（最後の /check の結果）も候補に入れる。手元に無い variant は起動時に取得する
+// （Plan 0017 項目 8）。表も更新サーバーの新しいものがあればそれを使う
+function recommendVariant(versionString, assets) {
+	const catalog = serverCatalog();
+	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
+	return selectVariantByRules(versionString, catalog?.variantRules ?? assets?.variantRules, names);
+}
+
+/**
+ * 起動する variant を決める。手元のバンドルに無ければ、その variant を足した版を取得して開き直す
+ * （取得できれば戻らない）。取得できなければ手元の一番近い variant にして知らせる
+ */
+async function resolveBootVariant(assets, preferredVariant, serverVersion) {
+	const wanted = preferredVariant ?? assets.default;
+	if (assets.variants[wanted] != null && await isVariantAvailable(wanted)) return wanted;
+	const catalog = serverCatalog();
+	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
+		const overlay = showVariantProgress(wanted);
+		const fetched = await fetchMissingVariant(wanted, (percent) => overlay.update(percent));
+		overlay.remove();
+		if (fetched) return null; // set() で読み直している
+	}
+	const local = await availableVariants();
+	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, assets.variantRules, local)
+		?? (local.includes(assets.default) ? assets.default : local[0]);
+	if (fallback == null) throw new Error('起動できる画面（frontend variant）がありません');
+	if (preferredVariant != null) {
+		window.setTimeout(() => showSystemToast(`${wanted} の画面を取得できなかったため、手元の ${fallback} で開きました。通信できるところで開き直すと取得します`), 1500);
+	}
+	return fallback;
+}
+
+// 手元に無い variant を取得している間の表示
+function showVariantProgress(name) {
+	const el = document.createElement('div');
+	el.id = 'ririca-ota-progress';
+	const text = document.createElement('p');
+	text.textContent = `このサーバー用の画面（${name}）を取得しています…`;
+	const bar = document.createElement('progress');
+	bar.max = 100;
+	bar.value = 0;
+	el.append(text, bar);
+	document.body.appendChild(el);
+	return {
+		update(percent) { bar.value = Math.max(0, Math.min(100, Number(percent) || 0)); },
+		remove() { el.remove(); },
+	};
 }
 
 // サーバーの版と、起動した同梱 variant の元の版が食い違っていたらシステムトーストで知らせる
@@ -977,14 +1058,14 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 
 async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
-		const assets = await (await fetch('/ririca-assets.json')).json();
-		// variant 解決: 台帳の指定 → 既定（アセットの default）。
-		// 指定が同梱に無い（アップデートで消えた等）ときも既定へ倒す
-		const variantName = (preferredVariant && assets.variants[preferredVariant] != null)
-			? preferredVariant
-			: assets.default;
+		const assets = await assetsPromise;
+		// variant 解決: 台帳の指定 → 既定（アセットの default）。手元のバンドルに無ければ
+		// 更新サーバーから取得して開き直す（Plan 0017 項目 8。取得できなければ手元の近いものへ倒す）
+		const variantName = await resolveBootVariant(assets, preferredVariant || null, null);
+		if (variantName == null) return; // 取得した版で読み直している
 		const variant = assets.variants[variantName];
 		if (variant == null) throw new Error(`frontend variant が見つかりません: ${variantName}`);
+		markVariantUsed(variantName);
 
 		// 接続先が前回と違えば、frontend のストレージをインスタンス別プロファイルへ
 		// 入れ替える（localStorage / IndexedDB ともプロファイルの退避・復元）。
@@ -1102,7 +1183,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				if (diagTimer != null) { window.clearTimeout(diagTimer); diagTimer = null; }
 				return;
 			}
-			diagTimer = window.setTimeout(() => {
+			diagTimer = window.setTimeout(async () => {
+				const bundle = await bundleInfo();
 				const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
 				const centerDesc = center == null ? 'null'
 					: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
@@ -1110,6 +1192,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
 				window.alert([
 					`診断 ${location.pathname}`,
+					`アプリの版: ${bundle.version}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
 					`中央最前面: ${centerDesc}`,
 					`body末尾: ${bodyLast}`,
 					'--- 入力イベント（新しい順）---',
@@ -1117,6 +1200,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					'--- 直近のエラー ---',
 					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
 				].join('\n'));
+				// ライブアップデートの版で不具合が起きたときの逃げ道（Plan 0017）
+				if (bundle.kind === 'ota' && window.confirm(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`)) {
+					resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+				}
 			}, 800);
 		}, { passive: true, capture: true });
 		for (const type of ['touchend', 'touchcancel']) {
@@ -1311,6 +1398,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
 		launcherEl.remove();
+		showingMisskey = account != null;
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）。
 		// 毎回は出さない: サーバーごとに「前回知らせた variant と版」を覚えておき、変わったときだけ
@@ -1680,12 +1768,15 @@ function buildVariantPicker(instanceUrl, entries) {
 	autoOption.value = '';
 	autoOption.textContent = `自動${entries[0]?.frontendVariant && manual == null ? `（${entries[0].frontendVariant}）` : ''}`;
 	select.appendChild(autoOption);
-	fetch('/ririca-assets.json').then((r) => r.json()).then((assets) => {
-		const names = Object.keys(assets.variants ?? {}).sort(compareVariantNames);
+	assetsPromise.then((assets) => {
+		// 更新サーバーが知っている variant も並べる（手元に無ければ次に開くときに取得する。Plan 0017 項目 8）
+		const versions = { ...(serverCatalog()?.variants ?? {}) };
+		for (const [name, v] of Object.entries(assets.variants ?? {})) versions[name] = v.version;
+		const names = Object.keys(versions).sort(compareVariantNames);
 		for (const name of names) {
 			const option = document.createElement('option');
 			option.value = name;
-			option.textContent = `${name}（${String(assets.variants[name].version).replace(/-ririca\.\d+.*$/, '')}）`;
+			option.textContent = `${name}（${String(versions[name]).replace(/-ririca\.\d+.*$/, '')}）`;
 			select.appendChild(option);
 		}
 		select.value = manual ?? '';
@@ -2259,10 +2350,10 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	entry.tokenKind = tokenKind;
 	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
 	try {
-		const assets = await (await fetch('/ririca-assets.json')).json();
+		const assets = await assetsPromise;
 		// 同じサーバーで動作バージョンを手で選んでいれば、それを引き継ぐ（Plan 0009 項目4）
 		const manual = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.frontendVariantManual === true);
-		if (manual?.frontendVariant != null && assets.variants[manual.frontendVariant] != null) {
+		if (manual?.frontendVariant != null && (assets.variants[manual.frontendVariant] != null || serverCatalog()?.variants?.[manual.frontendVariant] != null)) {
 			entry.frontendVariant = manual.frontendVariant;
 			entry.frontendVariantManual = true;
 		} else {
@@ -2512,9 +2603,32 @@ async function handleSubmit(event) {
 	}
 }
 
+// Riricaメニューの下に今のバンドルの版を出す。押すと更新を確かめる（Plan 0017）
+const bundleVersionEl = document.getElementById('launcher-bundle');
+async function renderBundleVersion() {
+	if (bundleVersionEl == null) return;
+	await assetsPromise.catch(() => null); // startLiveUpdate が版の情報を受け取ってから読む
+	const bundle = await bundleInfo();
+	bundleVersionEl.textContent = `アプリの版: ${bundle.version ?? '?'}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`;
+	if (bundleVersionEl.dataset.bound) return;
+	bundleVersionEl.dataset.bound = '1';
+	bundleVersionEl.addEventListener('click', async () => {
+		showSystemToast('更新を確かめています…');
+		const result = await checkForUpdate({ force: true });
+		const messages = {
+			downloaded: '新しい版を取得しました。アプリを閉じて開き直すと反映されます',
+			none: 'お使いの版が最新です',
+			skipped: 'この環境では更新を確かめられません',
+			error: '更新を確かめられませんでした。通信できるところでもう一度お試しください',
+		};
+		showSystemToast(messages[result] ?? messages.error);
+	});
+}
+
 function showLauncher() {
 	renderAccountList();
 	updateLauncherTabs();
+	renderBundleVersion();
 	launcherEl.hidden = false;
 	connectButton.disabled = false;
 	if (!formEl.dataset.bound) {
@@ -3033,7 +3147,7 @@ function startShell() {
 			// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
 			(async () => {
 				try {
-					const assets = await (await fetch('/ririca-assets.json')).json();
+					const assets = await assetsPromise;
 					const recommended = await detectVariant(activeEntry.instanceUrl, assets);
 					if (recommended != null) {
 						activeEntry.frontendVariant = recommended;
@@ -3050,7 +3164,7 @@ function startShell() {
 		(async () => {
 			let variant = null;
 			try {
-				const assets = await (await fetch('/ririca-assets.json')).json();
+				const assets = await assetsPromise;
 				variant = await detectVariant(visitorInstance, assets);
 			} catch { /* 既定で起動 */ }
 			bootApp(visitorInstance, null, variant ?? undefined);

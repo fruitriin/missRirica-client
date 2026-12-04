@@ -70,6 +70,42 @@
 	opacity: 0.9;
 }
 
+/* 操作のボタン付きのトースト（ライブアップデートの「今すぐ再読み込み」。Plan 0017） */
+.ririca-system-toast.has-action {
+	pointer-events: auto;
+}
+.ririca-system-toast .toast-action {
+	margin-top: 8px;
+	padding: 6px 12px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--MI_THEME-accent, #86b300);
+	color: var(--MI_THEME-fgOnAccent, #fff);
+	font: inherit;
+	font-size: 0.85em;
+	font-weight: 700;
+}
+
+/* 手元に無い variant を取得している間の表示（Plan 0017 項目 8） */
+#ririca-ota-progress {
+	position: fixed;
+	inset: 0;
+	z-index: 3800000;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 24px;
+	background: #1f2d23;
+	color: #dfddcc;
+	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+	text-align: center;
+}
+#ririca-ota-progress progress {
+	width: min(280px, 80vw);
+}
+
 #launcher {
 	position: fixed;
 	inset: 0;
@@ -871,6 +907,15 @@
 .launcher-footer a {
 	color: inherit;
 	opacity: 0.75;
+}
+/* 今のバンドルの版（押すと更新を確かめる。Plan 0017） */
+.launcher-bundle {
+	padding: 0;
+	border: 0;
+	background: none;
+	color: inherit;
+	font: inherit;
+	opacity: 0.6;
 }
 
 /* サーバーごとの動作バージョン（frontend variant）の手動選択（Plan 0009 項目4） */
