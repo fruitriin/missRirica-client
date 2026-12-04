@@ -95,6 +95,8 @@
 							     ほかの方法（MiAuth・トークン）もこの欄の値を使う -->
 							<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="例: misskey.io" required>
 						</label>
+						<!-- 入力したサーバーの下見（名前・アイコン・転送の知らせ）。launcher.js の setupServerPreview -->
+						<div id="server-preview" class="server-preview" hidden aria-live="polite"></div>
 						<label>
 							ユーザー名
 							<input id="signin-username" type="text" autocomplete="username" autocapitalize="off" autocorrect="off" placeholder="例: ririca">

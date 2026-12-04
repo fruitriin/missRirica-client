@@ -13,6 +13,7 @@
 //   （'instance' / 'instanceCachedAt'）を消して混線を防ぐ
 
 import { hasQuirk, recommendVariant as selectVariantByRules } from './variant-select.js';
+import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -116,6 +117,7 @@ const signinPasswordInput = document.getElementById('signin-password');
 const signinOtpRow = document.getElementById('signin-otp-row');
 const signinOtpInput = document.getElementById('signin-otp');
 const signinButton = document.getElementById('signin-button');
+const serverPreviewEl = document.getElementById('server-preview');
 
 function showError(message, anchorEl) {
 	errorEl.textContent = message;
@@ -2080,6 +2082,172 @@ function showConnectView(view) {
 	updateCenteredLayout();
 }
 
+// ---- サーバーの下見（オーナー依頼 2026-12-04） ------------------------------
+// サーバーの欄の入力が落ち着いたところ（入力が止まって 700ms、または欄から離れたとき）で
+// /api/meta を問い合わせ、名前とアイコンを欄の下に出す。別のサーバーへ転送される URL
+// （gamelore.fun → misskey.gamelore.fun など）は正式な URL を知らせ、ボタンで置き換えられる。
+// ログインはどの結果でも止めない。判定の中身は server-preview.js
+
+const SERVER_PREVIEW_DEBOUNCE_MS = 700;
+// origin → 下見の結果（この起動の間だけ。つながらない・応答なしは一時的なことがあるので覚えない）
+const serverPreviewCache = new Map();
+let serverPreviewSeq = 0;
+let serverPreviewTimer = null;
+// 今出している（または問い合わせ中の）結果がどの入力のものか
+let serverPreviewShownFor = null;
+
+function hideServerPreview() {
+	serverPreviewSeq += 1; // 問い合わせ中の結果を出さない
+	serverPreviewShownFor = null;
+	serverPreviewEl.hidden = true;
+	serverPreviewEl.replaceChildren();
+}
+
+/** サーバーのアイコン。iconUrl → /favicon.ico の順に試し、どちらも無ければ丸い枠だけを出す */
+function serverPreviewIcon(server) {
+	const urls = [server?.iconUrl, server?.fallbackIconUrl].filter((u) => typeof u === 'string');
+	const box = document.createElement('span');
+	box.className = 'server-preview-icon';
+	if (urls.length === 0) return box;
+	const img = document.createElement('img');
+	img.alt = '';
+	img.referrerPolicy = 'no-referrer';
+	img.decoding = 'async';
+	let index = 0;
+	img.addEventListener('error', () => {
+		index += 1;
+		if (index < urls.length) img.src = urls[index];
+		else img.remove();
+	});
+	img.src = urls[0];
+	box.append(img);
+	return box;
+}
+
+/** 欄の値を置き換えて、すぐに下見し直す */
+function replaceServerInput(value, username) {
+	instanceInput.value = value;
+	if (username != null && signinUsernameInput.value.trim() === '') signinUsernameInput.value = username;
+	// 確認コードの欄を閉じる既存の処理（input のリスナー）も通す
+	instanceInput.dispatchEvent(new Event('input', { bubbles: true }));
+	runServerPreview();
+}
+
+function renderServerPreview(result, parsed) {
+	serverPreviewEl.replaceChildren();
+	serverPreviewEl.classList.remove('is-stale');
+	serverPreviewEl.dataset.state = result.state;
+	serverPreviewEl.hidden = false;
+	const row = (className = '') => {
+		const el = document.createElement('div');
+		el.className = `server-preview-row ${className}`.trim();
+		serverPreviewEl.append(el);
+		return el;
+	};
+	const text = (className, value) => {
+		const el = document.createElement('span');
+		el.className = className;
+		el.textContent = value;
+		return el;
+	};
+	const fromHost = previewHost(result.from);
+
+	if (result.state === 'loading') {
+		row('is-muted').append(text('server-preview-text', `${fromHost} を確かめています…`));
+	} else if (result.state === 'ok') {
+		const r = row();
+		r.append(serverPreviewIcon(result.server));
+		if (result.server?.name != null) r.append(text('server-preview-name', result.server.name));
+		r.append(text('server-preview-host', fromHost));
+	} else if (result.state === 'moved') {
+		const toHost = previewHost(result.to);
+		row('is-warn').append(text('server-preview-text', result.via === 'redirect'
+			? `正式な URL は ${toHost} です（転送先）`
+			: `このサーバーの正式な URL は ${toHost} です`));
+		const r = row();
+		r.append(serverPreviewIcon(result.server));
+		r.append(text('server-preview-name', result.server?.name ?? toHost));
+		const use = document.createElement('button');
+		use.type = 'button';
+		use.className = 'server-preview-use';
+		use.textContent = `${toHost} を使う`;
+		use.addEventListener('click', () => replaceServerInput(toHost));
+		r.append(use);
+	} else if (result.state === 'blocked') {
+		// Web（開発プレビュー）だけ。アプリはネイティブの通信で CORS の外から確かめる
+		row('is-muted').append(text('server-preview-text', `ブラウザからは ${fromHost} を確かめられませんでした`));
+	} else if (result.state === 'not-misskey') {
+		row('is-muted').append(text('server-preview-text', `${fromHost} は Misskey のサーバーではないようです`));
+	} else if (result.state === 'timeout') {
+		row('is-muted').append(text('server-preview-text', `${fromHost} から応答がありませんでした`));
+	} else {
+		row('is-muted').append(text('server-preview-text', `${fromHost} につながりませんでした`));
+	}
+
+	// `@user@host` をサーバーの欄に入れたとき: ユーザー名の欄へ分けられるようにする
+	if (parsed?.kind === 'account' && result.state !== 'loading') {
+		const r = row('is-muted');
+		r.append(text('server-preview-text', 'アカウントの書き方です'));
+		const split = document.createElement('button');
+		split.type = 'button';
+		split.className = 'server-preview-use';
+		split.textContent = 'ユーザー名と分ける';
+		split.addEventListener('click', () => replaceServerInput(parsed.host, parsed.username));
+		r.append(split);
+	}
+}
+
+async function runServerPreview() {
+	window.clearTimeout(serverPreviewTimer);
+	serverPreviewTimer = null;
+	const raw = instanceInput.value.trim();
+	const parsed = parseServerInput(raw);
+	if (parsed.kind === 'empty') {
+		hideServerPreview();
+		return;
+	}
+	if (raw === serverPreviewShownFor) {
+		serverPreviewEl.classList.remove('is-stale');
+		return;
+	}
+	let origin;
+	try {
+		origin = normalizeInstanceUrl(parsed.kind === 'account' ? parsed.host : parsed.text);
+	} catch {
+		// 形式の誤りはログインを押したときに知らせる（入力の途中で警告を出さない）
+		hideServerPreview();
+		return;
+	}
+	serverPreviewShownFor = raw;
+	const seq = ++serverPreviewSeq;
+	let result = serverPreviewCache.get(origin);
+	if (result == null) {
+		renderServerPreview({ state: 'loading', from: origin }, parsed);
+		result = await probeServer(origin, createServerProbeRequest(window), {
+			isLocalOrigin: (o) => isLocalHostname(new URL(o).hostname),
+		});
+		if (!['timeout', 'unreachable', 'blocked'].includes(result.state)) serverPreviewCache.set(origin, result);
+		// 「〜を使う」で置き換えた直後に問い合わせ直さなくて済むよう、行き先の結果も覚える
+		if (result.state === 'moved' && result.to != null && result.server != null && !serverPreviewCache.has(result.to)) {
+			serverPreviewCache.set(result.to, { state: 'ok', from: result.to, server: result.server });
+		}
+	}
+	// 入力が変わっていたら古い結果は出さない（最後の入力の結果だけを出す）
+	if (seq !== serverPreviewSeq) return;
+	renderServerPreview(result, parsed);
+}
+
+function setupServerPreview() {
+	instanceInput.addEventListener('input', () => {
+		serverPreviewEl.classList.add('is-stale');
+		window.clearTimeout(serverPreviewTimer);
+		serverPreviewTimer = window.setTimeout(runServerPreview, SERVER_PREVIEW_DEBOUNCE_MS);
+	});
+	instanceInput.addEventListener('blur', () => runServerPreview());
+	// 戻る → もう一度「ログイン」で開いたときなど、値が入ったまま表示されたら下見し直す
+	if (instanceInput.value.trim() !== '') runServerPreview();
+}
+
 // よくある質問のパネル（dialog）。画面の上に重ねて開き、ログイン・新規登録のボタンを動かさない。
 // showModal なので Esc で閉じ、フォーカスはパネルの中に留まり、閉じると「よくある質問」のボタンへ戻る
 function setupFaqDialog() {
@@ -2704,6 +2872,7 @@ function showLauncher(options = {}) {
 			showConnectView('start');
 		});
 		setupFaqDialog();
+		setupServerPreview();
 		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
 		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
 			el.addEventListener('keydown', (event) => {

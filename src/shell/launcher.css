@@ -178,6 +178,92 @@
 	font-size: 16px; /* iOS のフォーカス時ズームを防ぐ */
 }
 
+/* サーバーの欄の下の下見（名前・アイコン・転送の知らせ）。1〜2 行に収める */
+.server-preview {
+	margin: -4px 0 10px;
+	font-size: 12px;
+	line-height: 1.5;
+	color: #b9c4b4;
+	transition: opacity 0.15s;
+}
+
+.server-preview.is-stale {
+	opacity: 0.45;
+}
+
+.server-preview-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.server-preview-row + .server-preview-row {
+	margin-top: 4px;
+}
+
+.server-preview-row.is-muted {
+	color: #8a9684;
+}
+
+.server-preview-row.is-warn {
+	color: #e8c872;
+}
+
+.server-preview-row.is-warn::before {
+	content: '⚠︎';
+	flex: none;
+}
+
+.server-preview-icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	border-radius: 5px;
+	background: #2e3a2c;
+	overflow: hidden;
+}
+
+.server-preview-icon img {
+	display: block;
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.server-preview-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #dfddcc;
+	font-weight: 600;
+}
+
+.server-preview-host {
+	flex: none;
+	color: #8a9684;
+}
+
+.server-preview-text {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.server-preview-use {
+	flex: none;
+	margin-left: auto;
+	padding: 3px 10px;
+	border: 1px solid #6b7f4a;
+	border-radius: 999px;
+	background: transparent;
+	color: #cfe3a8;
+	font-size: 12px;
+	font-weight: 600;
+	white-space: nowrap;
+	cursor: pointer;
+}
+
 .launcher-primary,
 #connect-button {
 	width: 100%;
