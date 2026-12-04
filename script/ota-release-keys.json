@@ -1,4 +1,9 @@
 {
 	"$comment": "ライブアップデートの本番の公開鍵の指紋（Plan 0017）。script/ota-keygen.mjs が表示する値を、本番の鍵を作ったときに足す。fastlane のレーン（ensure_release_ota_public_key）と ota-publish.mjs --remote は、capacitor.config.json の publicKey と配信の鍵の指紋がここに無ければ止まる。開発用の鍵は足さない",
-	"fingerprints": []
+	"fingerprints": [
+		"2edfb58b54ddbbd07679c5db8e44ecc8cc35e891077e3cc8bbc09decb156f199"
+	],
+	"$keys": {
+		"2edfb58b54ddbbd07679c5db8e44ecc8cc35e891077e3cc8bbc09decb156f199": "keyId prod-2026-12（2026-12-04 作成。秘密鍵は ~/.keystores/missririca-ota と 1Password）"
+	}
 }

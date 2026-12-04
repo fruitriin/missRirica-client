@@ -14,7 +14,7 @@
 			"appReadyTimeout": 20000,
 			"autoDeleteFailed": true,
 			"autoDeletePrevious": false,
-			"publicKey": "-----BEGIN RSA PUBLIC KEY-----\nMIIBCgKCAQEA0CeBrYsNOiYqN51Q4BKPUJmAyc0rtIA8dMqgPjiYps8lOdyUuFaP\n/XffLymjRFfKo46HAG0Rfa+pM/zMEzhW8SE2bSy8arfrrPXU2ef9nxxNum/rS5JB\nYxIoqaltb/8Fr9oPyyHsu5jGFRh19McIjcwlq8dBiGq27FAAHIk4CjXyijeaWF9H\nJ2onnfDv2mD7+BxY+88mQ69kADWcxTTa8PbTU/dvZoW5M/gZq6coQxn2QRmnoBMr\nlggfZt+OV1UDy0j10fA1JH8lH4nrC2/hR8RTvtux8cicA1QNbc8gF9i3CMAPI4IV\n9EsKQywcAdayIJH2k+ajxzThXXR6lVG4xwIDAQAB\n-----END RSA PUBLIC KEY-----\n"
+			"publicKey": "-----BEGIN RSA PUBLIC KEY-----\nMIIBCgKCAQEApGOH1DtMRSZSz4Hz4pYIP47Byl3DaPluVfGezbLOwY5xo6tmLJBx\nu6VkO2QVibgR6kE5e0YWtABI7OFzihsZCn/SgV3y+/ufpQ8+8DtDpoCEzNXezSvb\n662oIdG+bVXm7dyqCSsDbnjv4zB+5vAlPE3NGbCR+xQFno21/1SMMiQfoUODHH/N\nDOdd/IZZeKMi0cjjtV9IVCbECydk2k2QrArV0ZQ5T75OgiIc5DSyogrqM1B1MHnW\ny8uuQlknbgrq/rw36VAiQ3wgRaEbza/3x3/Cy7bT1IOor3gst+QDRB1BWQ4yMjUD\n3L22ZfeuN4ul/5xeMCAt3SIiy2fYs3R1pwIDAQAB\n-----END RSA PUBLIC KEY-----\n"
 		}
 	}
 }
