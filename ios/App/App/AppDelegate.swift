@@ -1,10 +1,16 @@
 import UIKit
 import Capacitor
+import UserNotifications
 
 class AppDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
-        // Override point for customization after application launch.
+        // 通知のタップでアプリが起動したとき、その応答は「起動が終わるまでに設定された」通知センターの
+        // delegate にしか届かない。Capacitor のブリッジ（notificationRouter を delegate にする）は
+        // SwiftUI の CapacitorView が作られるときに初めてできるので間に合わず、タップが失われていた
+        // （2026-12-04 シミュレータで確認）。ここで仮の delegate を置いて受け取り、ブリッジができたら
+        // ViewController.capacitorDidLoad で notificationRouter に渡す
+        UNUserNotificationCenter.current().delegate = LaunchNotificationBuffer.shared
         return true
     }
 
@@ -46,5 +52,34 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         ApplicationDelegateProxy.shared.application(application, supportedInterfaceOrientationsFor: window)
+    }
+}
+
+/// 起動直後（ブリッジができる前）に届いた通知のタップを預かり、ブリッジの notificationRouter へ渡す
+final class LaunchNotificationBuffer: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = LaunchNotificationBuffer()
+    private var pending: [(UNNotificationResponse, () -> Void)] = []
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        pending.append((response, completionHandler))
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    /// 預かっていたタップを router に渡す（FirebaseMessaging は notificationActionPerformed を
+    /// JS のリスナーが付くまで保持するので、ページの読み込み前に渡してよい）
+    func flush(to router: NotificationRouter) {
+        let items = pending
+        pending.removeAll()
+        let center = UNUserNotificationCenter.current()
+        for (response, completion) in items {
+            router.userNotificationCenter(center, didReceive: response, withCompletionHandler: completion)
+        }
     }
 }

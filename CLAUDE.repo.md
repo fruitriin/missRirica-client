@@ -166,6 +166,13 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - シミュレータでの手動テスト: `xcrun simctl openurl booted 'missririca://share?text=hello'`、
   Android は `adb shell am start -a android.intent.action.VIEW -d 'missririca://share?text=hello'`
 - iOS の共有シート掲載（Share Extension）は Phase B（未実装。Plan 0012 参照）
+- `missririca://notification?id=&ririca_sub=&ririca_account=&ririca_open=&payload=` — 通知のタップ（2026-12-04）。
+  Android の MainActivity が FCM の通知タップの intent をこの形に変換する（iOS は FirebaseMessaging の
+  notificationActionPerformed で同じ data を受ける）。シェルは受け取ったアカウント（購読 id → 台帳 id →
+  受け取ったユーザーの id）に切り替え、PWA の notificationclick と同じ画面を開く（規則は relay/src/open.ts）。
+  外部からも開けるので、開く先はノート・ユーザー・フォローリクエスト・通知一覧・アンテナ・チャットの形に限る。
+  シミュレータでは `xcrun simctl push <UDID> space.riinswork.missririca <payload.json>`（最上位に
+  `payload`・`ririca_*`・`gcm.message_id`）を送ってバナーをタップする
 
 ## 実機での診断（Web インスペクタなしで原因を探る。Plan 0013）
 

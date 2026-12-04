@@ -54,6 +54,10 @@ class ViewController: CAPBridgeViewController {
 		super.capacitorDidLoad()
 		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
 		bridge?.registerPluginInstance(RiricaSharePlugin())
+		// 通知のタップで起動したとき、ブリッジができる前に届いたタップを渡す（AppDelegate.swift）
+		if let router = bridge?.notificationRouter {
+			LaunchNotificationBuffer.shared.flush(to: router)
+		}
 		// 戻るはネイティブのエッジスワイプで行う。pushState だけの SPA でも発火することを
 		// 実機で確認済み（2026-12-02）。シェル（launcher.js）の JS 実装は撤去した
 		webView?.allowsBackForwardNavigationGestures = true

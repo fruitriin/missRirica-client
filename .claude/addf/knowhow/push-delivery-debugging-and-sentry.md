@@ -1,11 +1,13 @@
 ---
 title: 通知が届かないときの切り分けと Sentry 組み込みの要点
 created: 2026-12-02
-last_verified: 2026-12-03
+last_verified: 2026-12-04
 depends_on:
   - file: relay/src/index.ts
   - file: ios/App/NotificationService/NotificationService.swift
   - file: src/shell-sentry/entry.js
+  - file: relay/src/open.ts
+  - file: ios/App/App/AppDelegate.swift
 status: active
 ---
 
@@ -77,6 +79,27 @@ status: active
 ## プロジェクトへの適用
 - 通知の不具合報告を受けたら、まず relay の tail と idevicesyslog を同時に取り、上の順で切り分ける
 - 実機検証中はシミュレータや PC のブラウザで同じアカウントを開きっぱなしにしない
+
+### 通知のタップで受け取ったアカウントの画面を開く（2026-12-04）
+- **iOS（Capacitor 9 の SwiftUI 起動）では、コールドスタートの通知タップが黙って失われる**。
+  通知センターの delegate は「起動が終わるまで」に設定されている必要があるが、Capacitor の
+  notificationRouter はブリッジ（SwiftUI の CapacitorView が作る）ができるまで delegate にならない。
+  AppDelegate の didFinishLaunching で仮の delegate（LaunchNotificationBuffer）を置いて預かり、
+  ViewController.capacitorDidLoad で `bridge.notificationRouter` に渡す。FirebaseMessaging は
+  notificationActionPerformed を JS のリスナーが付くまで保持する（retainUntilConsumed）
+- **保持されたタップは、JS がブートを始めたあとに届くことがある**。`location.href` で開き直すと
+  進行中の bootApp の fetch が中断されて catch に落ち、使用中のアカウントを消してランチャに戻る。
+  「開き直し中」の印（notificationRouting）を見て catch では何もしない
+- **Android の @capacitor-firebase/messaging は、コールドスタートの通知タップを拾わない**
+  （handleOnNewIntent しか見ない）。MainActivity で FCM の intent（extras に google.message_id）を
+  missririca://notification の ACTION_VIEW に変換し、App プラグインの launchUrl / appUrlOpen に乗せる。
+  google.message_id は外して、プラグイン側と二重にしない。履歴からの再起動
+  （FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY）は変換しない
+- relay は data に `ririca_sub`（購読 id）・`ririca_account`（台帳 id の形）・`ririca_open`（開く先）を載せる
+  （relay/src/open.ts）。data.payload は JSON 文字列の中にエスケープされて入るので、大きさは
+  エスケープ後で測る（APNs は通知全体で 4KB）
+- シミュレータでの確かめ方: アプリを終了 → 設定アプリを前に出す → `simctl push` → 上のバナーをタップ。
+  ホーム画面や通知センターでのタップは、注入したタッチがスワイプ扱いになって「開く」ボタンが出るだけのことがある
 
 ## 注意点・制約
 - `devicectl device process launch` でアプリを前面に出すと、そのアプリ自身が通知を既読にして push が止まる

@@ -3,6 +3,7 @@
 
 import { DEFAULT_STYLE, selfLabel, serverLabel, stripEmojiCodes } from './style';
 import type { NotificationStyle } from './style';
+import { extractReceiverId, resolveOpenPath } from './open';
 
 export interface ServiceAccount {
 	project_id: string;
@@ -178,6 +179,50 @@ export function extractSender(payloadJson: string): NotificationSender | null {
 	}
 }
 
+/** どの購読（＝どのアカウント）宛ての通知か。タップしたときにシェルがアカウントを特定するのに使う */
+export interface NotificationRouting {
+	subscriptionId: string;
+	instanceUrl: string;
+}
+
+/**
+ * 通知タップ用の data（ririca_sub・ririca_account・ririca_open）を組み立てる。
+ * - ririca_sub: 購読 id（シェルの台帳 entry.push.id と突き合わせる）
+ * - ririca_account: 台帳 entry の id と同じ形「<instanceUrl>#<受け取ったユーザーの id>」。
+ *   購読を作り直したあと（id が変わる）に、前の購読宛てで届いていた通知を開くときの予備
+ * - ririca_open: 開く先のパス（open.ts。PWA の notificationclick と同じ規則）
+ * 本文は載せない（id・種類・ユーザー名だけ。APNs の 4KB に収めるため）
+ */
+export function buildRoutingData(payloadJson: string, routing?: NotificationRouting | null): Record<string, string> {
+	const data: Record<string, string> = {};
+	if (routing != null) {
+		data.ririca_sub = routing.subscriptionId;
+		const receiverId = extractReceiverId(payloadJson);
+		if (receiverId != null) data.ririca_account = `${routing.instanceUrl}#${receiverId}`;
+	}
+	const openPath = resolveOpenPath(payloadJson);
+	if (openPath != null) data.ririca_open = openPath;
+	return data;
+}
+
+// data.payload に生のペイロードを載せる上限。APNs は通知全体（aps のタイトル・本文、ririca_* の
+// 画像 URL・送り主・開く先、FCM 自身のキー）で 4KB までで、data の値は JSON 文字列の中に
+// エスケープされて入る（" や改行が 2 バイトになる）。エスケープ後の大きさで測り、残りに
+// 1.5KB ほど空けておく。超えたら要約に落とす（開く先・アカウントは ririca_* が持つので
+// タップの動作には影響しない）
+const PAYLOAD_DATA_BUDGET = 2500;
+
+export function buildDataPayload(payloadJson: string): string {
+	if (new TextEncoder().encode(JSON.stringify(payloadJson)).length <= PAYLOAD_DATA_BUDGET) return payloadJson;
+	let summary: Record<string, string> = { truncated: '1' };
+	try {
+		const parsed = JSON.parse(payloadJson);
+		summary = { truncated: '1', type: String(parsed?.body?.type ?? parsed?.type ?? '') };
+		if (typeof parsed?.userId === 'string') summary.userId = parsed.userId;
+	} catch { /* 生ペイロードが JSON でない場合は truncated のみ */ }
+	return JSON.stringify(summary);
+}
+
 export interface FcmSendResult {
 	ok: boolean;
 	/** トークン失効（アプリ削除等）。購読を掃除すべき状態 */
@@ -187,26 +232,19 @@ export interface FcmSendResult {
 
 /**
  * Misskey の通知ペイロード（復号済み JSON 文字列）を FCM に送る。
- * data に生ペイロードを載せ、notification には buildNotification で整形した
- * タイトル・本文を付ける（通知タップ時の起動は OS の既定動作に任せる）。
+ * data に生ペイロードとタップ用の ririca_*（buildRoutingData）を載せ、notification には
+ * buildNotification で整形したタイトル・本文を付ける。タップするとアプリが起動し、
+ * シェルが data からアカウントと開く先を決める。
  * imageUrl があれば通知画像に設定する（Android はそのまま表示。iOS は
  * mutable-content を立てるので、NSE を追加すれば添付画像として表示できる）。
  */
-export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle, sender?: NotificationSender | null): Promise<FcmSendResult> {
+export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle, sender?: NotificationSender | null, routing?: NotificationRouting | null): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
 	const { title, body } = buildNotification(payloadJson, style);
 
 	// FCM のメッセージ上限（4KB）を超えないよう、大きいペイロードは data を要約に落とす
-	// （通知表示は notification 側で成立し、アプリ内処理は再取得で補える）
-	let dataPayload = payloadJson;
-	if (new TextEncoder().encode(payloadJson).length > 3500) {
-		let summary: Record<string, string> = { truncated: '1' };
-		try {
-			const parsed = JSON.parse(payloadJson);
-			summary = { truncated: '1', type: String(parsed?.body?.type ?? parsed?.type ?? '') };
-		} catch { /* 生ペイロードが JSON でない場合は truncated のみ */ }
-		dataPayload = JSON.stringify(summary);
-	}
+	// （通知表示は notification 側で成立し、タップの開く先は ririca_open が持つ）
+	const dataPayload = buildDataPayload(payloadJson);
 
 	const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
 		method: 'POST',
@@ -219,6 +257,8 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 				// sender があれば通信通知（アイコン位置に送り主のアバター）、image は添付画像
 				data: {
 					payload: dataPayload,
+					// 通知タップで受け取ったアカウントに切り替えて該当の画面を開くための値（シェルが読む）
+					...buildRoutingData(payloadJson, routing),
 					...(imageUrl != null ? { ririca_image: imageUrl } : {}),
 					...(sender != null ? {
 						ririca_sender_id: sender.id,

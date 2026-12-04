@@ -27,6 +27,7 @@ public class MainActivity extends BridgeActivity {
 	public void onCreate(Bundle savedInstanceState) {
 		registerPlugin(RiricaSharePlugin.class);
 		rewriteSendIntent(getIntent());
+		rewriteNotificationIntent(getIntent());
 		super.onCreate(savedInstanceState);
 		EdgeToEdge.enable(this);
 		applySafeAreaInsets();
@@ -59,6 +60,7 @@ public class MainActivity extends BridgeActivity {
 	@Override
 	protected void onNewIntent(Intent intent) {
 		rewriteSendIntent(intent);
+		rewriteNotificationIntent(intent);
 		super.onNewIntent(intent);
 	}
 
@@ -121,6 +123,33 @@ public class MainActivity extends BridgeActivity {
 		Uri.Builder builder = new Uri.Builder().scheme("missririca").authority("share");
 		if (text != null) builder.appendQueryParameter("text", text);
 		if (subject != null) builder.appendQueryParameter("title", subject);
+		intent.setAction(Intent.ACTION_VIEW);
+		intent.setData(builder.build());
+	}
+
+	/**
+	 * FCM の通知のタップ（extras に google.message_id と data のキーが入って起動する）を
+	 * missririca://notification の ACTION_VIEW に変換する。シェルは appUrlOpen / launchUrl から
+	 * 受け取ったアカウントと開く先を読む（iOS は FirebaseMessaging の notificationActionPerformed）。
+	 * プラグイン（@capacitor-firebase/messaging）はコールドスタートのタップを拾わない
+	 * （handleOnNewIntent しか見ない）ため、起動時・起動中の両方をここで同じ経路にそろえる。
+	 * google.message_id は外して、プラグイン側の notificationActionPerformed と二重にしない
+	 */
+	private void rewriteNotificationIntent(Intent intent) {
+		if (intent == null) return;
+		Bundle extras = intent.getExtras();
+		if (extras == null || !extras.containsKey("google.message_id")) return;
+		// 履歴（最近使ったアプリ）からの再起動は、元の通知の intent がそのまま再送される。
+		// タップし直したわけではないので、開く先へ連れて行かない
+		if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return;
+		Uri.Builder builder = new Uri.Builder().scheme("missririca").authority("notification");
+		String messageId = extras.getString("google.message_id");
+		if (messageId != null) builder.appendQueryParameter("id", messageId);
+		for (String key : new String[] { "ririca_sub", "ririca_account", "ririca_open", "payload" }) {
+			String value = extras.getString(key);
+			if (value != null) builder.appendQueryParameter(key, value);
+		}
+		intent.removeExtra("google.message_id");
 		intent.setAction(Intent.ACTION_VIEW);
 		intent.setData(builder.build());
 	}

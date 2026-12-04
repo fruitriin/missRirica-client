@@ -1401,6 +1401,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			if (entry != null) ensurePushSubscription(entry).catch(() => {});
 		}
 	} catch (error) {
+		// 通知のタップで開く先へ移動している最中なら、ページの移動で読み込みが中断されただけ。
+		// ここで使用中のアカウントを消すと、切り替えたアカウントが外れてランチャに戻ってしまう
+		// （iOS のコールドスタートで、保持されたタップがブートの開始後に届いたとき。2026-12-04）
+		if (notificationRouting) return;
 		// ブートに失敗したらランチャへ戻し、保存済み設定での自動ブートループを防ぐ
 		localStorage.removeItem(ACTIVE_KEY);
 		sessionStorage.removeItem(VISITOR_KEY);
@@ -2671,6 +2675,12 @@ async function setupNativeShare() {
 			// この URL は getLaunchUrl からも見えることがあるため、処理済みとして記録する
 			// （/share へ遷移したあとのリロードで選択をやり直させない）
 			sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, url);
+			// 通知のタップ（Android は MainActivity が missririca://notification に変換して届ける）
+			const tap = parseNotificationUrl(url);
+			if (tap != null) {
+				routeNotificationTap(tap.data, tap.tapId);
+				return;
+			}
 			if (stashShare(parseShareUrl(url), await collectNativeShare())) routeShare();
 		});
 		// フォアグラウンド復帰時も App Group を確認する（拡張からの起動が
@@ -2682,9 +2692,15 @@ async function setupNativeShare() {
 		const launchUrl = launch?.url ?? '';
 		// getLaunchUrl は同じセッション中ずっと同じ URL を返すので、一度扱った
 		// 起動 URL はリロードを跨いで無視する（/share 遷移後の再発火を防ぐ）
-		const urlShare = (launchUrl !== '' && sessionStorage.getItem(LAUNCH_SHARE_HANDLED_KEY) !== launchUrl)
-			? (sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, launchUrl), parseShareUrl(launchUrl))
-			: null;
+		const freshLaunchUrl = launchUrl !== '' && sessionStorage.getItem(LAUNCH_SHARE_HANDLED_KEY) !== launchUrl;
+		if (freshLaunchUrl) sessionStorage.setItem(LAUNCH_SHARE_HANDLED_KEY, launchUrl);
+		// 通知のタップで起動した（Android のコールドスタート）
+		const launchTap = freshLaunchUrl ? parseNotificationUrl(launchUrl) : null;
+		if (launchTap != null) {
+			routeNotificationTap(launchTap.data, launchTap.tapId);
+			return;
+		}
+		const urlShare = freshLaunchUrl ? parseShareUrl(launchUrl) : null;
 		stashShare(urlShare, await collectNativeShare());
 	} catch { /* 共有が拾えなくても通常起動は続ける */ }
 }
@@ -2882,6 +2898,144 @@ async function routeShare() {
 	return true;
 }
 
+// ---- 通知のタップ ------------------------------------------------------------
+// 通知を開いたら、その通知を受け取ったアカウントに切り替えて、PWA（Misskey 本家の
+// Service Worker の notificationclick）と同じ画面を開く。開く先の規則は relay/src/open.ts。
+// - iOS: @capacitor-firebase/messaging の notificationActionPerformed（userInfo に relay の data）。
+//   コールドスタートのタップは AppDelegate の LaunchNotificationBuffer が預かってプラグインへ渡し、
+//   プラグインが JS のリスナーが付くまで保持する。届くのはブートの開始後になることがあり、
+//   そのときは bootApp を中断して開き直す（bootApp の catch が notificationRouting を見る）
+// - Android: MainActivity が missririca://notification?... に変換し、appUrlOpen / launchUrl で届く
+// data のキー: ririca_sub（購読 id）、ririca_account（台帳 id の形）、ririca_open（開く先）、
+// payload（Misskey の push ペイロード。大きいものは relay が要約にしている）
+
+const NOTIFICATION_TAP_HANDLED_KEY = 'ririca:notificationTapHandled';
+const NOTIFICATIONS_PATH = '/my/notifications';
+
+// 開く先として受け付けるパス（relay の open.ts が作る形だけ）。missririca://notification は
+// 外部からも開けるので、ここに無い形（設定画面など）へは連れて行かない
+const SAFE_OPEN_PATHS = [
+	/^\/notes\/[A-Za-z0-9_-]{1,64}$/,
+	/^\/@[A-Za-z0-9_]{1,128}(@[^\s/?#@\\]{1,253})?$/,
+	/^\/my\/(follow-requests|notifications)$/,
+	/^\/timeline\/antenna\/[A-Za-z0-9_-]{1,64}$/,
+	/^\/chat\/(room|user)\/[A-Za-z0-9_-]{1,64}$/,
+];
+const isSafeOpenPath = (path) => typeof path === 'string' && SAFE_OPEN_PATHS.some((re) => re.test(path));
+
+function parsePushPayload(data) {
+	if (typeof data?.payload !== 'string') return null;
+	try {
+		return JSON.parse(data.payload);
+	} catch {
+		return null;
+	}
+}
+
+// 開く先。relay が付けた ririca_open を優先し、無ければ（この値を持たない旧 relay からの通知）
+// payload から relay/src/open.ts と同じ規則で決める。決められなければ通知一覧
+function notificationOpenPath(data) {
+	if (isSafeOpenPath(data?.ririca_open)) return data.ririca_open;
+	const p = parsePushPayload(data);
+	const body = p?.body;
+	let path = null;
+	if (body != null && typeof body === 'object') {
+		if (p.type === 'notification') {
+			if (body.type === 'receiveFollowRequest') path = '/my/follow-requests';
+			else if (body.note != null) path = `/notes/${body.note.id}`;
+			else if (body.user != null) path = body.user.host == null ? `/@${body.user.username}` : `/@${body.user.username}@${body.user.host}`;
+		} else if (p.type === 'unreadAntennaNote') {
+			path = `/timeline/antenna/${body.antenna?.id}`;
+		} else if (p.type === 'newChatMessage') {
+			path = body.toRoomId != null ? `/chat/room/${body.toRoomId}` : `/chat/user/${body.fromUserId}`;
+		}
+	}
+	return isSafeOpenPath(path) ? path : NOTIFICATIONS_PATH;
+}
+
+// 通知を受け取ったアカウント: 購読 id → 台帳 id の形 → 受け取ったユーザーの id（台帳で 1 件に決まるときだけ）
+function findNotificationAccount(data, accounts) {
+	if (typeof data?.ririca_sub === 'string') {
+		const hit = accounts.find((a) => a.push?.id === data.ririca_sub);
+		if (hit != null) return hit;
+	}
+	if (typeof data?.ririca_account === 'string') {
+		const hit = accounts.find((a) => a.id === data.ririca_account);
+		if (hit != null) return hit;
+	}
+	const userId = parsePushPayload(data)?.userId;
+	if (typeof userId === 'string') {
+		const hits = accounts.filter((a) => a.account?.id === userId);
+		if (hits.length === 1) return hits[0];
+	}
+	return null;
+}
+
+// missririca://notification?id=&ririca_sub=&ririca_account=&ririca_open=&payload=（Android の MainActivity が作る）
+function parseNotificationUrl(urlStr) {
+	if (typeof urlStr !== 'string' || urlStr === '') return null;
+	let u;
+	try {
+		u = new URL(urlStr);
+	} catch {
+		return null;
+	}
+	if (u.protocol !== 'missririca:') return null;
+	const route = u.host !== '' ? u.host : u.pathname.replace(/^\/+/, '');
+	if (route !== 'notification') return null;
+	const data = {};
+	for (const key of ['ririca_sub', 'ririca_account', 'ririca_open', 'payload']) {
+		const value = u.searchParams.get(key);
+		if (value != null && value !== '') data[key] = value;
+	}
+	return { data, tapId: u.searchParams.get('id') ?? urlStr };
+}
+
+// 遷移を始めたら true（このページでの通常起動はしない）
+let notificationRouting = false;
+
+/**
+ * 通知のタップを処理する。受け取ったアカウントをアクティブにして開く先へ遷移する
+ * （切替はリロード方式なので、同じアカウントでも開き直す）。アカウントが台帳に無い
+ * （削除済み・別端末の購読など）ときは今の画面のまま知らせるだけにする
+ */
+function routeNotificationTap(data, tapId) {
+	if (data == null || typeof data !== 'object') return false;
+	// 同じタップを二度扱わない（遷移後のリロードで launchUrl や保持されたイベントが再び届くことがある）
+	if (typeof tapId === 'string' && tapId !== '') {
+		if (sessionStorage.getItem(NOTIFICATION_TAP_HANDLED_KEY) === tapId) return false;
+		sessionStorage.setItem(NOTIFICATION_TAP_HANDLED_KEY, tapId);
+	}
+	const target = findNotificationAccount(data, loadAccounts());
+	if (target == null) {
+		// relay の data が無い通知（中身を判別できない）は、アプリが開くだけにしておく
+		if (data.ririca_sub != null || data.ririca_account != null || data.payload != null) {
+			showSystemToast('この通知を受け取ったアカウントが見つかりませんでした（Riricaメニューから削除したアカウントかもしれません）');
+		}
+		return false;
+	}
+	document.activeElement?.blur?.();
+	localStorage.setItem(ACTIVE_KEY, target.id);
+	sessionStorage.removeItem(VISITOR_KEY);
+	notificationRouting = true;
+	location.href = notificationOpenPath(data);
+	return true;
+}
+
+async function setupNotificationTap() {
+	try {
+		const cap = window.Capacitor;
+		if (cap?.getPlatform == null || cap.getPlatform() === 'web') return;
+		const messaging = cap.Plugins?.FirebaseMessaging;
+		if (messaging?.addListener == null) return;
+		await messaging.addListener('notificationActionPerformed', (event) => {
+			if (event?.actionId === 'dismiss') return;
+			const data = event?.notification?.data;
+			routeNotificationTap(data, data?.['gcm.message_id'] ?? event?.notification?.id);
+		});
+	} catch { /* タップを拾えなくても通常起動は続ける */ }
+}
+
 function startShell() {
 	const activeEntry = loadAccounts().find((a) => a.id === localStorage.getItem(ACTIVE_KEY));
 	const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
@@ -2931,6 +3085,13 @@ function startShell() {
 	// 共有シートの送り先一覧を最新の台帳に合わせる（この機能より前に保存された台帳も拾う）
 	mirrorAccountsForShareSheet(loadAccounts());
 	await setupNativeShare();
+	// 通知のタップ（iOS はここで足すリスナーに、コールドスタートのタップも届く）
+	await setupNotificationTap();
+	// 保持されていたタップのイベントがすぐ届いたときは、ここで拾って二度起動しない（間に合わなければ
+	// ブートの途中で開き直す）
+	await new Promise((resolve) => window.setTimeout(resolve, 0));
+	// 通知の開く先への遷移を始めたら、このページでの通常起動はしない
+	if (notificationRouting) return;
 	// 共有の着地（/share への遷移）を始めたら、このページでの通常起動はしない
 	if (await routeShare()) return;
 	startShell();
