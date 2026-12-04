@@ -1,6 +1,8 @@
 # Plan 0017: Capacitor Updater の自前運用で、JS・HTML・CSS の更新をストアを通さず配る
 
-## 実装状況: 項目 1（スパイク）完了（2026-12-04。結果は項目 1 の下。コードはブランチ `spike/live-update` d41c2c10c8 にあり、2.0 には入れていない）。項目 2 以降は未着手
+## 実装状況: 項目 1〜5・7〜9 を実装（2026-12-04、ブランチ `feat/live-update`。2.0 へのマージはオーナー確認待ち）。項目 6 は未着手。外向きの操作（Cloudflare のデプロイ・R2/KV の作成・本番の鍵・Sentry への送信・Capgo への提案）は未実施
+
+> 本実装の要約は「本実装（2026-12-04）」の節。スパイクのコードはブランチ `spike/live-update` d41c2c10c8（本実装には書き直して入れた）
 
 > 出典: オーナー指示（2026-12-03）「JS の変更だけだったらビルドなしで更新できたらいいのにねえ」
 > 「Capacitor Updater をセルフホスティングが良さそうな感じする」「計画書起こそう」。
@@ -113,6 +115,42 @@
    **今の版とひとつ前の版だけを残す**（Android は版ごとに約 410MB を実際にコピーするので必須）。
    アカウントを消してすぐ足し直したときに取得し直さないよう、「最後に使ってから 30 日」などの猶予を持たせる
 
+## 本実装（2026-12-04）
+
+| 項目 | 状態 | 中身 |
+|---|---|---|
+| 2. 更新サーバー | 済み（手元の wrangler dev で確認。デプロイは未） | `updater/`。`GET /check`（版名と variant の情報だけ）・`POST /manifest`（シェル＋指定した variant の manifest を R2 の断片をつないで流す）・`GET /files/<sha256>`・管理 API。審査中のビルド（holdBuilds）・beta のビルド（betaBuilds）・緊急停止（paused）・取り下げ（withdrawn）。vitest 34 件 |
+| 3. 配信の手順 | 済み | `script/ota-publish.mjs`（publish / promote / withdraw / restore / list / config）。署名は版をまたいで固定した AES の鍵で決定的になるので、R2 は内容アドレス・署名は平文の sha256 ごとに覚える。Sentry は release `missririca@<版名>` で、既定は `--dry-run` |
+| 4. シェルの組み込み | 済み | `src/shell/live-update.js`。notifyAppReady・/check（1 時間に 1 回・Riricaメニューの版の表示を押すとすぐ）・Misskey の画面での「今すぐ再読み込み」・「アプリを更新しました」・起動に失敗した版を取り直さない・3 本指の診断から同梱へ戻す・Sentry のタグ |
+| 5. 運用ルールの文書化 | 済み | CLAUDE.repo.md の「ライブアップデート」、knowhow capacitor-updater-self-hosted.md |
+| 6. Plan 0010 の書き直し | 未着手 | |
+| 7. variant の判定の表をデータへ | 済み | `script/variant-rules.json` → ririca-assets.json の variantRules・quirks。解釈は `src/shell/variant-select.js`。12 variant の判定が前と同じことを `npm test` で確認。add-frontend-variant スキルも直した |
+| 8. 端末ごとの manifest | 済み | 使う variant（台帳・30 日以内に使ったもの・既定）だけを取得。手元にない variant は足した版を取得して開き直す（取得中の表示。失敗したら手元の近い variant で開いて知らせる） |
+| 9. 掃除 | 済み | 今の版とひとつ前の版（と次の版）以外を delete()。autoDeletePrevious は false |
+| 空き容量の判定（オーナー確認 4） | 済み（iOS） | patch-package で manifest の `file_size` と ota-builtin-hashes.json から見積もる。Android 9.0.1 の manifest の取得には事前チェックが無いので手を当てていない。Capgo への提案の下書き `docs/upstream/capgo-disk-check.md`（未提出） |
+
+設計で決めたこと（このとき決めた理由つき）:
+- **ririca-assets.json は版全体で 1 つ**（全 variant を載せる）。端末ごとに中身を変えると、そのファイルの署名を更新サーバーで作る必要があり、
+  秘密鍵を Worker に置くことになるため。variant が手元にあるかはシェルが実物を確かめる。端末ごとの情報は /manifest の応答の `variants`
+- **`/check` は版名に加えて variant の情報（catalog: 既定・判定の表・variant の一覧）を返す**。ストアの版に無い variant や新しい fork の判定を、
+  ストアの版の判定の表に頼らずに選べるようにするため（manifest は返さない）
+- **beta の判定はビルド番号**（`config --beta ios:24`）。TestFlight と App Store は同じバイナリなので、アプリの中で見分けない。
+  ストアに出たビルドを beta の一覧から外せば production だけになる
+- **バンドルの版名が Sentry の release**（ririca-assets.json の shellVersion）。同梱の版は従来どおり package.json の version
+
+確認の結果（iPhone 17 シミュレータ、ストアの版に見立てて 2026.11.1 だけを同梱、wrangler dev の更新サーバー）:
+- 取得 → Misskey の画面で「新しい版を用意しました」→「今すぐ再読み込み」で切り替わる（`.playwright-mcp/ota-01-announce.png`・`ota-02-riricamenu-version.png`）
+- 端末が使う variant だけを取得（サーバーの記録: `variants=2026.11.1 files=9357`、取りに来たのはシェルの変わった 3 ファイル）
+- 足りない variant: 動作バージョンを mistems・io にしたとき、その variant を足した版を取得して起動（mistems 1,655 ファイル・io 1,590 ファイル。
+  `ota-03-mistems-after-update.png`・`ota-05-variant-fetch-progress.png`・`ota-06-io-after-fetch.png`）。新しいサーバーの追加そのものではなく、
+  同じ「起動する variant が手元に無い」経路を動作バージョンの手動選択で通した
+- 古い版の掃除: 版が変わるたびに 2 つ前の版が消え、今の版とひとつ前の版が残る（アプリの記録「古い版を消しました」）。
+  「アプリを更新しました（2.0.1+ota.20261204.4）」（`ota-04-applied-toast.png`）
+- ロールバック: notifyAppReady を呼ばない版（.6）に切り替えると約 10 秒で前の版（.5）へ戻り、壊れた版は消え、getFailedUpdate が .6 を返した
+  （戻ったあとの案内の表示は撮り逃した）
+- 未確認: Android の実機・エミュレータでの動作（`assembleDebug` は通る）、3 本指の診断からの reset（シミュレータで 3 本指を操作できない）、
+  取得中の進み具合の表示（download イベントの percent が来ず、バーが動かなかった）、取り下げ（withdraw）を端末で受けたときの動き（サーバー側はテスト済み）
+
 ## 最初のリリースでまとめてやること
 
 次のストアのリリース（iOS 2.0.1 のビルド 23 以降、Android 2.0.2 など。版はこの Plan で決める）は、
@@ -122,6 +160,14 @@ OTA の本実装が 2.0 に入ってから、OTA 機能と同時に出す（オ�
 - (b) `node script/upload-sourcemaps.mjs` でソースマップを上げ直す
 - (c) App Store の説明文を store/listing/ja-desc.txt と en-desc.txt の新しい文面にする（エラー報告の段落が変わった）
 - (d) Play の説明文は別セッションが下書き保存済みで、次の「審査に送信」で一緒に出る
+- (e) **App Store の概要の評価（星の平均）を 2.0.1 でリセットする**（2026-12-04 オーナー決定。1.x の評価を引き継がないため）。
+  2.0.1 のバージョンを App Store Connect で作るときに、バージョンの設定の「概要の評価をリセット」を選ぶ
+  （asc で設定できるかは `asc versions --help` などで確かめ、できなければ Web で選ぶ）。配信と同時に反映され、戻せない。文章のレビューは消えず残る
+- (f) ライブアップデートの準備（オーナーの確認のうえで）: Cloudflare に R2 バケット `missririca-updater` と KV（UPDATER）を作り、
+  `updater/wrangler.jsonc` に KV の id を書いて `wrangler secret put ADMIN_TOKEN` → `npm run deploy`。
+  本番の署名鍵を `node script/ota-keygen.mjs` で作り（秘密鍵はリポジトリの外・1Password）、**capacitor.config.json の publicKey を本番の鍵に差し替えてから**ストアのビルドを作る
+  （今は開発用の鍵。そのままだと本番の更新を受け付けない＝安全側に倒れる）
+- (g) ストアの版に同梱する variant を絞るか決める（`RIRICA_BUNDLE_VARIANTS` で build-shell に渡せる。ほかの variant は初回の起動で取得する）
 
 ## 影響範囲
 
@@ -149,13 +195,13 @@ OTA の本実装が 2.0 に入ってから、OTA 機能と同時に出す（オ�
 
 ## 完了条件
 
-- [ ] 9.0.1 で手動モードの更新とロールバックを実機（iOS・Android）で確認
-- [ ] manifest 方式の差分更新が自前の Worker で動き、variant 1 本の更新が数十 MB で届く
-- [ ] 署名付きバンドルの検証が動く
-- [ ] beta → production の配信手順がスクリプトになり、文書化されている
-- [ ] 審査中のビルドに配らない判定と、緊急停止の手段がある
-- [ ] 端末が使う variant だけを取得し、新しいサーバーの追加で足りない variant をその場で取得できる（項目 8）
-- [ ] 使わなくなった variant と古い版が自動で消え、残るのは今の版とひとつ前の版だけ（項目 9）
+- [ ] 9.0.1 で手動モードの更新とロールバックを実機（iOS・Android）で確認（iOS シミュレータでは確認済み。実機と Android は未）
+- [x] manifest 方式の差分更新が自前の Worker で動き、variant 1 本の更新が数十 MB で届く（手元の wrangler dev。variant 1 本は約 1,600 ファイル）
+- [x] 署名付きバンドルの検証が動く（開発用の鍵）
+- [x] beta → production の配信手順がスクリプトになり、文書化されている
+- [x] 審査中のビルドに配らない判定と、緊急停止の手段がある
+- [x] 端末が使う variant だけを取得し、新しいサーバーの追加で足りない variant をその場で取得できる（項目 8。手動選択の経路で確認）
+- [x] 使わなくなった variant と古い版が自動で消え、残るのは今の版とひとつ前の版だけ（項目 9）
 
 ## AI 実装時間見積もり
 

@@ -1,15 +1,20 @@
 ---
-title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量）
+title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
 last_verified: 2026-12-04
 depends_on:
   - file: .claude/addf/plans/0017-self-hosted-live-update.md
+  - file: src/shell/live-update.js
+  - file: updater/src/index.ts
+  - file: script/ota-publish.mjs
+  - file: patches/@capgo+capacitor-updater+9.0.1.patch
 status: active
 ---
 
 # @capgo/capacitor-updater 9 を自前のサーバーで使う
 
-Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレータと Android エミュレータ）で確かめたこと。
+Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレータと Android エミュレータ）と、同日の本実装
+（ブランチ `feat/live-update`。`src/shell/live-update.js`・`updater/`・`script/ota-publish.mjs`）で確かめたこと。
 スパイクのコードはブランチ `spike/live-update`（`spike/updater-server.mjs`・`spike/sign-bundle.mjs`・`src/shell/spike-updater.js`）にある。
 プラグインの仕様は文書より**ネイティブのコード**（`ios/Sources/CapacitorUpdaterPlugin/CapgoUpdater.swift`・`CryptoCipher.swift`・`RSA.swift`）が確か。
 
@@ -19,7 +24,7 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - `capacitor.config.json` の `plugins.CapacitorUpdater`: `autoUpdate: "off"`、`statsUrl: ""`、`channelUrl: ""`（既定は Capgo のサーバー）、
   `updateUrl` は自前の API。`httpsOnly` は既定 true で、http の URL はすべて拒否される（localhost で試すときだけ false）
 - 9.0 で `directUpdate` は廃止（指定するとエラーログ）。`builtinMinimum`・`resetWhenUpdate` は既定 true
-- `npm i` は `^9.0.1` で保存されるので、本実装では版を固定する
+- `npm i` は `^9.0.1` で保存されるので、本実装では `--save-exact` で固定した（patch-package の手当てが版に結びついているため）
 
 ### sync で同梱のハッシュ表が自動で作られる
 - プラグインの package.json の `capacitor:copy:after` フックを Capacitor CLI が実行し、
@@ -65,12 +70,39 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - 鍵は `npx @capgo/cli key create`（`.capgo_key_v2` と `.pub`。カレントの capacitor.config.json に publicKey を書き込み、最後に sync するか聞いてくる）
 - node で 33,000 件の署名に 30〜50 秒
 
+### 本実装で確かめたこと（2026-12-04、iPhone 17 シミュレータ + wrangler dev）
+- **自前の manifest を `download({ url, version, manifest, sessionKey })` に渡せる**（getLatest は使わない）。
+  同じ版名を、variant の組み合わせを変えて取り直すと**別の id のバンドル**になる（足りない variant を足すときに使える）
+- **署名と暗号化を版をまたいで使い回す**: AES の鍵と IV を固定すると、暗号文も `file_hash`（PKCS#1 v1.5 の署名は決定的）も
+  平文の内容だけで決まる。R2 を内容アドレス（平文の sha256）にでき、署名は平文の sha256 ごとに覚えておける
+  （初回 22,467 ファイルで 20 秒、2 回目以降は新しいファイルだけ）。鍵の秘匿は目的ではない（AES の鍵は公開鍵で読める）
+- **大きさ（署名つき）**: シェルの断片 4.8MB（7,164 ファイル。ほとんどが twemoji / fluent-emoji）、variant 1 本 1.3〜1.7MB。
+  端末ごとに variant を絞ると manifest はシェル＋2 本で約 7.8MB（全 12 本だと 22.5MB）。シェルだけ変えた版で取りに来たのは 3〜4 ファイル、
+  足りない variant を足したときは 1,600 ファイル前後（他の variant と共有するファイルは取りに来ない）
+- **Worker は断片を読み込まずにつなげて流す**（`parts/<sha>.json` に、エントリの JSON をカンマでつないだ文字列を置き、
+  `[` と `]` を付けて R2 の body をそのまま流す）。数 MB の JSON を Worker で parse しない
+- `ota-builtin-hashes.json` との照合は**同じパスかつ同じハッシュ**。OTA の版の ririca-assets.json は全 variant を載せるので、
+  variant が手元にあるかは実物（`/vite/<flavor>/loader/boot.js`）を fetch して確かめる
+- `addListener()` の戻り値は `.catch` を持たないことがある（`U.addListener(...).catch is not a function`）。`await` を try で囲む
+- `next()` の版は裏に回ったときに読み直されるので、新しい版の最初の起動は**画面に出ていない**。
+  「更新しました」の案内は `visibilitychange` で前面に出てから出す
+- `getFailedUpdate()` は 1 回だけ値を返す。戻された版名を localStorage に覚えて、同じ版を取り直さない
+  （覚えないと「取得 → 起動失敗 → 戻る → また取得」を繰り返す）
+- `autoDeletePrevious: true` だと成功のたびに前の版が消える。「今の版とひとつ前の版」を残すなら false にして自分で list() → delete()
+- 空き容量の事前チェック（iOS）は patch-package で実サイズの見積もりに直した（manifest のエントリに `file_size` を足す）。
+  **Android 9.0.1 の manifest の取得には事前チェックが無い**（zip の取得だけ 50MB × 2）
+- `wrangler dev --local` は kv_namespaces の id が仮の文字列でも動く。`--persist-to` で R2・KV の中身を残せる
+- Debug ビルドの `App.getInfo().build` は `1`（CURRENT_PROJECT_VERSION）。beta の判定をビルド番号で行うなら手元では `ios:1` を登録する
+- アプリの JS の console は `xcrun simctl launch --console-pty` で読める（`⚡️  [log] - ...`。os_log には出ない）
+
 ## 注意点・落とし穴
-- `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う。起動直後に `set()` で切り替える形と比べて設計する
+- `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う（本実装では受け入れ、
+  Misskey の画面で取得し終えたら「今すぐ再読み込み」も出す形にした）
 - サーバーの応答の manifest が大きく、プラグインはそれを JS ブリッジ経由で受け渡す。ファイル数が増えるほど重い
 - アプリを入れ直す前に取った版が「next」のまま残り、delete() が拒否し続けたことが 1 回あった（原因未解明。片付けの処理で拾えるか確かめる）
 - 試験用のエミュレータを選ぶときは `adb emu avd name` で AVD 名を確かめる（ほかのプロジェクトの AVD が動いていることがある）
 
 ## 参照
-- [Plan 0017](../plans/0017-self-hosted-live-update.md) の「スパイクの結果（2026-12-04）」
+- [Plan 0017](../plans/0017-self-hosted-live-update.md) の「スパイクの結果（2026-12-04）」と「本実装（2026-12-04）」
+- 運用の手順は CLAUDE.repo.md の「ライブアップデート」、Capgo への提案の下書きは docs/upstream/capgo-disk-check.md
 - [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md)（sync と SPM の扱い）

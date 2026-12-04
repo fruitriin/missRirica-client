@@ -51,7 +51,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   （対象の定義は同スクリプト内。済みの flavor はスキップ）。build:shell は frontends/ の全
   flavor を `www/vite/<flavor>/` に展開し、同梱言語を ja-JP / ja-KS / en-US に間引き、
   テキスト中の絶対パス `/vite/` を `/vite/<flavor>/` に書き換える
-- `npm run lint` — ESLint（`script/` と `src/`）
+- `npm run lint` — ESLint（`script/`・`src/`・`test/`）
+- `npm test` — シェルの node:test（`test/shell/`。variant の判定の表など）
+- 更新サーバー（`updater/`）: `cd updater && npm test`（vitest）/ `npm run typecheck`
 - dev インスタンスのログイン経路検証: `node script/dev-login.mjs [instanceUrl]`（既定 dev1。
   ローカル開発ホスト以外は拒否する — dev 専用）。固定テストユーザー（pushtest01）の確保 →
   パスワードログイン → sw/register / unregister までをプロセス内で完結させ、
@@ -208,6 +210,43 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   セーフエリアを処理、`npx cap migrate` の Gradle wrapper 更新は JAVA_HOME が無いと失敗するので手で
   `./gradlew wrapper --gradle-version <版>`。リリース版は R8（コード圧縮）が既定で有効。versionCode は 20000 から 2.0 系を開始
 - APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）
+
+## ライブアップデート（Plan 0017。@capgo/capacitor-updater 9.0.1 の自前運用）
+
+ネイティブのコードが変わらない更新（シェルの JS・CSS・画像、frontend variant の追加・更新）は、ストアを通さずに配る。
+更新サーバーは `updater/`（Cloudflare Workers + R2 + KV。push 中継とは別の Worker）、配信は `script/ota-publish.mjs`。
+知見は knowhow `capacitor-updater-self-hosted.md`。
+
+- **何をライブアップデートにするか**（オーナー確認 1、2026-12-04）:
+  Misskey の新しい版への追従・variant の追加と更新（fork の frontend の機能追加を含む。サーバー側の機能という整理）・
+  不具合の修正・文言や見た目の手直し。**シェル（Riricaメニュー・通知・共有など MissRirica 自身の機能）の新機能はストア経由**。
+  ネイティブ（Swift / Kotlin・プラグイン・capacitor.config.json）が変わるものは当然ストア経由
+- **版の付け方**: `<ストアの版>+ota.<YYYYMMDD>.<n>`（例 `2.0.1+ota.20261204.1`）。ストアの版は package.json の version
+  （= ネイティブの版）。プラグインは版の major.minor.patch がネイティブの版より小さいものを拒むので、**バンドルはストアの版ごとに出す**。
+  Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）
+- **鍵**: `node script/ota-keygen.mjs <リポジトリの外のディレクトリ> --key-id <名前>` で作る（秘密鍵・AES の鍵はコミットしない。
+  本番の鍵は 1Password などに保管）。公開鍵は capacitor.config.json の `plugins.CapacitorUpdater.publicKey`。
+  **今入っているのは開発用の鍵**で、本番の鍵に差し替えるまで本番の更新は受け付けない（Plan 0017「最初のリリースでまとめてやること」）
+- **配信の手順**（`OTA_ADMIN_TOKEN` に管理 API のトークン、`OTA_KEY_DIR` に鍵のディレクトリ）:
+  1. `npm run build:frontend` / variant のビルド済みの状態で `node script/ota-publish.mjs publish --remote`
+     （全 variant 入りの www を `.ota/staging` に組み、R2 に無いファイルだけを上げて beta に出す。`--dry-run` で大きさだけ見られる）
+  2. TestFlight / App Distribution の端末で確かめる（beta のビルドは `config --beta ios:<ビルド番号>` で登録する）
+  3. `node script/ota-publish.mjs promote <版名> --remote` で production にも出す
+  4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）
+- **審査中のビルドに配らない**: 審査に出したら `config --hold ios:<ビルド番号> --remote`、通ったら `--unhold`
+- **ロールバック**: 端末は新しい版が `notifyAppReady()` を呼べないと約 10 秒で前の版へ戻り、その版を取り直さない。
+  配った版に問題があれば `withdraw <版名> --remote`（端末は前の版を取り直す。戻す先が無ければ裏に回ったときに同梱の版へ戻る）。
+  利用者側の逃げ道は 3 本指の診断の「同梱の版に戻す」
+- **緊急停止**: `config --pause --remote`（全端末への配信を止める。再開は `--resume`）
+- 端末の動き: 起動時と前面に戻ったときに確認（1 時間に 1 回）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
+  取得した版はアプリが裏に回ったときに切り替わる（Misskey の画面では「今すぐ再読み込み」も出す）。
+  端末が使う variant（台帳のアカウント・30 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
+- 手元での確認: `cd updater && npm run dev -- --persist-to <scratchpad> --var ADMIN_TOKEN:<トークン>` →
+  `RIRICA_UPDATER_URL=http://localhost:8787 node script/build-shell.mjs --variants 2026.11.1`（ストアの版に見立てて variant を絞る）→
+  `npx cap sync && node script/fix-capapp-spm.mjs`。capacitor.config.json に一時的に `"httpsOnly": false` を足す（http の localhost のため。
+  **コミットしない**）→ `node script/ota-publish.mjs publish --local --key-dir <鍵>` → `config --local --beta ios:1`（Debug のビルド番号）
+- 空き容量の判定は patch-package で手を当てている（`patches/@capgo+capacitor-updater+9.0.1.patch`、`npm install` の postinstall で当たる）。
+  Capgo への提案の下書きは `docs/upstream/capgo-disk-check.md`。取り込まれたらプラグインを上げて手当てを外す
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
