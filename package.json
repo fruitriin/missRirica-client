@@ -10,7 +10,8 @@
     "sync": "npm run build:shell && cap sync && node script/fix-capapp-spm.mjs",
     "lint": "eslint script src",
     "ios": "cap open ios",
-    "android": "cap open android"
+    "android": "cap open android",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@capacitor-firebase/messaging": "^8.7.0",
@@ -19,6 +20,7 @@
     "@capacitor/app": "^9.0.0",
     "@capacitor/core": "^9.0.0",
     "@capacitor/ios": "^9.0.0",
+    "@capgo/capacitor-updater": "9.0.1",
     "@sentry/browser": "10.76.2",
     "@sentry/capacitor": "4.6.0"
   },
@@ -27,6 +29,7 @@
     "@eslint/js": "^9.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^9.0.0",
+    "patch-package": "8.0.1",
     "playwright-core": "^1.65.0",
     "sentry": "^0.51.0"
   }

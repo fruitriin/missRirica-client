@@ -1,0 +1,79 @@
+diff --git a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
+index e143865..2fef148 100644
+--- a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
++++ b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
+@@ -1490,7 +1490,9 @@ public class CapacitorUpdaterPlugin: CAPPlugin, CAPBridgedPlugin {
+                 manifestEntries.append(ManifestEntry(
+                     file_name: manifestDict["file_name"] as? String,
+                     file_hash: manifestDict["file_hash"] as? String,
+-                    download_url: manifestDict["download_url"] as? String
++                    download_url: manifestDict["download_url"] as? String,
++                    // MissRirica patch: see ManifestEntry.file_size
++                    file_size: (manifestDict["file_size"] as? NSNumber)?.int64Value
+                 ))
+             }
+         }
+diff --git a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapgoUpdater.swift b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapgoUpdater.swift
+index a26d629..142a008 100644
+--- a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapgoUpdater.swift
++++ b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapgoUpdater.swift
+@@ -916,6 +916,32 @@ import UIKit
+         }
+     }
+ 
++    /**
++     * MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch).
++     * Estimates the bytes a manifest download writes, without decrypting any checksum:
++     * - entries with `file_size` whose path is in `ota-builtin-hashes.json` with the same size are
++     *   expected to be reused from the builtin bundle (APFS clone) and cost only metadata
++     * - other entries with `file_size` cost their size
++     * - entries without `file_size` keep the upstream estimate (100KB each)
++     * plus 4KB of metadata per entry, minimum 50MB. checkDiskSpace() doubles the result.
++     */
++    func estimateManifestDownloadSize(_ manifest: [ManifestEntry]) -> Int64 {
++        let table = builtinHashes()
++        var bytes: Int64 = 0
++        for entry in manifest {
++            guard let size = entry.file_size, size >= 0 else {
++                bytes += 100 * 1024
++                continue
++            }
++            if let name = entry.file_name, let builtin = table[name], builtin.size == size {
++                continue
++            }
++            bytes += size
++        }
++        bytes += Int64(manifest.count) * 4 * 1024
++        return max(bytes, 50 * 1024 * 1024)
++    }
++
+     private struct RemoteBlockResult {
+         let blocked: Bool
+         let error: String
+@@ -2002,8 +2028,10 @@ import UIKit
+             logger.info("downloadManifest start \(id)")
+             destFolder = try self.getBundleDirectory(id: id)
+ 
+-            // Check disk space before starting manifest download (estimate 100KB per file, minimum 50MB)
+-            let estimatedSize = Int64(max(manifest.count * 100 * 1024, 50 * 1024 * 1024))
++            // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch):
++            // upstream estimated 100KB per manifest entry, which asks for ~6.3GB free space with 33,000 files
++            // even when almost every file is reused from the builtin bundle. Estimate from the real sizes instead.
++            let estimatedSize = estimateManifestDownloadSize(manifest)
+             try checkDiskSpace(estimatedSize: estimatedSize)
+ 
+             try FileManager.default.createDirectory(at: cacheFolder, withIntermediateDirectories: true, attributes: nil)
+diff --git a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/InternalUtils.swift b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/InternalUtils.swift
+index 8af8c40..3743c45 100644
+--- a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/InternalUtils.swift
++++ b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/InternalUtils.swift
+@@ -238,6 +238,9 @@ public struct ManifestEntry: Codable {
+     let file_name: String?
+     let file_hash: String?
+     let download_url: String?
++    // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch): optional plain size in bytes.
++    // Used only to estimate the free space a manifest download needs. Remove once upstream has an equivalent.
++    var file_size: Int64? = nil
+ }
+ // swiftlint:enable identifier_name
+ 
