@@ -1,6 +1,6 @@
 # Plan 0017: Capacitor Updater の自前運用で、JS・HTML・CSS の更新をストアを通さず配る
 
-## 実装状況: 未着手（2026-12-03 起案。Capacitor 9 対応版 @capgo/capacitor-updater 9.0.1 は 2026-12-03 23:44 JST に npm の latest として公開済み〔peerDependencies @capacitor/core ^9.0.0〕。着手できる）
+## 実装状況: 項目 1（スパイク）完了（2026-12-04。結果は項目 1 の下。コードはブランチ `spike/live-update` d41c2c10c8 にあり、2.0 には入れていない）。項目 2 以降は未着手
 
 > 出典: オーナー指示（2026-12-03）「JS の変更だけだったらビルドなしで更新できたらいいのにねえ」
 > 「Capacitor Updater をセルフホスティングが良さそうな感じする」「計画書起こそう」。
@@ -40,6 +40,41 @@
    - 端末の容量の使われ方（同梱から再利用するファイルがコピーになるか。Android は確実にコピー、iOS は APFS の複製の可能性）
    - `builtinMinimum`（v9 で既定オン）と、バンドルの版の付け方（例: `2.0.0+20261203.1`）の関係
    - 署名付きバンドルの検証が通る / 改ざんしたものが弾かれる
+   - **スパイクの結果（2026-12-04）**（iPhone 17 シミュレータ〔iOS〕と missririca-dev エミュレータ〔Android〕、
+     手元の仮サーバー `spike/updater-server.mjs`。ブランチ `spike/live-update`。knowhow: capacitor-updater-self-hosted.md）
+
+     | 確かめたこと | 結果 |
+     |---|---|
+     | 導入（9.0.1・`npm run sync`・iOS/Android のビルド） | 成り立つ。sync のときにプラグインのフック（capacitor:copy:after）が同梱の全ファイルの sha256 と大きさの表 `ota-builtin-hashes.json`（32,991 件・5.2MB）を public に自動で書く |
+     | 手動モード download → next → 切り替え | 成り立つ。ただし `next()` の版が使われるのは**アプリが裏に回ったとき**（appMovedToBackground の installNext）で、裏で WebView が新しい版で読み直される。強制終了からの起動・前面に戻ったときには切り替わらない（autoUpdate "off" の場合）。切り替わった版は以後の起動でも使われる |
+     | ロールバック | 成り立つ。notifyAppReady を呼ばない版は、前面に戻ってから約 10 秒（appReadyTimeout）で**最後に成功した版**（同梱ではない）に戻り、壊れた版は消える。裏にいる間は数えない。`reset()` は約 0.1 秒で同梱の版へ読み直す（ダウンロード済みの版は残る） |
+     | 差分の更新（manifest 方式） | 成り立つ。全 32,991 ファイルを manifest に載せ、1 ファイル（20 バイト。暗号化後 32 バイト）だけを変えた版で、**取りに来たのはその 1 ファイルだけ**。ほかは同梱から取る。問い合わせの応答（manifest）は署名なし 7.6MB・署名つき 22MB。download() の所要は iOS シミュレータで 10〜12 秒（署名つき 19 秒）、Android エミュレータ（署名つき）23 秒 |
+     | 端末の容量 | iOS は同梱からの再利用が APFS の複製（clonefile）になり、実際の増加は 1 版あたり約 9MB（ファイルの管理情報）と約 33,000 個の inode。`du` の見かけは 405MB。**Android は実際の複製**で 1 版あたり約 410MB（files/versions/<id>）増える |
+     | builtinMinimum と版の付け方 | 版の major.minor.patch だけをネイティブの版（CFBundleShortVersionString / versionName、今は 2.0.1）と比べ、`+` 以降（build metadata）と `-` 以降（prerelease）は無視する。`2.0.0+spike.old` は拒否（below native version）、`2.0.1-ota.1`・`2.0.1+spike.1`・`2.0.2` は通る。同梱の版は current() で `2.0.1`（ネイティブの版）と出る |
+     | 署名（暗号化） | 成り立つ。manifest 方式と併用できる。publicKey を設定すると署名のない manifest は拒否（Session key required）。1 バイト書き換えたファイルは暗号文の照合で拒否、別の鍵で署名した file_hash も拒否。**署名と暗号化は分けられない**（publicKey があると配るファイルはすべて AES-128-CBC で暗号化する必要がある） |
+     | Android | 差分の更新（署名つき）と、裏に回ったときの切り替えを確認。ロールバックは未確認 |
+
+     未確認のこと: Android のロールバック、実機（容量の数値はシミュレータとエミュレータのもの）、statsUrl を空にしたとき
+     Capgo のサーバーへ通信が一切ないこと（仮サーバーのログ以外の通信は取っていない）、@capgo/cli の manifest 出力の形
+     （署名は自前のスクリプト `spike/sign-bundle.mjs` で作った。鍵だけ `npx @capgo/cli@8.121.1 key create` で作った）。
+     試すうちに、アプリを入れ直す前に取った版が「next」のまま残り、別の版に切り替えたあとも delete() が拒否する現象が 1 回あった（原因は未解明）
+
+     **本実装への申し送り**
+     - **空き容量の事前チェックが厳しい**: manifest の download は「ファイル数 × 100KB × 2」の空きを求める（CapgoUpdater.swift の
+       checkDiskSpace）。33,000 ファイルでは約 6.3GB の空きが無いと失敗する。ファイル数を減らす（variant の束ね方）か、
+       上流に報告するかを項目 2 の前に決める（Android 側の同じ処理は未確認）
+     - **切り替えの時機**: 裏に回ったときに読み直されるので、戻ってきた人は Misskey の画面の位置を失う。
+       起動直後（Misskey を起動する前）に `set()` で切り替える形と比べて項目 4 で決める
+     - **問い合わせを軽くする**: manifest は 1 回 7.6〜22MB。getLatest を毎回呼ばず、自前の軽い API で版だけ確かめ、
+       新しいときだけ manifest を取って `download({ manifest })` を呼ぶ（manual モードでは getLatest は必須ではない）
+     - **版の付け方**: `<ネイティブの版>+ota.<YYYYMMDD>.<n>`（例 `2.0.1+ota.20261204.1`）を推す。`2.0.1-ota.N` も通るが
+       semver では 2.0.1 より小さく読めて紛らわしい。ネイティブの版を上げると前の版向けのバンドルは拒否され、
+       ストアの更新時は resetWhenUpdate で同梱に戻るので、**バンドルはネイティブの版ごとに出す**
+     - **古い版の後始末**: 別の版を next() にしても前の pending の版は消えない。成功後の autoDeletePrevious に加え、
+       自前で list() → delete() する。Android では 1 版 410MB なので必須
+     - **暗号化の鍵とファイルの置き場**: session_key（AES の鍵と IV）が版ごとだと、R2 の内容アドレスの暗号文を版をまたいで
+       使い回せない。鍵を固定するか、版ごとに暗号化し直すかを項目 2 で決める。署名は 33,000 件で 30〜50 秒（node）
+     - 本番は httpsOnly を既定（true）に戻す（スパイクは localhost の http のため false にした）
 2. **更新サーバー（relay とは別の Worker）**: R2 の置き場（`bundles/<version>/` とファイル単位の内容アドレス）、
    問い合わせ API（`version_name`・`version_build`・`platform`・`is_prod` を見て最新を返す）、
    チャンネル（`beta` = TestFlight / App Distribution の利用者、`production`）、**審査中のビルドには配らない判定**、
@@ -52,6 +87,21 @@
    問題時に同梱の版へ戻す手段（3 本指診断から `reset()` など）
 5. **運用ルールの文書化**: 何をストア経由・何をライブアップデートにするか、版の付け方、ロールバックの手順（CLAUDE.repo.md と knowhow）
 6. **Plan 0010 の書き直し**: 「同梱の更新チケット」を「variant の更新をライブアップデートで配る」に置き換える
+7. **variant の判定の表をデータに移す**: 今 src/shell/launcher.js の recommendVariant にある判定（版の文字列の目印 → variant 名。
+   例: MISTEMS → mistems、-io/-mhq → io、-tempura → tempura、-vrtl → anatawa12）を、build-shell が作る ririca-assets.json
+   （または別の JSON）に移す。fork の追加を「コードを変えずにデータと素材を足すだけ」にして、審査上の説明（アプリの機能を足していない）
+   をしやすくする。起動の仕方が違う fork への手当て（tempura の DOMContentLoaded の補正など）も、可能ならデータの印で切り替える形にする。
+   add-frontend-variant スキル（.claude/skills/add-frontend-variant/SKILL.md）の「4. シェル側の配線」も、本実装のときに合わせて直す
+
+## 最初のリリースでまとめてやること
+
+次のストアのリリース（iOS 2.0.1 のビルド 23 以降、Android 2.0.2 など。版はこの Plan で決める）は、
+OTA の本実装が 2.0 に入ってから、OTA 機能と同時に出す（オーナー方針）。リリースのときに一緒にやること:
+
+- (a) package.json の version（Sentry の release 名）をリリースの版に合わせる（今は 2.0.1）
+- (b) `node script/upload-sourcemaps.mjs` でソースマップを上げ直す
+- (c) App Store の説明文を store/listing/ja-desc.txt と en-desc.txt の新しい文面にする（エラー報告の段落が変わった）
+- (d) Play の説明文は別セッションが下書き保存済みで、次の「審査に送信」で一緒に出る
 
 ## 影響範囲
 
@@ -67,6 +117,11 @@
    fork の frontend に入った新機能は**サーバー側の機能**で、ブラウザで新しいサイトの機能が使えるのと同じ位置づけと説明できる
    （アプリの主な目的「Misskey のクライアント」は変わらない）。よって **variant の更新は fork の機能追加を含めてライブアップデートで配る**。
    一方、**シェル（Riricaメニュー・通知・共有などの MissRirica 自身の機能）の新機能はストア経由**にする（ここが 2.5.2 の「アプリの機能の追加」に当たる）
+   - **新しい fork の対応（variant の追加）も OTA で配る**（2026-12-04 オーナー了承）。variant の追加で変わるのは
+     www/vite/<flavor>/・ririca-assets.json・launcher.js の判定だけで、iOS・Android のネイティブには触れない。
+     「そのサーバーが配っている Web の画面を表示できるようにする」ことで、MissRirica 自身の機能は増えないという整理
+   - 注意: 差分の更新でも、新しい variant のファイル（約 37MB）は、その fork を使わない人も含めて全員に届き、端末の容量も増える。
+     Capacitor Updater は www を 1 つのバンドルとして扱うため、使う variant だけを取ることはできない
 2. 費用: 問題なし（Misskey サーバーの運営でもっと大きいファイルを扱っている）
 3. beta チャンネルの対象は TestFlight / App Distribution のビルドだけ、で良い
 
