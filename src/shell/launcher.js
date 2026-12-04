@@ -1394,8 +1394,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// /emoji/<name>@<host>.webp（frontend-shared/js/emoji-name.ts。リアクションの
 		// チップとプレビューの両方が使う）を参照するが、standalone 配信ではシェルの
 		// オリジンに行って 404 になる。読み込み失敗を capture で拾い、接続先インスタンスの
-		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）
-		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/emoji/');
+		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）。
+		// 本文中のメンションのアイコン（MkMention.vue の /avatar/@<user>@<host>。インスタンスが
+		// 実際の画像へリダイレクトする）も同じくルート相対なので、ここで一緒に救う（2026-12-04 オーナー報告）
+		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/emoji/') || p.startsWith('/avatar/');
 		window.addEventListener('error', (e) => {
 			const img = e.target;
 			if (img == null || img.tagName !== 'IMG') return;
