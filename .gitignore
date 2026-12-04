@@ -49,3 +49,6 @@ android/key.properties
 frontends.bak/
 # ライブアップデートの配信の作業場所（script/ota-publish.mjs。組んだ www と署名の覚え。Plan 0017）
 .ota/
+
+# Playwright MCP の作業ログ・スクリーンショット（検証用。コミットしない）
+.playwright-mcp/

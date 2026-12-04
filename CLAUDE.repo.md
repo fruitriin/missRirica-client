@@ -148,7 +148,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     クラウド署名は API キーにアクセス権が無く使わない）→
     ipa の aps-environment が production かを検証 → TestFlight へアップロード
   - アップロード後の処理完了は待たない。配布状況は App Store Connect で確認する
-  - 前提: キーチェーンに有効な「Apple Distribution: Rin Nakashima (4Z474DZ677)」があること
+  - 前提: キーチェーンに有効なチーム 4Z474DZ677 の「Apple Distribution」の証明書があること
   - 実績: 2026-12-01 にビルド 2.0.0 (1) のアップロードまで通過（経路は実証済み。
     2回目実行のビルド番号インクリメントは未検証）
 - バージョン: MARKETING_VERSION は 2.0.0（既存ストアアプリのアップデートのため、公開済みの
