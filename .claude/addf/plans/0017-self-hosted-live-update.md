@@ -1,6 +1,6 @@
 # Plan 0017: Capacitor Updater の自前運用で、JS・HTML・CSS の更新をストアを通さず配る
 
-## 実装状況: 未着手（2026-12-03 起案。Capacitor 9 対応版 @capgo/capacitor-updater 9.0.1 の公開待ち）
+## 実装状況: 未着手（2026-12-03 起案。Capacitor 9 対応版 @capgo/capacitor-updater 9.0.1 は 2026-12-03 23:44 JST に npm の latest として公開済み〔peerDependencies @capacitor/core ^9.0.0〕。着手できる）
 
 > 出典: オーナー指示（2026-12-03）「JS の変更だけだったらビルドなしで更新できたらいいのにねえ」
 > 「Capacitor Updater をセルフホスティングが良さそうな感じする」「計画書起こそう」。
