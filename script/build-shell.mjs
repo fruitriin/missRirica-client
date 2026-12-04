@@ -14,7 +14,7 @@
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join, dirname, relative } from 'node:path';
+import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { BUNDLED_LANGS } from './lib/frontend-langs.mjs';
@@ -23,7 +23,21 @@ import { runsForInsertAfter, shiftSourceMap, verifyRuns } from './lib/sourcemap-
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
 const frontendsDir = join(repoRoot, 'frontends');
-const wwwDir = join(repoRoot, 'www');
+
+// 引数（すべて省略可。ライブアップデートの配信 script/ota-publish.mjs が使う。Plan 0017）:
+//   --out <dir>              組み立て先（既定 www/）
+//   --variants <a,b,...>     入れる variant を絞る（既定は frontends/ の全部。環境変数 RIRICA_BUNDLE_VARIANTS でも指定できる。
+//                            ストアの版に入れる variant を減らすときに使う）
+//   --shell-version <name>   ririca-assets.json の shellVersion（既定 package.json の version。ライブアップデートの版では版名）
+//   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
+function argValue(name) {
+	const i = process.argv.indexOf(name);
+	return i >= 0 ? process.argv[i + 1] : undefined;
+}
+const wwwDir = argValue('--out') != null ? resolve(argValue('--out')) : join(repoRoot, 'www');
+const onlyVariants = (argValue('--variants') ?? process.env.RIRICA_BUNDLE_VARIANTS ?? '')
+	.split(',').map((v) => v.trim()).filter((v) => v !== '');
+const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://missririca-updater.riinsworkspace.workers.dev';
 // Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）
 const sourcemapsDir = join(repoRoot, 'sourcemaps');
 
@@ -119,7 +133,14 @@ if (!existsSync(frontendsDir) || readdirSync(frontendsDir).length === 0) {
 const flavorNames = readdirSync(frontendsDir, { withFileTypes: true })
 	.filter((d) => d.isDirectory())
 	.map((d) => d.name)
-	.filter((name) => existsSync(join(frontendsDir, name, '_frontend_vite_', 'manifest.json')));
+	.filter((name) => existsSync(join(frontendsDir, name, '_frontend_vite_', 'manifest.json')))
+	.filter((name) => onlyVariants.length === 0 || onlyVariants.includes(name));
+for (const name of onlyVariants) {
+	if (!flavorNames.includes(name)) {
+		console.error(`--variants の ${name} が frontends/ にありません`);
+		process.exit(1);
+	}
+}
 
 if (flavorNames.length === 0) {
 	console.error('frontends/ に有効な flavor（manifest.json を含む _frontend_vite_）がありません。');
@@ -132,13 +153,14 @@ for (const name of flavorNames) {
 	}
 }
 
-const shellVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+const shellVersion = argValue('--shell-version') ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 // variant の判定の表（Plan 0017 項目 7）。シェルのコードではなくデータとして ririca-assets.json に載せる
 const variantRules = JSON.parse(readFileSync(join(repoRoot, 'script', 'variant-rules.json'), 'utf-8'));
 
 rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
-rmSync(sourcemapsDir, { recursive: true, force: true });
+// 入れる variant のマップだけを作り直す（--variants で絞ったときに、ほかの variant のマップを消さない）
+for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
 cpSync(shellSrc, wwwDir, { recursive: true });
 
 // WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
@@ -243,6 +265,8 @@ const defaultFlavor = upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	shellVersion,
+	// 更新サーバー（Plan 0017）。シェルはここに問い合わせる
+	updater: { url: UPDATER_URL },
 	default: defaultFlavor,
 	variantRules: variantRules.rules.map(({ match, variant }) => ({ match, variant })),
 	variants,

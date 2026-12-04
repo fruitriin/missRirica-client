@@ -1,5 +1,8 @@
 // variant のソースマップを Sentry に上げる（Plan 0013 項目 4）。
-// 使い方: node script/upload-sourcemaps.mjs [<flavor>...]（省略時は sourcemaps/ にある全 flavor）
+// 使い方: node script/upload-sourcemaps.mjs [--release <名前>] [--dry-run] [<flavor>...]（省略時は sourcemaps/ にある全 flavor）
+//   --release  リリース名（既定 missririca@<package.json の version>）。ライブアップデートの版では
+//              missririca@<版名>（script/ota-publish.mjs が渡す。Plan 0017）
+//   --dry-run  Sentry には送らず、実行するコマンドだけを表示する
 // 前提: `npm run build:shell` 済み（sourcemaps/<flavor>/ は build-shell が www と同時に作る）。
 //       認証は `npx sentry auth login` 済みの資格情報か、環境変数 SENTRY_AUTH_TOKEN。
 //
@@ -19,15 +22,23 @@ const PROJECT = 'missririca';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const sourcemapsDir = join(repoRoot, 'sourcemaps');
+const args = process.argv.slice(2);
+const dryRun = args.includes('--dry-run');
+const releaseIndex = args.indexOf('--release');
 const version = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
-const release = `missririca@${version}`;
+const release = releaseIndex >= 0 ? args[releaseIndex + 1] : `missririca@${version}`;
+if (typeof release !== 'string' || !release.startsWith('missririca@')) {
+	console.error('--release には missririca@<版> を渡してください');
+	process.exit(1);
+}
+const positional = args.filter((a, i) => !a.startsWith('--') && args[i - 1] !== '--release');
 
 if (!existsSync(sourcemapsDir)) {
 	console.error('sourcemaps/ がありません。FRONTEND_SOURCEMAP=hidden 対応の variant をビルドしてから `npm run build:shell` を実行してください');
 	process.exit(1);
 }
 const available = readdirSync(sourcemapsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-const flavors = process.argv.length > 2 ? process.argv.slice(2) : available;
+const flavors = positional.length > 0 ? positional : available;
 
 let failed = 0;
 for (const flavor of flavors) {
@@ -37,12 +48,17 @@ for (const flavor of flavors) {
 		continue;
 	}
 	console.log(`==== [${flavor}] release=${release} url-prefix=app:///vite/${flavor}/`);
-	const result = spawnSync('npx', [
+	const command = [
 		'sentry', 'sourcemap', 'upload', join(sourcemapsDir, flavor),
 		'--release', release,
 		'--url-prefix', `app:///vite/${flavor}/`,
 		'--no-rewrite',
-	], {
+	];
+	if (dryRun) {
+		console.log(`（--dry-run: 送らない）npx ${command.join(' ')}`);
+		continue;
+	}
+	const result = spawnSync('npx', command, {
 		cwd: repoRoot,
 		stdio: 'inherit',
 		env: { ...process.env, SENTRY_CLI_NO_TELEMETRY: '1', SENTRY_ORG: ORG, SENTRY_PROJECT: PROJECT },

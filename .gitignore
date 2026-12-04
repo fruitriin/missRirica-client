@@ -47,3 +47,5 @@ frontends/
 sourcemaps/
 android/key.properties
 frontends.bak/
+# ライブアップデートの配信の作業場所（script/ota-publish.mjs。組んだ www と署名の覚え。Plan 0017）
+.ota/
