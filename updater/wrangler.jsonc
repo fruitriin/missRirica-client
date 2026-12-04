@@ -12,6 +12,6 @@
 		{ "binding": "BUCKET", "bucket_name": "missririca-updater" }
 	],
 	"kv_namespaces": [
-		{ "binding": "UPDATER", "id": "REPLACE_WITH_KV_NAMESPACE_ID" }
+		{ "binding": "UPDATER", "id": "4bc16829f3b14ec18373ecad6783a562" }
 	]
 }
