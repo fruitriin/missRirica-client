@@ -652,3 +652,11 @@ Play は 6 枚目の画像とログイン手順（500 字上限のため短縮�
 **次の自分へ**: Play は 12/4 12:11 以降に AAB（ビルド 20 相当の versionCode を確認）で内部テスト or 製品版のリリースを作り、
 store/listing/play-release-notes.txt を貼って審査に送信。App Store の審査結果を待つ。
 **気になっていること**: Play の管理対象の公開がオフ。versionCode が 20000 固定のままなので Play 提出前に上げる要否を確認
+
+##### 2026-12-04 11:15 — App Store 2.0.0 が承認・配信。2.0.1 (22) を TestFlight へ
+**やったこと**: 通知タップで受信アカウントに切り替え PWA と同じ画面を開く（e59bc542f0、relay b5c947a1 デプロイ済み）。
+TestFlight へ上げようとして「train 2.0.0 is closed」→ 2.0.0 が承認され自動配信済み（READY_FOR_DISTRIBUTION）と判明。
+MARKETING_VERSION を 2.0.1（6 か所）に上げ、ビルド 22 をアップロード。
+**次の自分へ**: Play の AAB 提出（12/4 12:11 以降。versionCode と versionName も 2.0.1 系に合わせるか確認）。
+Sentry の release は package.json の version（2.0.0-alpha.0）のままなので、上げるならソースマップも上げ直す。
+**気になっていること**: 通知タップの Android 実機確認がまだ
