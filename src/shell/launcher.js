@@ -337,16 +337,24 @@ async function subscribePush(entry) {
 				signal: AbortSignal.timeout(15_000),
 			});
 			registered = reg.ok;
+			let accessDenied = reg.status === 403;
 			if (!reg.ok) {
-				// 黙って失敗すると「通知が来ない」になるまで気づけないので、理由を見せる
 				const body = await reg.text().catch(() => '');
-				showSystemToast(`通知の購読登録に失敗しました（HTTP ${reg.status}）${body.slice(0, 120)}`);
+				// sw/register はネイティブのセッショントークン限定（secure）。MiAuth・手入力のトークンでは
+				// サーバーの版によって 403 か 400 + ACCESS_DENIED が返り、何度試しても通らない
+				accessDenied ||= /ACCESS_DENIED/.test(body);
+				if (accessDenied) {
+					showSystemToast('このアカウントでは通知を受け取れません（ブラウザで承認・トークンでログインしたアカウントのため）。パスワードでログインし直すと通知を受け取れます');
+				} else {
+					// 黙って失敗すると「通知が来ない」になるまで気づけないので、理由を見せる
+					showSystemToast(`通知の購読登録に失敗しました（HTTP ${reg.status}）${body.slice(0, 120)}`);
+				}
 			}
-			if (reg.status === 403) {
+			if (accessDenied) {
 				// このトークン種別では今後も通らないので、以後の起動で再試行しない
 				entry.pushUnavailable = true;
 				upsertAccount(entry);
-				console.log('push: このトークンでは購読登録できません（sw/register 403）。パスワードログインなら通知を受け取れます');
+				console.log('push: このトークンでは購読登録できません（sw/register 403 / ACCESS_DENIED）。パスワードログインなら通知を受け取れます');
 			}
 		} finally {
 			if (!registered) {
