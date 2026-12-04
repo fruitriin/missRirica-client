@@ -17,6 +17,7 @@ import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion }
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
+import { postJson } from './native-http.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -83,6 +84,10 @@ function shellUserAgent() {
 async function userAgentHeader() {
 	const ua = await shellUserAgent();
 	return ua == null ? {} : { 'User-Agent': ua };
+}
+/** 接続先のサーバーへの JSON の POST。ネイティブでは CapacitorHttp（CORS の外側）、Web では fetch（native-http.js） */
+function shellPost(options) {
+	return postJson(options, { capacitor: window.Capacitor, fetch: (...args) => window.fetch(...args), userAgentHeader });
 }
 // ライブアップデート（Plan 0017）。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
 let showingMisskey = false; // ログイン中の Misskey の画面を表示している
@@ -627,14 +632,10 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
 async function detectVariant(instanceUrl, assets) {
 	try {
-		const res = await fetch(`${instanceUrl}/api/meta`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ detail: false }),
-			signal: AbortSignal.timeout(10_000),
+		const { status, json: meta } = await shellPost({
+			url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
 		});
-		if (!res.ok) return null;
-		const meta = await res.json().catch(() => null);
+		if (status < 200 || status >= 300) return null;
 		return recommendVariant(meta?.version, assets);
 	} catch {
 		return null;
@@ -2639,17 +2640,14 @@ function renderAccountList() {
 // tokenKind: 'native'（パスワードログイン） / 'miauth' / 'manual'（手入力。種別は判定不能）
 async function loginWithToken(instanceUrl, token, tokenKind) {
 	// トークンの有効性を確認しつつ、自分のユーザー情報を得る
-	const res = await fetch(`${instanceUrl}/api/i`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify({ i: token }),
-		signal: AbortSignal.timeout(15_000),
+	// misskey.io などで WebView の fetch が「Failed to fetch」になる報告があったため、
+	// ネイティブでは CapacitorHttp で送る（2026-12-04）
+	const { status, json: me } = await shellPost({
+		url: `${instanceUrl}/api/i`, body: { i: token }, label: 'アカウントの確認（/api/i）',
 	});
-	if (!res.ok) {
-		const body = await res.json().catch(() => null);
-		throw new Error(body?.error?.message ?? `認証に失敗しました（HTTP ${res.status}）`);
+	if (status < 200 || status >= 300) {
+		throw new Error(me?.error?.message ?? `認証に失敗しました（HTTP ${status}）`);
 	}
-	const me = await res.json().catch(() => null);
 	if (typeof me?.id !== 'string' || typeof me?.username !== 'string') {
 		throw new Error('Misskey サーバーの応答ではないようです。サーバー名を確認してください。');
 	}
@@ -2698,37 +2696,8 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 // 読めないため、ネイティブ HTTP（CapacitorHttp — CORS の外側で動く）で呼ぶ
 
 async function signinFlowRequest(instanceUrl, body) {
-	const cap = window.Capacitor;
-	const url = `${instanceUrl}/api/signin-flow`;
-	const http = cap?.Plugins?.CapacitorHttp;
-	if (http != null && cap?.getPlatform != null && cap.getPlatform() !== 'web') {
-		const res = await http.request({
-			url,
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json', ...(await userAgentHeader()) },
-			data: body,
-			connectTimeout: 15_000,
-			readTimeout: 15_000,
-		});
-		// 502 の HTML エラーページ等で JSON でないことがある（レビュー M2）
-		let json = res.data ?? null;
-		if (typeof json === 'string') {
-			try {
-				json = JSON.parse(json);
-			} catch {
-				json = null;
-			}
-		}
-		return { status: res.status, json };
-	}
-	// Web（開発プレビュー）: CORS 制限があるため同一オリジン構成でのみ成立する
-	const res = await fetch(url, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(body),
-		signal: AbortSignal.timeout(15_000),
-	});
-	return { status: res.status, json: await res.json().catch(() => null) };
+	// Web（開発プレビュー）は fetch。CORS 制限があるため同一オリジン構成でのみ成立する
+	return shellPost({ url: `${instanceUrl}/api/signin-flow`, body, label: 'ログイン（/api/signin-flow）' });
 }
 
 // 失敗のあと、この時間はログインを送らない（連打で signin-flow の回数制限 — IP ごとに 1 時間 10 回・
@@ -2899,19 +2868,20 @@ function setMiauthStatus(text) {
 // 承認されるまで /api/miauth/{session}/check をポーリングする（約5分でタイムアウト）
 async function pollMiauthToken(instanceUrl, session) {
 	const deadline = Date.now() + 5 * 60_000;
+	let lastError = null;
 	while (Date.now() < deadline) {
 		if (miauthCancelled) throw new Error('MiAuth ログインをキャンセルしました。');
 		try {
-			const res = await fetch(`${instanceUrl}/api/miauth/${session}/check`, {
-				method: 'POST',
-				signal: AbortSignal.timeout(10_000),
+			const { json: body } = await shellPost({
+				url: `${instanceUrl}/api/miauth/${session}/check`, body: {}, timeoutMs: 10_000, label: 'MiAuth の承認の確認',
 			});
-			const body = await res.json().catch(() => null);
 			if (body?.ok === true && typeof body.token === 'string') return body.token;
-		} catch { /* ネットワーク一時エラーは次のポーリングへ */ }
+		} catch (error) {
+			lastError = error; // ネットワーク一時エラーは次のポーリングへ
+		}
 		await new Promise((resolve) => window.setTimeout(resolve, 2000));
 	}
-	throw new Error('MiAuth の承認を確認できませんでした（5分）。もう一度お試しください。');
+	throw new Error(`MiAuth の承認を確認できませんでした（5分）。もう一度お試しください。${lastError == null ? '' : `（最後のエラー: ${lastError.message ?? lastError}）`}`);
 }
 
 async function handleMiauth() {

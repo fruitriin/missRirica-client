@@ -3,6 +3,7 @@
 // launcher.js は「エラー報告を送る」がオンのときだけ動的 import する（オフなら読み込みもしない）。
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
+import { createSeenSet, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 
 const DSN = 'https://998c86c828305928a4bf76d6be403fa7@o4507818342219776.ingest.us.sentry.io/4512532259274752';
 
@@ -35,7 +36,16 @@ function scrubObject(value, depth = 0) {
 	return value;
 }
 
-function beforeSend(event) {
+// Misskey の API のエラーで送った reason（listener と SDK の既定の handler の両方が拾っても 1 回だけ送る）
+const sentApiErrors = createSeenSet();
+
+function beforeSend(event, hint) {
+	// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる
+	const reason = hint?.originalException;
+	if (isMisskeyApiError(reason)) {
+		if (!sentApiErrors.first(reason)) return null;
+		rewriteMisskeyApiErrorEvent(event, reason);
+	}
 	// 利用者を特定できる情報は送らない。ip_address を明示的に null にすると、
 	// Sentry 側が通信元の IP から利用者の IP・地域を補わなくなる
 	event.user = { ip_address: null };

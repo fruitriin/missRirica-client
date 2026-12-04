@@ -1,0 +1,93 @@
+// Misskey の API のエラー（{ code, id, kind, message } のプレーンなオブジェクト）で reject され、
+// 画面の中で受け止められなかったものを、Sentry で読める形に直す（2026-12-04、MISSRIRICA-K）。
+// SDK の既定のままだと「Object captured as exception with keys: code, id, kind, message」とだけ
+// 記録され、どのエラーか分からない。
+//
+// Sentry の SDK に依存しない部分だけを置き、node --test で確かめる（test/shell/misskey-api-error.test.mjs）
+
+/** Misskey の API のエラーのオブジェクトか（Error ではなく、code と message が文字列） */
+export function isMisskeyApiError(reason) {
+	return reason != null && typeof reason === 'object' && !(reason instanceof Error)
+		&& typeof reason.code === 'string' && typeof reason.message === 'string'
+		&& ('id' in reason || 'kind' in reason);
+}
+
+/** URL・トークンらしきものを伏せる（entry.js の scrubUrl と同じく、URL はホストとパスだけ残す） */
+export function scrubText(text) {
+	if (typeof text !== 'string') return text;
+	return text
+		.replace(/https?:\/\/[^\s"'<>）)]+/g, (m) => {
+			try {
+				const u = new URL(m);
+				return `${u.protocol}//${u.host}${u.pathname}`;
+			} catch {
+				return m;
+			}
+		})
+		// 長い英数字の並び（Misskey のトークンは 16 文字以上）を伏せる
+		.replace(/\b[A-Za-z0-9]{16,}\b/g, '[伏せ字]');
+}
+
+/** 直前の breadcrumb から、失敗した API のパス（/api/...）を探す。失敗した通信を優先する */
+export function findApiEndpoint(breadcrumbs) {
+	if (!Array.isArray(breadcrumbs)) return null;
+	const apiPath = (b) => {
+		if (b?.category !== 'fetch' && b?.category !== 'xhr') return null;
+		const url = b.data?.url;
+		if (typeof url !== 'string') return null;
+		let path;
+		try {
+			path = new URL(url, 'https://localhost').pathname;
+		} catch {
+			return null;
+		}
+		return path.startsWith('/api/') ? path : null;
+	};
+	let fallback = null;
+	for (let i = breadcrumbs.length - 1; i >= 0; i--) {
+		const path = apiPath(breadcrumbs[i]);
+		if (path == null) continue;
+		const status = breadcrumbs[i].data?.status_code;
+		if (typeof status === 'number' && status >= 400) return path;
+		fallback ??= path;
+	}
+	return fallback;
+}
+
+/**
+ * beforeSend の中で、Misskey の API のエラーのイベントを読める形に書き換える。
+ * 書き換えたら true を返す（対象でなければ何もしない）
+ */
+export function rewriteMisskeyApiErrorEvent(event, reason) {
+	if (!isMisskeyApiError(reason)) return false;
+	const code = reason.code;
+	const message = scrubText(reason.message);
+	const exception = event.exception?.values?.[0];
+	if (exception != null) {
+		exception.type = 'MisskeyApiError';
+		exception.value = `Misskey API エラー ${code}: ${message}`;
+	} else {
+		event.message = `Misskey API エラー ${code}: ${message}`;
+	}
+	event.fingerprint = ['misskey-api-error', code];
+	event.contexts = { ...event.contexts, misskey_api_error: { code, id: reason.id ?? null, kind: reason.kind ?? null, message } };
+	// SDK が入れる __serialized__（元のオブジェクトの写し）は伏せていない message を含むので置き換える
+	if (event.extra != null) delete event.extra.__serialized__;
+	const endpoint = findApiEndpoint(event.breadcrumbs);
+	event.tags = { ...event.tags, misskey_api_error_code: code, ...(endpoint == null ? {} : { api_endpoint: endpoint }) };
+	return true;
+}
+
+/** 同じ reason を 2 回送らないための記録（unhandledrejection の listener と SDK の両方が拾うとき） */
+export function createSeenSet() {
+	const seen = new WeakSet();
+	return {
+		/** 初めてなら記録して true。2 回目以降は false */
+		first(reason) {
+			if (reason == null || typeof reason !== 'object') return true;
+			if (seen.has(reason)) return false;
+			seen.add(reason);
+			return true;
+		},
+	};
+}
