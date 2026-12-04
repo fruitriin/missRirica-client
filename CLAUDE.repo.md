@@ -115,6 +115,16 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     - 確かめ方: Web（dev-server）でエラー報告をオンにして frontend のコードの中で例外を起こし、
       `npx sentry issue view <ID>` のスタックが `../../../packages/frontend/src/stream.ts:30` のように
       元のファイルと行（ソースの抜粋つき）で出ることを見る。試験の issue は `npx sentry issue resolve <ID>`
+  - **Sentry チェックをするときは、毎回フィルタの更新を検討する**（2026-12-04 オーナー指示）。
+    issue を読んで原因を見立てたら、MissRirica では直せない・直さない報告が混ざっていないかを見て、
+    フィルタで落とすかどうかを判断し、結果を報告に書く（「フィルタの更新なし」もその旨を書く）。
+    - 候補になりやすいもの: 利用者のスクリプト（AiScript のプラグイン・Play）の実行時エラー、
+      設定画面からのテスト送信、Misskey 本体の画面のエラーで同じものが繰り返し来るもの、開発中の端末からの報告
+    - 落とす場所は 2 つある。**端末側**は `src/shell-sentry/entry.js` の `beforeSend`
+      （送る前に捨てる。シェルの JS なので OTA で配れる）。**Sentry 側**は受信フィルタや issue の無視・解決（CLI / MCP）。
+      報告を減らしたいなら端末側、記録は残して通知だけ止めたいなら Sentry 側を選ぶ
+    - フィルタは原因を隠す。MissRirica の不具合の可能性がある報告（シェル・ブリッジ・variant の同梱の問題）は落とさない。
+      追加・変更はオーナーに提案してから行い、何を落としたかと理由を `entry.js` のコメントに残す
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 
