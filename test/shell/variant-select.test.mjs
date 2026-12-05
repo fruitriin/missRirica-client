@@ -25,13 +25,20 @@ function legacyRecommendVariant(versionString, variants) {
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	const target = parse(versionString);
 	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
+	// 近い版の測り方だけは、2026-12-05 に通しの月数の差（同じ月ならパッチの差、同点なら古い方）へ直したので合わせてある。
+	// このテストが見るのは「判定の表に移しても結果が変わらないこと」
+	const months = (v) => v[0] * 12 + v[1];
 	let best = latestUpstream;
-	let bestScore = Infinity;
+	let bestMonth = Infinity;
+	let bestPatch = Infinity;
 	for (const name of upstream) {
 		const own = parse(name);
 		if (own.length !== 3) continue;
-		const score = Math.abs(own[0] - target[0]) * 10000 + Math.abs(own[1] - target[1]) * 100 + Math.abs(own[2] - target[2]);
-		if (score < bestScore) { bestScore = score; best = name; }
+		const monthDiff = Math.abs(months(own) - months(target));
+		const patchDiff = monthDiff === 0 ? Math.abs(own[2] - target[2]) : 0;
+		if (monthDiff < bestMonth || (monthDiff === bestMonth && patchDiff < bestPatch)) {
+			bestMonth = monthDiff; bestPatch = patchDiff; best = name;
+		}
 	}
 	return best;
 }
@@ -72,6 +79,25 @@ test('代表的なサーバーの版で期待どおりの variant を選ぶ', ()
 	assert.equal(recommendVariant('2026.11.1-vrtl.1', table.rules, ALL), 'anatawa12');
 	assert.equal(recommendVariant('2026.10.0', table.rules, ALL), '2026.10.1');
 	assert.equal(recommendVariant(null, table.rules, ALL), '2026.11.1');
+});
+
+test('近い版は通しの月数で比べる（年をまたいでも誤らない）', () => {
+	// 以前の「年の差×10000＋月の差×100＋…」では、どれも 2026.11.1 を選んでいた
+	assert.equal(recommendVariant('2024.11.0', table.rules, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2025.12.2', table.rules, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2025.4.1', table.rules, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2027.1.0', table.rules, ALL), '2026.11.1');
+	assert.equal(recommendVariant('2026.12.0', table.rules, ALL), '2026.11.1');
+	assert.equal(recommendVariant('2026.6.3', table.rules, ALL), '2026.6.0');
+});
+
+test('近い版が同点なら古い方を選ぶ', () => {
+	// 2026.4 は 2026.3.2 と 2026.5.4 から 1 か月ずつ、2026.8 は 2026.7.0 と 2026.9.1 から 1 か月ずつ
+	assert.equal(recommendVariant('2026.4.0', table.rules, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2026.8.9', table.rules, ALL), '2026.7.0');
+	// 同じ月の版が 2 つあれば、パッチの近い方、同点なら古い方
+	assert.equal(recommendVariant('2026.11.2', table.rules, ['2026.11.0', '2026.11.3']), '2026.11.3');
+	assert.equal(recommendVariant('2026.11.1', table.rules, ['2026.11.0', '2026.11.2']), '2026.11.0');
 });
 
 test('やみすきー（yami.ski）の版で yami を選ぶ', () => {

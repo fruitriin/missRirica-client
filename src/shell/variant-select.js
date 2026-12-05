@@ -27,7 +27,7 @@ function ruleRegExp(rule) {
  * @param {string[]} names 選べる variant の名前
  * @returns {string | null}
  * - 表の行の match が当たれば、その variant（names に無ければ本家系の最新）
- * - どれにも当たらなければ、本家系から版の数字が一番近いもの
+ * - どれにも当たらなければ、本家系から版の月が一番近いもの（同点なら古い方）
  * - version が無ければ本家系の最新
  */
 export function recommendVariant(versionString, rules, names) {
@@ -45,14 +45,21 @@ export function recommendVariant(versionString, rules, names) {
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	const target = parse(versionString);
 	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
+	// 近さは通しの月数（年×12＋月）の差で測る（2026-12-05。以前の「年の差×10000＋月の差×100＋…」は
+	// 年をまたぐと誤り、2024.11.0 や 2025.12.2 に 2026.11.1 を選んでいた）。
+	// 同じ月の版どうしはパッチの差で比べ、それでも同点なら古い方を選ぶ（upstream は古い順なので、先に見た方を残す）
+	const months = (v) => v[0] * 12 + v[1];
 	let best = latestUpstream;
-	let bestScore = Infinity;
+	let bestMonth = Infinity;
+	let bestPatch = Infinity;
 	for (const name of upstream) {
 		const own = parse(name);
 		if (own.length !== 3) continue;
-		const score = Math.abs(own[0] - target[0]) * 10000 + Math.abs(own[1] - target[1]) * 100 + Math.abs(own[2] - target[2]);
-		if (score < bestScore) {
-			bestScore = score;
+		const monthDiff = Math.abs(months(own) - months(target));
+		const patchDiff = monthDiff === 0 ? Math.abs(own[2] - target[2]) : 0;
+		if (monthDiff < bestMonth || (monthDiff === bestMonth && patchDiff < bestPatch)) {
+			bestMonth = monthDiff;
+			bestPatch = patchDiff;
 			best = name;
 		}
 	}
