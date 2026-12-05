@@ -1266,6 +1266,13 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					active: a.id === activeId,
 				}));
 			},
+			// 共有の受け渡し（fork の utility/standalone-share.ts が起動時に一度だけ呼ぶ）。
+			// routeShare が置いた共有の内容（URLSearchParams の文字列）を渡し、今の画面の上で投稿ダイアログを開いてもらう
+			takePendingShare() {
+				const query = sessionStorage.getItem(SHARE_DIALOG_KEY);
+				sessionStorage.removeItem(SHARE_DIALOG_KEY);
+				return query;
+			},
 			switchAccount(id) {
 				if (!loadAccounts().some((a) => a.id === id)) return false;
 				leaveAccountPrivatePage(id);
@@ -1293,6 +1300,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			pushDiag('rejection', e.reason?.stack ?? e.reason);
 		});
 		installBootErrorRescue(instanceUrl, variantName, variant.version);
+		fallBackToSharePage();
 		// エラー報告がオンなら、以後のすべてのイベントに variant と接続先のタグを付ける
 		{
 			let host = instanceUrl;
@@ -3232,6 +3240,10 @@ if (signedOutInApp) {
 // frontend を `/share?...`（本家の share ページ）で boot して投稿フォームに着地させる
 
 const PENDING_SHARE_KEY = 'ririca:pendingShare';
+// 投稿ダイアログで開く共有（routeShare が置き、frontend が __ririca.takePendingShare() で受け取る）
+const SHARE_DIALOG_KEY = 'ririca:shareDialog';
+// frontend が受け取るまで待つ時間（画面が描かれてから）。過ぎたら受け取る口の無い variant とみなす
+const SHARE_DIALOG_WAIT_MS = 6000;
 const LAUNCH_SHARE_HANDLED_KEY = 'ririca:launchShareHandled';
 
 function parseShareUrl(urlStr) {
@@ -3520,8 +3532,33 @@ async function routeShare() {
 
 	localStorage.setItem(ACTIVE_KEY, target.id);
 	sessionStorage.removeItem(VISITOR_KEY);
-	location.href = `/share?${query.toString()}`;
+	// 独立した /share ページではなく、タイムラインの上の投稿ダイアログで開く（2026-12-05 オーナー要望）。
+	// 受け取る口（fork の utility/standalone-share.ts）の無い variant では fallBackToSharePage が /share へ移す
+	sessionStorage.setItem(SHARE_DIALOG_KEY, query.toString());
+	location.href = '/';
 	return true;
+}
+
+// 投稿ダイアログで開くはずの共有が、画面が描かれてからしばらくたっても受け取られなければ、従来の /share ページへ移す
+function fallBackToSharePage() {
+	if (sessionStorage.getItem(SHARE_DIALOG_KEY) == null) return;
+	const startedAt = Date.now();
+	let mountedAt = null;
+	const timer = window.setInterval(() => {
+		const query = sessionStorage.getItem(SHARE_DIALOG_KEY);
+		if (query == null) {
+			window.clearInterval(timer);
+			return;
+		}
+		const mounted = (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
+		// 描かれないまま 30 秒たったら諦める（起動の失敗は救済画面が扱う）。共有は捨てずに /share へ
+		if (!mounted && Date.now() - startedAt < 30_000) return;
+		if (mounted && mountedAt == null) mountedAt = Date.now();
+		if (mounted && Date.now() - mountedAt < SHARE_DIALOG_WAIT_MS) return;
+		window.clearInterval(timer);
+		sessionStorage.removeItem(SHARE_DIALOG_KEY);
+		location.href = `/share?${query}`;
+	}, 500);
 }
 
 // ---- 通知のタップ ------------------------------------------------------------
