@@ -37,3 +37,26 @@ test('解釈できない引数は付け替えない', () => {
 	assert.equal(instanceRewrite('/api/x', 'not a url', instance), null);
 	assert.equal(instanceRewrite('/api/x', page, 'not a url'), null);
 });
+
+test('io の /notes/<id>.json は note-json として接続先へ付け替える', () => {
+	assert.deepEqual(instanceRewrite('/notes/9x1a2b3c4d.json', page, instance), {
+		kind: 'note-json',
+		target: 'https://mk.example.net/notes/9x1a2b3c4d.json',
+	});
+	assert.equal(instanceRewrite('capacitor://localhost/notes/abc123.json', 'capacitor://localhost/', instance).kind, 'note-json');
+	// ノートの画面（/notes/<id>）や形の違うパスは付け替えない
+	assert.equal(instanceRewrite('/notes/abc123', page, instance), null);
+	assert.equal(instanceRewrite('/notes/abc/def.json', page, instance), null);
+});
+
+test('io の利用状況の報告 /api/usage は送らずに止める', () => {
+	assert.deepEqual(instanceRewrite('/api/usage', page, instance), {
+		kind: 'blocked',
+		target: 'https://mk.example.net/api/usage',
+	});
+	// 接続先へ直接送られても止める
+	assert.equal(instanceRewrite('https://mk.example.net/api/usage', page, instance).kind, 'blocked');
+	// 他の API や、別のサーバーの /api/usage は止めない
+	assert.equal(instanceRewrite('/api/usages', page, instance).kind, 'api');
+	assert.equal(instanceRewrite('https://other.example/api/usage', page, instance), null);
+});

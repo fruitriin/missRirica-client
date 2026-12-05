@@ -1373,37 +1373,43 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}
 		} catch { /* それでも駄目な環境では従来挙動のまま */ }
 
-		// URL プレビュー（OGP カード）・YouTube プレーヤー・RSS の救済:
-		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）や /api/fetch-rss を叩くが、
-		// standalone 配信ではシェルのオリジンに行って 404 や index.html になる（instance-path.js）。
-		// fetch を包んで接続先インスタンスへ付け替える。/url は CORS ヘッダを
+		// URL プレビュー（OGP カード）・YouTube プレーヤー・RSS・io の TL のリアルタイム更新の救済:
+		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）や /api/fetch-rss、
+		// io は /notes/<id>.json を叩くが、standalone 配信ではシェルのオリジンに行って 404 や index.html になる
+		// （instance-path.js）。fetch を包んで接続先インスタンスへ付け替える。/url と /notes/<id>.json は CORS ヘッダを
 		// 返さないため、ネイティブでは CapacitorHttp（CORS の外側）で取得して Response に
-		// 包み直す（Web プレビューでは直接 fetch に任せる）。/api/ は CORS を返すので付け替えた先へ fetch する
+		// 包み直す（Web プレビューでは直接 fetch に任せる）。/api/ は CORS を返すので付け替えた先へ fetch する。
+		// io の利用状況の報告（/api/usage）は送らずに 204 の空応答を返す
 		const nativeFetch = window.fetch.bind(window);
+		const nativeGetJson = (target, init) => {
+			const http = window.Capacitor?.Plugins?.CapacitorHttp;
+			if (http == null || window.Capacitor?.getPlatform?.() === 'web') return nativeFetch(target, init);
+			return userAgentHeader().then((headers) => http.request({
+				url: target,
+				method: 'GET',
+				headers: { Accept: 'application/json', ...headers },
+				connectTimeout: 15_000,
+				readTimeout: 15_000,
+			})).then((res) => {
+				// 204・304 などは本文を持てない（Response が例外を投げる）
+				const nullBody = res.status === 204 || res.status === 205 || res.status === 304;
+				const body = nullBody ? null : (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null));
+				return new Response(body, { status: res.status, headers: { 'Content-Type': 'application/json' } });
+			});
+		};
 		window.fetch = function (input, init) {
 			try {
 				const raw = typeof input === 'string' ? input
 					: (input instanceof Request ? input.url : String(input));
 				const rewrite = instanceRewrite(raw, window.location.href, instanceUrl);
+				if (rewrite?.kind === 'blocked') {
+					return Promise.resolve(new Response(null, { status: 204 }));
+				}
 				if (rewrite?.kind === 'api') {
 					return nativeFetch(input instanceof Request ? new Request(rewrite.target, input) : rewrite.target, init);
 				}
-				if (rewrite?.kind === 'summaly') {
-					const target = rewrite.target;
-					const http = window.Capacitor?.Plugins?.CapacitorHttp;
-					if (http != null && window.Capacitor?.getPlatform?.() !== 'web') {
-						return userAgentHeader().then((headers) => http.request({
-							url: target,
-							method: 'GET',
-							headers,
-							connectTimeout: 15_000,
-							readTimeout: 15_000,
-						})).then((res) => {
-							const body = typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null);
-							return new Response(body, { status: res.status, headers: { 'Content-Type': 'application/json' } });
-						});
-					}
-					return nativeFetch(target, init);
+				if (rewrite?.kind === 'summaly' || rewrite?.kind === 'note-json') {
+					return nativeGetJson(rewrite.target, init);
 				}
 			} catch { /* 解釈できない引数は素通しする */ }
 			return nativeFetch(input, init);
