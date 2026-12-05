@@ -80,6 +80,17 @@ test('やみすきー（yami.ski）の版で yami を選ぶ', () => {
 	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, ALL), '2026.11.1');
 });
 
+test('シュリンピア（mk.shrimpia.network）の版で shrimpia を選ぶ', () => {
+	const names = [...ALL, 'yami', 'shrimpia'];
+	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, names), 'shrimpia');
+	assert.equal(recommendVariant('2026.7.0-sh.1', table.rules, names), 'shrimpia');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, ALL), '2026.11.1');
+	// 本家の版や他の fork の版は巻き込まない
+	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, names), 'yami');
+});
+
 test('表に行を足すだけで新しい fork を選べる', () => {
 	const rules = [...table.rules, { match: '-newfork', variant: 'newfork' }];
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, [...ALL, 'newfork']), 'newfork');
