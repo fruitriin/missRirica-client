@@ -892,3 +892,13 @@ scrubUrl が相対 URL のクエリを素通し・`http.query` も伏せてい�
 **次の自分へ**: オーナー判断待ち: 裏で起動して全部失敗したときは救済画面・報告を出さずに前面復帰／オンライン復帰で読み直す（OTA）、起動エラーの fingerprint を原因の種類で分ける、
 2P を 15 に統合・2M/2N/23/2H をアーカイブ。シェルの修正 5 コミットの OTA はオーナー実行待ち（updater は 2.0.2 → .6、2.0.3 → .2 のまま）。
 **気になっていること**: XQ-DQ44 が OTA を取り込まない理由は未特定
+
+##### 2026-12-05 21:40 — maniakey の variant・Sentry 整理・OTA を取り込めない端末の調査
+**やったこと**: オーナー了承（別セッション経由）で 3 件を並行。maniakey（Otaku-Social/maniakey main、2026.9.1-MA）の variant を cd93116264（fork ririca-main-maniakey・base-maniakey を push）。
+Sentry: 2P を 15 に統合、2M・2N・23・2H をアーカイブ。OTA を取り込めない端末: 長時間同梱は XQ-DQ44（11 時間以上）、同梱のまま途絶えた端末 4〜5 台、release health で毎時 5 台前後が同梱 2.0.2。
+見立て: (1) ストア 2.0.2 の同梱シェルは同梱でも 1 時間の確認間隔を守る（間隔無視の b81749a15d は OTA と 2.0.3 のみ）、(2) 取得途中の読み直しで next() が呼ばれず cleanupBundles が消す、
+(3) Android の取得失敗（数百 MB の複製・Low memory）を観測する手段がない、(4) ロールバックした版は ririca:otaFailed で永久に除外。FAD 20006 は hold のため OTA が届かない。
+updater の Workers は observability 無効で過去ログなし。生データは scratchpad/ex1.json・sess.json。
+**次の自分へ**: 起動エラーの扱い（裏での起動・オフライン・DNS 失敗は救済と報告を出さず読み直し、fingerprint を原因の種類で）を実装中のエージェントの結果待ち。
+そのあと全体の lint・test・build:shell をやり直し、オーナーに OTA を頼む。2.0.3 に入れたい: 取得済みの版を next() にする・起動失敗時に force で確認・otaFailed に期限・OTA のパンくずとイベント・updater の observability。
+**気になっていること**: 2.0.3 は審査中（ビルド 28）。上の OTA の直しは 2.0.4 送りになる可能性
