@@ -15,8 +15,9 @@
 //   node script/ota-publish.mjs restore <版名> --local|--remote    … 取り下げを戻す
 //   node script/ota-publish.mjs list [--native 2.0.1] --local|--remote
 //   node script/ota-publish.mjs config --local|--remote [--pause|--resume] [--hold ios:23] [--unhold ios:23]
-//                                       [--beta ios:24] [--unbeta ios:24]
-//       … 緊急停止（全停止）・審査中のビルド（配らない）・beta のビルド（TestFlight / App Distribution）
+//                                       [--beta ios:24] [--unbeta ios:24] [--store ios:2.0.3] [--unstore ios]
+//       … 緊急停止（全停止）・審査中のビルド（配らない）・beta のビルド（TestFlight / App Distribution）・
+//         ストアで公開中の最新版（それより古い版の端末に「ストアの更新もあります」と知らせる。完全公開にしてから設定する）
 //
 // 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1）。ストアの版は package.json の version。
 // バンドルはストアの版ごとに出す（プラグインは版の major.minor.patch がネイティブの版より小さいものを拒む）
@@ -312,7 +313,16 @@ function parseBuild(arg) {
 	return { platform: m[1], build: m[2] };
 }
 
+function parseStore(arg) {
+	const m = /^(ios|android):(\d+\.\d+\.\d+)$/.exec(arg ?? '');
+	if (m == null) fail(`ストアの版は ios:2.0.3 / android:2.0.3 の形で指定してください: ${arg}`);
+	return { platform: m[1], version: m[2] };
+}
+
 async function config() {
+	// 引数の誤りで止めるときは、サーバーに触る前に止める
+	const stores = values('--store').map(parseStore);
+	const unstores = values('--unstore').map((arg) => (arg === 'ios' || arg === 'android' ? arg : fail(`--unstore には ios か android を指定してください: ${arg}`)));
 	const current = await admin('GET', '/admin/config');
 	if (flag('--pause')) current.paused = true;
 	if (flag('--resume')) current.paused = false;
@@ -329,7 +339,15 @@ async function config() {
 	edit('holdBuilds', values('--unhold'), false);
 	edit('betaBuilds', values('--beta'), true);
 	edit('betaBuilds', values('--unbeta'), false);
-	console.log(JSON.stringify(await admin('PUT', '/admin/config', current), null, '\t'));
+	// 古い更新サーバー（storeVersions を知らない）から読んだ設定にも足せるようにする
+	current.storeVersions ??= { ios: null, android: null };
+	for (const { platform, version } of stores) current.storeVersions[platform] = version;
+	for (const platform of unstores) current.storeVersions[platform] = null;
+	const saved = await admin('PUT', '/admin/config', current);
+	console.log(JSON.stringify(saved, null, '\t'));
+	if ((stores.length > 0 || unstores.length > 0) && saved?.storeVersions == null) {
+		fail('更新サーバーがストアの版（storeVersions）を知りません。updater をデプロイしてから設定し直してください');
+	}
 }
 
 const commands = { publish, promote: () => changeRelease('promote'), withdraw: () => changeRelease('withdraw'), restore: () => changeRelease('restore'), list, config };
