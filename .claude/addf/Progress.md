@@ -826,3 +826,17 @@ validate（blocking 0）→ asc review submit（submission 36b93195…、READY_F
 評価のリセットが効いたか（lookup の userRatingCount と ASC の評価とレビュー）を確かめる。効かなければ Apple に問い合わせ。
 サーバーアイコンは push と variant の作り直し → OTA（2.0.2・2.0.3 向け）でオーナーと段取りを決める。
 **気になっていること**: Sentry の 21・23・24 は未調査
+
+##### 2026-12-05 17:30 — サーバーアイコン（ヘッダー・投稿フォーム）と、共有をタイムライン上の投稿ダイアログで開く
+**やったこと**: fork ririca/standalone-frontend に 592f617bdc（MkStandaloneServerIcon。standalone のときだけヘッダーの自分のアバターと
+投稿フォームのアカウントボタンの左に /api/meta の iconUrl か接続先の favicon）と 1c1e1a3ee8（utility/standalone-share.ts。起動時に
+__ririca.takePendingShare() を受け取って os.post() を開く。main-boot.ts の if ($i) 直後に動的 import）を push。13 variant を統合し直し
+（MkPostForm・MkPageHeader・main-boot のコンフリクトを scratchpad の resolve-icon.py で解いて rerere に記録）、ビルド・force push・
+build:shell・ソースマップ（missririca@2.0.3）まで。シェル側（routeShare を / へ、受け取られなければ 6 秒後に /share へ）は
+シェルの新機能なのでブランチ feat/share-timeline（e3ef4968f2、worktree ../missRirica-client-wt-share）に置き、2.0 には入れていない。
+Web（dev2、Playwright 390x844）でヘッダー・投稿フォーム・/share・iconUrl あり・共有ダイアログ・口の無い variant の /share 落ちを確認。
+**今の見立て**: www は 2.0 のシェル＋新しい 13 variant。fork の共有フックはシェルが口を出すまで何もしない（OTA で配っても無害）。
+**次の自分へ**: OTA 2 本（--native 2.0.2 --promote --sentry / --native 2.0.3）はクラシファイアに止められたのでオーナー実行待ち。
+出したら /check?platform=ios&native=2.0.2&build=24 で新しい版を確認。feat/share-timeline は次のストアのリリースでマージする。
+**気になっていること**: rerere の誤った解き方（main-boot の起動フックが if の中に入った）を一度記録してしまい、rr-cache の該当 1 件を消して解き直した。
+解き方の自動化は「ours に足すだけ」でも位置を誤りうるので、統合後に差し込み位置を全ブランチで grep して確かめること
