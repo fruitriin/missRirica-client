@@ -910,3 +910,11 @@ updater の Workers は observability 無効で過去ログなし。生データ
 **次の自分へ**: OTA（--native 2.0.2 / 2.0.3）に、シェルの修正 5 コミット・起動の扱い・maniakey が乗る。配信後に 1Q を resolve --in、M・6・7 の扱いを決める。
 Sentry の見やすさの案（通信失敗のまとめ・culprit・短い題名・種類の接頭辞・テスト送信の分離・screen タグ）はオーナーの選択待ち。2.0.4 候補: 取得済みの版を next() にする・otaFailed の期限・OTA のパンくず・updater の observability。
 **気になっていること**: なし
+
+##### 2026-12-05 22:50 — OTA 2.0.2+ota.20261205.7 / 2.0.3+ota.20261205.3 を production に（Claude が実行）
+**やったこと**: オーナーが settings.local.json に `Bash(node script/ota-publish.mjs *)` を追加し、ota-publish は ~/.keystores/missririca-ota/ を既定で読む（0f17eceebd）。
+「ストア更新のお知らせ」（965e8396f7〜c395788e82）と Sentry の見やすさ 6 つ（a095267e23・e7d1a16822）の完了後に配信。中身: シェルの修正 5・通信できない起動・maniakey・Sentry の改善・お知らせ。
+/check: 2.0.2（24・20004）→ .7、2.0.3（26・20005）→ 2.0.3+ota.20261205.3、28・20006 → hold。ソースマップは両 release に 15 variant。1Q を --in .7 で解決。
+**次の自分へ**: updater のデプロイ（store の欄）はオーナー確認待ち。2.0.3 が両ストアで完全公開になったら hold を外し `config --remote --store ios:2.0.3 --store android:2.0.3`。
+モバイルのイベントでソースマップが当たるか・[通信] などの題名・screen タグを確かめる。通信失敗の fingerprint が変わったので 15・28・2Q などは新しい issue に移る。
+**気になっていること**: 画面のエラーには [画面のエラー] を付けていない（型を変えると既存の issue が割れるため。オーナーに確認）
