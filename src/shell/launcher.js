@@ -14,11 +14,12 @@
 
 import { setupAndroidBackButton } from './back-button.js';
 import { setupAndroidClipboardRead } from './clipboard.js';
+import { instanceRewrite } from './instance-path.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
-import { postJson } from './native-http.js';
+import { describeProbeResponse, postJson } from './native-http.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -980,6 +981,37 @@ function safeJson(value, max) {
 // 直前の通信の記録（API の失敗が起動エラーの原因になることが多い）。パス・ステータス・
 // 失敗時のエラーコードだけを残し、本文（トークンを含む）と URL のクエリは残さない
 const recentFetches = [];
+
+// 接続先への通信が丸ごと失敗したとき（TypeError: Failed to fetch / Load failed）、同じサーバーへネイティブ
+// （CapacitorHttp、CORS の外側）で /api/meta を 1 回だけ問い合わせ、応答の手がかりを「直前の通信」に残す。
+// Android の一部の端末で misskey.io の API が全部失敗し、起動できない報告が続いた（Sentry MISSRIRICA-15・S・7・M）。
+// WebView からは失敗の理由が見えないので、前段（Cloudflare のチャレンジなど）か CORS かをこれで見分ける。
+// 起動エラーの報告（installBootErrorRescue）は、走っている診断を少し待ってから送る
+const originProbes = new Map();
+function probeOriginNatively(origin) {
+	if (originProbes.has(origin)) return;
+	const cap = window.Capacitor;
+	const http = cap?.Plugins?.CapacitorHttp;
+	if (http == null || cap?.getPlatform?.() === 'web') return;
+	let host = origin;
+	try { host = new URL(origin).host; } catch { /* そのまま */ }
+	const probe = userAgentHeader()
+		.then((headers) => http.request({
+			url: `${origin}/api/meta`,
+			method: 'POST',
+			headers: { ...headers, 'Content-Type': 'application/json', Origin: location.origin },
+			data: { detail: false },
+			connectTimeout: 8_000,
+			readTimeout: 8_000,
+		}))
+		.then((res) => describeProbeResponse(host, res), (error) => `診断 ${host}（ネイティブ）→ 失敗 ${error?.message ?? String(error)}`)
+		.then((line) => {
+			recentFetches.push(line);
+			if (recentFetches.length > 12) recentFetches.shift();
+		});
+	originProbes.set(origin, probe);
+}
+
 {
 	const originalFetch = window.fetch.bind(window);
 	window.fetch = async (input, init) => {
@@ -1013,6 +1045,12 @@ const recentFetches = [];
 		} catch (error) {
 			recentFetches.push(`${label} → 失敗 ${error?.name ?? ''}: ${error?.message ?? ''}`);
 			if (recentFetches.length > 12) recentFetches.shift();
+			if (error?.name === 'TypeError') {
+				try {
+					const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
+					if (u.origin !== location.origin) probeOriginNatively(u.origin);
+				} catch { /* 診断できなくても元のエラーを投げる */ }
+			}
 			throw error;
 		}
 	};
@@ -1069,8 +1107,12 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 		shown = true;
 		observer.disconnect();
 		const detailBox = document.createElement('pre');
-		// 少し待って、続けて追加されるエラーもまとめて送る
-		window.setTimeout(() => {
+		// 少し待って、続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
+		window.setTimeout(async () => {
+			await Promise.race([
+				Promise.allSettled([...originProbes.values()]),
+				new Promise((resolve) => window.setTimeout(resolve, 6_000)),
+			]);
 			const screenText = [...document.querySelectorAll('#errors details code')]
 				.map((el) => el.textContent ?? '').join('\n');
 			const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
@@ -1310,20 +1352,23 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}
 		} catch { /* それでも駄目な環境では従来挙動のまま */ }
 
-		// URL プレビュー（OGP カード）と YouTube プレーヤーの救済:
-		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）を叩くが、
-		// standalone 配信ではシェルのオリジンに行って 404 =「プレビューできません」になる。
-		// fetch を包んで接続先インスタンスの /url へ付け替える。/url は CORS ヘッダを
+		// URL プレビュー（OGP カード）・YouTube プレーヤー・RSS の救済:
+		// frontend はルート相対の /url?url=...（インスタンスの summaly プロキシ）や /api/fetch-rss を叩くが、
+		// standalone 配信ではシェルのオリジンに行って 404 や index.html になる（instance-path.js）。
+		// fetch を包んで接続先インスタンスへ付け替える。/url は CORS ヘッダを
 		// 返さないため、ネイティブでは CapacitorHttp（CORS の外側）で取得して Response に
-		// 包み直す（Web プレビューでは直接 fetch に任せる）
+		// 包み直す（Web プレビューでは直接 fetch に任せる）。/api/ は CORS を返すので付け替えた先へ fetch する
 		const nativeFetch = window.fetch.bind(window);
 		window.fetch = function (input, init) {
 			try {
 				const raw = typeof input === 'string' ? input
 					: (input instanceof Request ? input.url : String(input));
-				const parsed = new URL(raw, window.location.href);
-				if (parsed.origin === window.location.origin && parsed.pathname === '/url') {
-					const target = new URL(`/url${parsed.search}`, instanceUrl).href;
+				const rewrite = instanceRewrite(raw, window.location.href, instanceUrl);
+				if (rewrite?.kind === 'api') {
+					return nativeFetch(input instanceof Request ? new Request(rewrite.target, input) : rewrite.target, init);
+				}
+				if (rewrite?.kind === 'summaly') {
+					const target = rewrite.target;
 					const http = window.Capacitor?.Plugins?.CapacitorHttp;
 					if (http != null && window.Capacitor?.getPlatform?.() !== 'web') {
 						return userAgentHeader().then((headers) => http.request({

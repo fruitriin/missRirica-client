@@ -88,3 +88,26 @@ export async function postJson({ url, body, timeoutMs = 15_000, label }, deps = 
 	}
 	return { status: res.status, json: await res.json().catch(() => null) };
 }
+
+/**
+ * 通信の失敗の診断（2026-12-05、MISSRIRICA-15・S・7・M）。WebView の fetch が CORS などで丸ごと失敗した
+ * サーバーへネイティブで問い合わせた応答を、1 行の手がかりにする。CORS の失敗では WebView から状態が
+ * 見えないため、前段（Cloudflare のチャレンジなど）が止めているのか、CORS のヘッダーが無いのかをここで見分ける。
+ * 本文は JSON でないときだけ先頭を少し残す（HTML のエラー画面やチャレンジの判別用。JSON の本文は残さない）
+ */
+export function describeProbeResponse(host, res) {
+	const headers = {};
+	for (const [key, value] of Object.entries(res?.headers ?? {})) headers[key.toLowerCase()] = String(value);
+	const pick = (name) => headers[name] ?? '-';
+	const parts = [
+		`server=${pick('server')}`,
+		`cf-mitigated=${pick('cf-mitigated')}`,
+		`acao=${pick('access-control-allow-origin')}`,
+		`type=${pick('content-type').split(';')[0]}`,
+	];
+	let body = '';
+	if (typeof res?.data === 'string' && parseJsonData(res.data) == null) {
+		body = ` 本文=${res.data.replace(/\s+/g, ' ').trim().slice(0, 80)}`;
+	}
+	return `診断 ${host}（ネイティブ）→ ${res?.status ?? '?'} ${parts.join(' ')}${body}`;
+}

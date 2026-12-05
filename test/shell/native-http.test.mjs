@@ -55,3 +55,16 @@ test('通信の失敗は、どの通信が失敗したかを文言に含める',
 	const capacitor = fakeCapacitor('android', async () => { throw new Error('timeout'); });
 	await assert.rejects(postJson({ url: 'https://misskey.io/api/miauth/s/check', body: {} }, { capacitor }), /「\/api\/miauth\/s\/check」に接続できませんでした/);
 });
+
+test('通信の失敗の診断: Cloudflare のチャレンジと CORS の有無を 1 行にする', async () => {
+	const { describeProbeResponse } = await import('../../src/shell/native-http.js');
+	assert.equal(
+		describeProbeResponse('misskey.io', { status: 403, headers: { Server: 'cloudflare', 'cf-mitigated': 'challenge', 'Content-Type': 'text/html; charset=UTF-8' }, data: '<!DOCTYPE html>\n<html><head><title>Just a moment...</title>' }),
+		'診断 misskey.io（ネイティブ）→ 403 server=cloudflare cf-mitigated=challenge acao=- type=text/html 本文=<!DOCTYPE html> <html><head><title>Just a moment...</title>',
+	);
+	assert.equal(
+		describeProbeResponse('misskey.io', { status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, data: { name: 'x' } }),
+		'診断 misskey.io（ネイティブ）→ 200 server=- cf-mitigated=- acao=* type=application/json',
+	);
+	assert.equal(describeProbeResponse('a.example', null), '診断 a.example（ネイティブ）→ ? server=- cf-mitigated=- acao=- type=-');
+});
