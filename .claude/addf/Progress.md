@@ -768,3 +768,15 @@ misskey.io の Cloudflare が `Referer: https://localhost/` のプリフライ�
 **次の自分へ**: Sentry の 15・S・7・M（misskey.io の Failed to fetch）が止まるかを見る。2.0.3（TestFlight 25 / FAD 20005）の
 同梱シェルには Referer の修正が入っていないので、2.0.3 をストアに出す前に作り直す。
 **気になっていること**: 実際のログイン（本番 misskey.io）は未確認。利用者の実機で確かめてもらう
+
+##### 2026-12-05 15:30 — Sentry 18 件のトリアージ・/client-assets/ の同梱（OTA .20261205.3）・io を mhq.3q で作り直し中
+**やったこと**: /client-assets/（効果音・バブルゲーム・チュートリアルの画像）がシェルのオリジンで全部 404 だった（1W 468 回・1X・1N）。
+接続先の /client-assets/ は CORS なしで fetch できないので、build-shell が全 variant の ririca-main-<flavor> の
+packages/frontend/assets を重ねて www/client-assets/（約 9MB、frontends/client-assets/ にキャッシュ）に同梱（cec84d5c2a）。
+オーナー「両方やって／ライブアップデートで直せるものはパブリッシュしちゃって OK」で `2.0.2+ota.20261205.3` を production に
+（148 件・7.9MB）。Sentry: 15・1Q・1J は --in .20261205.2、1A・1B・1D は --in .20261205.1、11 は --in 2.0.3 で解決、N は解決。
+1R・1M（MkCondensedLine の ResizeObserver が消えた要素で null）と T（画像ビューアの動画で NotSupported）はアーカイブ。
+io の variant を io/main（mhq.3q）で作り直し中（旧成果物は frontends.bak/io、ログは scratchpad/build-io.log）。
+**次の自分へ**: io のビルドが通ったら build:shell → OTA を production（--native 2.0.2）。2.0.3 の同梱シェルには
+Referer の修正・client-assets が入っていないので、ストアに出す前に作り直す。
+**気になっていること**: 6（favskey の mistems で起動時 reading 'accounts'、1 台）と 1S（iPad の NotAllowedError）は様子見
