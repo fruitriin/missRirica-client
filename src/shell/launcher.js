@@ -15,6 +15,7 @@
 import { setupAndroidBackButton } from './back-button.js';
 import { setupAndroidClipboardRead } from './clipboard.js';
 import { instanceRewrite } from './instance-path.js';
+import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
@@ -1123,7 +1124,8 @@ function probeOriginNatively(origin) {
 			// Access-Control-Allow-Origin: * で Allow-Credentials を返さないため、別オリジンの
 			// MissRirica からは WebView が全部止める（TypeError: Load failed。2026-12-03 Sentry
 			// MISSRIRICA-7）。Misskey の API はトークンで認証するので Cookie は要らない
-			if (u.origin !== location.origin && init?.credentials === 'include') {
+			// （判定は cross-origin-credentials.js。XHR の包みも同じ判定を使う）
+			if (init?.credentials === 'include' && isCrossOrigin(u.href, location.href)) {
 				init = { ...init, credentials: 'omit' };
 			}
 		} catch { label = 'fetch'; }
@@ -1154,6 +1156,53 @@ function probeOriginNatively(origin) {
 			throw error;
 		}
 	};
+}
+
+// XMLHttpRequest にも同じ手当てをする（2026-12-06）。io の frontend はファイルのアップロード
+// （utility/drive.ts の uploadFile。進み具合を出すため XHR）を withCredentials = true で接続先の
+// /api/drive/files/create へ送る。misskey.io は ACAO * で Allow-Credentials を返さないので WebView が応答を捨て、
+// io の uploadFile は onerror を持たないため、投稿フォームのアップロードが完了しないまま止まっていた
+// （共有シートのアップロードはネイティブの RiricaShare.uploadShareFile なので影響なし）。
+// XHR は fetch の包みを通らないので、send の直前に別オリジン宛ての withCredentials を外す。
+// あわせて通信の記録（診断・救済画面・Sentry の報告）にも XHR の結果を残す
+{
+	const proto = window.XMLHttpRequest?.prototype;
+	if (proto != null) {
+		const originalOpen = proto.open;
+		const originalSend = proto.send;
+		const requests = new WeakMap();
+		const record = (line) => {
+			recentFetches.push(line);
+			if (recentFetches.length > 12) recentFetches.shift();
+		};
+		proto.open = function (method, url, ...rest) {
+			try { requests.set(this, { method: String(method ?? 'GET').toUpperCase(), url: String(url) }); } catch { /* 記録できなくても開く */ }
+			return originalOpen.call(this, method, url, ...rest);
+		};
+		proto.send = function (body) {
+			const req = requests.get(this);
+			if (req != null) {
+				let label = `XHR ${req.method}`;
+				let target = null;
+				try {
+					target = new URL(req.url, location.href);
+					label = `XHR ${req.method} ${target.host}${target.pathname}`;
+				} catch { /* 解釈できない宛先は WebView に任せる */ }
+				try {
+					if (this.withCredentials && isCrossOrigin(req.url, location.href)) this.withCredentials = false;
+				} catch { /* 外せなくても送る */ }
+				const started = Date.now();
+				this.addEventListener('load', () => record(`${label} → ${this.status} (${Date.now() - started}ms)`), { once: true });
+				this.addEventListener('error', () => {
+					record(`${label} → 失敗 (XHR error, ${Date.now() - started}ms)`);
+					if (target != null && isCrossOrigin(target.href, location.href)) {
+						try { probeOriginNatively(target.origin); } catch { /* 診断できなくてもよい */ }
+					}
+				}, { once: true });
+			}
+			return originalSend.call(this, body);
+		};
+	}
 }
 
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う） */
