@@ -862,3 +862,12 @@ M は Android の 1 台が同梱 2.0.2 のまま OTA を取り直さない（200
 scrubUrl が相対 URL のクエリを素通し・`http.query` も伏せていない（プライバシー）。recommendVariant の点数が年またぎで誤る（2024.11 に 2026.11.1）。
 **次の自分へ**: オーナーの判断待ち: シェルの修正（プライバシー・io の 2 件・dist・判定の点数・ApiError の題名）→ OTA、Sentry の resolve/archive、24 の直し先（fork か本家 PR）。
 **気になっていること**: M の端末が OTA を取り直さない原因は未特定。次のストア版で OTA の取得失敗を報告したい
+
+##### 2026-12-05 18:45 — トリアージの対応（シェル 5 コミット・Sentry の整理・本家 Issue の下書き）
+**やったこと**: 210c470f52（相対 URL・http.query を伏せる）、6a39b28cad（JS のイベントの dist を外す）、7d12fd1d5a（ApiError の題名）、
+81a6e70c2c（近い版を通しの月数で）、fbbba53368（io の /notes/<id>.json をネイティブで・/api/usage を 204）。test 88 件・lint・build:shell 通過、
+2・3 は Android エミュレータの misskey.io（visitor）で確認。Sentry: 20・19・1W・1X（.3 の release が無いので .4）・R・1K・18・16 を解決、13 件をアーカイブ。
+24（本家 MkAutocomplete）は Issue の下書き docs/upstream/misskey-autocomplete-mfmparam.md（起票はオーナー）。
+**次の自分へ**: OTA（--native 2.0.2 と 2.0.3）はオーナー実行待ち。配信後、モバイルのイベントでソースマップが当たる（packages/frontend/src/... が出る）か、
+1Q が止まるかを確かめる。.3 は Sentry に release が無い（ソースマップも無い）。
+**気になっていること**: 1・4・6 は Sentry に実際に送っていない（単体テストと SDK のコードが根拠）。iOS では動かしていない
