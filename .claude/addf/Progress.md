@@ -853,3 +853,12 @@ hold 中の iOS 27・Android 20006 → hold。ソースマップは両 release �
 **次の自分へ**: 両ストアの審査結果待ち（App Store 2.0.3 ビルド 27・Play 20006）。承認後に hold を 1 プラットフォームずつ外し、
 App Store の評価のリセットが効いたかを確かめる。feat/share-timeline は次のストアのリリースでマージする。
 **気になっていること**: fish では `VAR=~/path` の `~` が展開されない（`env OTA_KEY_DIR=~/...` が ENOENT）。オーナーに渡すコマンドは `$HOME` で書く
+
+##### 2026-12-05 18:30 — Sentry 17 件のトリアージ（サブエージェント 2 本、読むだけ）
+**やったこと**: 生データは scratchpad/sentry/・scratchpad/triage2/。主な見立て: 1Q は Referer ではなく io の `/api/usage`（プリフライト 400・CORS なし、curl で確認）。
+io の `/notes/<id>.json`（ストリーミング TL の本文取得）も CORS なしで失敗＝io で TL のリアルタイム更新が入らない見込み。
+M は Android の 1 台が同梱 2.0.2 のまま OTA を取り直さない（20006 の公開で解消）。24 は本家 MkAutocomplete.vue:310 の `?? []` 漏れ。
+ネイティブのイベントは dist 付きでソースマップが一度も当たっていない（upload-sourcemaps.mjs が --dist を渡さない）。
+scrubUrl が相対 URL のクエリを素通し・`http.query` も伏せていない（プライバシー）。recommendVariant の点数が年またぎで誤る（2024.11 に 2026.11.1）。
+**次の自分へ**: オーナーの判断待ち: シェルの修正（プライバシー・io の 2 件・dist・判定の点数・ApiError の題名）→ OTA、Sentry の resolve/archive、24 の直し先（fork か本家 PR）。
+**気になっていること**: M の端末が OTA を取り直さない原因は未特定。次のストア版で OTA の取得失敗を報告したい
