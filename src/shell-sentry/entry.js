@@ -37,6 +37,21 @@ function beforeSend(event, hint) {
 	scrubEventBreadcrumbs(event);
 	scrubObject(event.extra);
 	scrubObject(event.contexts);
+	stripDist(event);
+	return event;
+}
+
+/**
+ * JS のイベントから dist（ビルド番号）を外す（2026-12-05）。
+ * @sentry/capacitor の Release の integration は、init に dist が無いとネイティブのビルド番号を dist に入れる
+ * （integrations/release.js の processEvent。beforeSend より前に動く）。ソースマップは dist なしで上げているので
+ * （script/upload-sourcemaps.mjs）、dist が付くと照合されず、iOS・Android のイベントがすべて js_no_source になっていた。
+ * ネイティブ経由の送信（enableNative）は、組み上がったエンベロープをそのまま渡すだけで
+ * （iOS SentrySDK.internal.envelope.capture / Android InternalSentrySdk.captureEnvelope）、dist は付け直されない。
+ * ネイティブのクラッシュなどネイティブが作るイベントはこの beforeSend を通らないので、dist はそのまま残る
+ */
+function stripDist(event) {
+	delete event.dist;
 	return event;
 }
 
