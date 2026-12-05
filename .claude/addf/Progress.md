@@ -902,3 +902,11 @@ updater の Workers は observability 無効で過去ログなし。生データ
 **次の自分へ**: 起動エラーの扱い（裏での起動・オフライン・DNS 失敗は救済と報告を出さず読み直し、fingerprint を原因の種類で）を実装中のエージェントの結果待ち。
 そのあと全体の lint・test・build:shell をやり直し、オーナーに OTA を頼む。2.0.3 に入れたい: 取得済みの版を next() にする・起動失敗時に force で確認・otaFailed に期限・OTA のパンくずとイベント・updater の observability。
 **気になっていること**: 2.0.3 は審査中（ビルド 28）。上の OTA の直しは 2.0.4 送りになる可能性
+
+##### 2026-12-05 22:10 — 通信できない起動の扱い（dc042f84d8）。OTA はオーナー実行待ち
+**やったこと**: 裏での起動・オフライン・DNS 失敗で API が全部通信失敗なら救済画面と報告を出さず待ちの表示、前面復帰／online で 1 回だけ読み直す
+（sessionStorage ririca:bootNetworkRetry、TimeoutError も通信失敗）。起動エラーの fingerprint は ['boot-error', 原因, variant]（M・6・7 には新しいイベントが入らなくなる）。
+エミュレータの機内モードで確認。全体の lint・test（100 件）・build:shell（15 variant）通過。
+**次の自分へ**: OTA（--native 2.0.2 / 2.0.3）に、シェルの修正 5 コミット・起動の扱い・maniakey が乗る。配信後に 1Q を resolve --in、M・6・7 の扱いを決める。
+Sentry の見やすさの案（通信失敗のまとめ・culprit・短い題名・種類の接頭辞・テスト送信の分離・screen タグ）はオーナーの選択待ち。2.0.4 候補: 取得済みの版を next() にする・otaFailed の期限・OTA のパンくず・updater の observability。
+**気になっていること**: なし
