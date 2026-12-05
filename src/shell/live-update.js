@@ -226,16 +226,20 @@ async function cleanupBundles() {
 }
 
 /**
- * 更新を確かめて、新しい版があれば取得して next() にする。force なら 1 時間の間隔を無視する
+ * 更新を確かめて、新しい版があれば取得して next() にする。force なら 1 時間の間隔を無視する。
+ * 同梱の版で動いているときも間隔を無視する（2026-12-05）。アプリ本体が更新される（TestFlight・ストア）と、
+ * プラグインは取得済みの版を消して同梱の版に戻す（resetWhenUpdate の既定）。間隔を守ると、そのあと最大 1 時間
+ * 同梱の古い variant のまま動き、サーバーの版と合わない画面に戻ったように見えていた
  * @returns {Promise<'none' | 'downloaded' | 'error' | 'skipped'>}
  */
 export function checkForUpdate({ force = false } = {}) {
 	if (!isNative()) return Promise.resolve('skipped');
 	if (checking != null) return checking;
 	const last = Number(localStorage.getItem(LAST_CHECK_KEY) ?? '0');
-	if (!force && Date.now() - last < CHECK_INTERVAL_MS) return Promise.resolve('skipped');
+	const withinInterval = !force && Date.now() - last < CHECK_INTERVAL_MS;
 	checking = (async () => {
 		try {
+			if (withinInterval && (await bundleInfo()).kind === 'ota') return 'skipped';
 			const result = await callCheck();
 			if (result == null) return 'error';
 			// 応答を得られたときだけ記録する（通信できなかったら次の機会にすぐ確かめ直す）

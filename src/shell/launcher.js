@@ -639,7 +639,8 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 	let shown = {};
 	try { shown = JSON.parse(localStorage.getItem(VERSION_MISMATCH_SHOWN_KEY) ?? '{}') ?? {}; } catch { shown = {}; }
 	if (shown[instanceUrl] === shownKey) return;
-	showSystemToast(`サーバー（${serverVersion}）とバージョンが一致しません。同梱の ${bundledBase} で動作しています`);
+	// 「同梱」とは書かない（ライブアップデートで届いた variant でも出るため。2026-12-05、同梱に戻ったと誤解された）
+	showSystemToast(`サーバー（${serverVersion}）とバージョンが一致しません。アプリの ${variantName}（${bundledBase}）で動作しています`);
 	// エラー報告がオンなら Sentry にも送る（同梱を足すべきバージョンの把握用。オフなら何もしない）
 	startErrorReporting().then((mod) => {
 		let host = instanceUrl;
