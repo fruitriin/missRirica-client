@@ -117,6 +117,18 @@ test('シュリンピア（mk.shrimpia.network）の版で shrimpia を選ぶ', 
 	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, names), 'yami');
 });
 
+test('Maniakey Homes（maniakey.homes）の版で maniakey を選ぶ', () => {
+	const names = [...ALL, 'yami', 'shrimpia', 'maniakey'];
+	assert.equal(recommendVariant('2026.9.1-MA', table.rules, names), 'maniakey');
+	assert.equal(recommendVariant('2026.10.0-MA.1', table.rules, names), 'maniakey');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2026.9.1-MA', table.rules, ALL), '2026.11.1');
+	// 本家の版や他の fork の版は巻き込まない
+	assert.equal(recommendVariant('2026.9.1', table.rules, names), '2026.9.1');
+	assert.equal(recommendVariant('2026.11.1-MAIN', table.rules, names), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, names), 'shrimpia');
+});
+
 test('表に行を足すだけで新しい fork を選べる', () => {
 	const rules = [...table.rules, { match: '-newfork', variant: 'newfork' }];
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, [...ALL, 'newfork']), 'newfork');

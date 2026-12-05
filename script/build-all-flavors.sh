@@ -13,6 +13,7 @@ set -l targets \
     "anatawa12:anatawa12/vmimi-relay-timeline/releases" \
     "yami:yami/master" \
     "shrimpia:shrimpia/empire" \
+    "maniakey:maniakey/main" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \
     "2026.9.1:2026.9.1" \
