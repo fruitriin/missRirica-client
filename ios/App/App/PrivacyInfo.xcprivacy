@@ -4,7 +4,9 @@
 	MissRirica 本体のプライバシーマニフェスト（リリース準備 Plan 0014）。
 	- トラッキングはしない
 	- 集めるデータ: クラッシュ・エラーの診断（Sentry。利用者がオンにしたときだけ。利用者とは結び付けない）と、
-	  通知の配送に使う端末の識別子（FCM のトークン。通知の中継サーバーに保存する）
+	  通知の配送に使う端末の識別子（FCM のトークン。通知の中継サーバーに保存する）、
+	  バグ報告・要望のフォームで利用者が送った本文と、任意の連絡先（名前・メールアドレス。Sentry。
+	  連絡先を書いたときは本人と結び付くので「結び付ける」で申告する。2.0.3 から）
 	- 申告が必要な API: App Group の UserDefaults（共有シートとの受け渡し。理由 1C8F.1）
 	Firebase・Sentry・Capacitor の SDK は、それぞれの SDK に同梱のマニフェストで申告している
 -->
@@ -33,6 +35,42 @@
 			<string>NSPrivacyCollectedDataTypeOtherDiagnosticData</string>
 			<key>NSPrivacyCollectedDataTypeLinked</key>
 			<false/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeCustomerSupport</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeEmailAddress</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
+			<key>NSPrivacyCollectedDataTypeTracking</key>
+			<false/>
+			<key>NSPrivacyCollectedDataTypePurposes</key>
+			<array>
+				<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>
+			</array>
+		</dict>
+		<dict>
+			<key>NSPrivacyCollectedDataType</key>
+			<string>NSPrivacyCollectedDataTypeName</string>
+			<key>NSPrivacyCollectedDataTypeLinked</key>
+			<true/>
 			<key>NSPrivacyCollectedDataTypeTracking</key>
 			<false/>
 			<key>NSPrivacyCollectedDataTypePurposes</key>
