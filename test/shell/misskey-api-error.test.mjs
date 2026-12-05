@@ -58,3 +58,35 @@ test('createSeenSet: 同じ reason は 1 回だけ', () => {
 	assert.equal(seen.first(REASON), false);
 	assert.equal(seen.first({ ...REASON }), true);
 });
+
+test('rewriteMisskeyApiErrorEvent: mechanism.synthetic を外し、sentry.js だけのスタックは消す', () => {
+	const event = {
+		exception: { values: [{
+			type: 'Error',
+			value: 'Object captured as exception with keys: code, id, kind, message',
+			mechanism: { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false, synthetic: true },
+			stacktrace: { frames: [
+				{ filename: '[native code]', function: 'Promise' },
+				{ filename: 'app:///sentry.js', function: 'le' },
+				{ filename: 'app:///sentry.js', function: 'oe' },
+			] },
+		}] },
+	};
+	assert.equal(rewriteMisskeyApiErrorEvent(event, REASON), true);
+	const exception = event.exception.values[0];
+	assert.equal('synthetic' in exception.mechanism, false);
+	assert.equal(exception.mechanism.handled, false);
+	assert.equal(exception.stacktrace, undefined);
+	assert.equal(`${exception.type}: ${exception.value}`, 'MisskeyApiError: Misskey API エラー RATE_LIMIT_EXCEEDED: Rate limit exceeded. Please try again later.');
+});
+
+test('rewriteMisskeyApiErrorEvent: frontend のフレームが混ざるスタックは残す', () => {
+	const frames = [
+		{ filename: 'app:///vite/2026.11.1/ja-JP/abc123.js', function: 'Xe' },
+		{ filename: 'app:///sentry.js', function: 'le' },
+	];
+	const event = { exception: { values: [{ type: 'Error', value: 'x', mechanism: { synthetic: true }, stacktrace: { frames } }] } };
+	rewriteMisskeyApiErrorEvent(event, REASON);
+	assert.equal(event.exception.values[0].stacktrace.frames.length, 2);
+	assert.equal('synthetic' in event.exception.values[0].mechanism, false);
+});
