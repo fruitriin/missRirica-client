@@ -780,3 +780,5 @@ io の variant を io/main（mhq.3q）で作り直し中（旧成果物は front
 **次の自分へ**: io のビルドが通ったら build:shell → OTA を production（--native 2.0.2）。2.0.3 の同梱シェルには
 Referer の修正・client-assets が入っていないので、ストアに出す前に作り直す。
 **気になっていること**: 6（favskey の mistems で起動時 reading 'accounts'、1 台）と 1S（iPad の NotAllowedError）は様子見
+**追記（15:40）**: io を io/main（mhq.3q）で作り直し（統合はコンフリクトなし、fork の ririca-main-io を force push 5d830069b6）、
+エミュレータで misskey.io が mhq.3q で開くのを確認して `2.0.2+ota.20261205.4` を production に（1,256 件・14.2MB）。
