@@ -8,6 +8,11 @@
 	<!-- ネイティブのステータスバー帯がこの色に追従する（ViewController.swift）。
 	     Misskey ブート後はテーマ適用で本家が書き換える -->
 	<meta name="theme-color" content="#1f2d23">
+	<!-- 接続先へ Referer を送らない（2026-12-05）。シェルのオリジンは localhost（Android は https://localhost、
+	     iOS は capacitor://localhost）で、misskey.io の Cloudflare は Referer が localhost の要求を 403 で拒む
+	     （CORS のプリフライトも拒まれ、fetch が "Failed to fetch" になってログインもできない）。
+	     Referer はシェルのオリジンしか運ばないので、送らなくても失うものはない -->
+	<meta name="referrer" content="no-referrer">
 	<title>MissRirica</title>
 	<link rel="stylesheet" href="/launcher.css">
 </head>
