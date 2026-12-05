@@ -31,6 +31,10 @@
     <false/>
     <key>LSRequiresIPhoneOS</key>
     <true/>
+    <key>NSCameraUsageDescription</key>
+    <string>MissRirica uses the camera to take photos and videos to attach to your posts, and to scan QR codes.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>MissRirica uses the microphone to record audio when you take a video to attach to your posts.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
       <key>NSAllowsLocalNetworking</key>
