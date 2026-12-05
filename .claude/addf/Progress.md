@@ -840,3 +840,6 @@ Web（dev2、Playwright 390x844）でヘッダー・投稿フォーム・/share�
 出したら /check?platform=ios&native=2.0.2&build=24 で新しい版を確認。feat/share-timeline は次のストアのリリースでマージする。
 **気になっていること**: rerere の誤った解き方（main-boot の起動フックが if の中に入った）を一度記録してしまい、rr-cache の該当 1 件を消して解き直した。
 解き方の自動化は「ours に足すだけ」でも位置を誤りうるので、統合後に差し込み位置を全ブランチで grep して確かめること
+**追記（OTA）**: オーナーがターミナルで 2 本実行。`2.0.2+ota.20261205.5`（production、新しいファイル 14,468 件・144MB）と
+`2.0.3+ota.20261205.1`（production、新しいファイル 3 件）。/check: iOS 2.0.2 (24) → .20261205.5、iOS 2.0.3 (25) → 2.0.3+ota.20261205.1、
+hold 中の iOS 27・Android 20006 → なし。ソースマップは両 release に 13 variant 分送信済み
