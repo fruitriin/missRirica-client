@@ -26,7 +26,7 @@
 <body>
 	<a class="back" href="/" onclick="if (history.length > 1) { history.back(); return false; }">← 戻る</a>
 	<h1>MissRirica プライバシーポリシーと利用規約</h1>
-	<p class="meta">運営: 果物リン（Riin Fruit）／ 改定日: 2026-12-04（エラー報告を既定でオンに変更）</p>
+	<p class="meta">運営: 果物リン（Riin Fruit）／ 改定日: 2026-12-05（バグ報告・要望のフォームを追加）</p>
 
 	<h2>プライバシーポリシー</h2>
 	<p>MissRirica（以下「本アプリ」）は、Misskey のサーバーに接続して使うクライアントアプリです。本アプリが扱う情報と、その使い道を説明します。</p>
@@ -52,14 +52,21 @@
 	</ul>
 	<p>IP アドレスは保存しない設定にしていますが、Sentry が通信元からおおまかな地域を推定して記録することがあります。エラー報告をオフにすると、それ以降は送りません。</p>
 
-	<h3>4. 第三者のサービス</h3>
+	<h3>4. バグ報告・要望（送ったときだけ）</h3>
+	<p>Riricaメニューの「バグ報告・要望」から送った内容を、Sentry（Functional Software, Inc.）で受け取ります。送るボタンを押したときだけ送り、エラー報告をオフにしていても送れます。</p>
+	<ul>
+		<li>送る情報: 選んだ種類（バグ・要望）、書いたタイトルと内容、返信先（書いた場合のみ。メールアドレスや Misskey のアカウントなど）、端末の機種・OS・アプリの版</li>
+		<li>返信先は、問い合わせへの返事にだけ使います</li>
+	</ul>
+
+	<h3>5. 第三者のサービス</h3>
 	<table>
 		<tr><th>サービス</th><th>使い道</th></tr>
 		<tr><td>接続先の Misskey サーバー</td><td>本アプリの主な機能。各サーバーの運営者のプライバシーポリシーが適用されます</td></tr>
 		<tr><td>Firebase Cloud Messaging（Google）</td><td>プッシュ通知の配送</td></tr>
 		<tr><td>Apple Push Notification service（Apple）</td><td>iOS へのプッシュ通知の配送</td></tr>
 		<tr><td>Cloudflare Workers（Cloudflare）</td><td>通知の中継サーバーの運用</td></tr>
-		<tr><td>Sentry（Functional Software）</td><td>エラー報告（オフにできます）</td></tr>
+		<tr><td>Sentry（Functional Software）</td><td>エラー報告（オフにできます）、バグ報告・要望の受け付け</td></tr>
 	</table>
 	<p>本アプリは、広告の表示・利用者の追跡（トラッキング）を行いません。集めた情報を販売しません。</p>
 
