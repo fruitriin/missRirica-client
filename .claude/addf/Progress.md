@@ -757,3 +757,14 @@ K・1C は解決。OTA にはまだ出していない（.5 を beta に出すか
 （配信物を公開鍵で復号し 48527c1670 と一致を確認）。zsh では `$c:src/...` が置換の修飾子になるので `${c}` と書く。
 **次の自分へ**: 7 / M の起動エラーの details に「診断 misskey.io（ネイティブ）→ …」が載ったら原因を確定。tempura PR #757（Ririca 向けの修正）は tempura の variant の作り直しで取り込む。
 **気になっていること**: なし
+
+##### 2026-12-05 13:30 — misskey.io に Android からログインできない件の原因（Referer）と OTA .20261205.2
+**やったこと**: エミュレータの WebView に CDP（adb forward → webview_devtools_remote_<pid>）で入り、Network の記録から
+misskey.io の Cloudflare が `Referer: https://localhost/` のプリフライトを 403 の HTML で拒んでいると特定
+（curl で Referer だけが原因と確認。`capacitor://localhost/` も 403 なので iOS も同じ）。シェルの index.html に
+`<meta name="referrer" content="no-referrer">`（298fa43e68）。エミュレータで /api/meta 200・io の visitor 表示を確認。
+オーナー「両方出して」でアカウント切り替えの修正（484edcda73）とまとめて `2.0.2+ota.20261205.2` を production に
+（新しいファイル 4 件・0.2MB）。/check で iOS 24・Android 20003/20004 → .20261205.2、2.0.3 → なし を確認。
+**次の自分へ**: Sentry の 15・S・7・M（misskey.io の Failed to fetch）が止まるかを見る。2.0.3（TestFlight 25 / FAD 20005）の
+同梱シェルには Referer の修正が入っていないので、2.0.3 をストアに出す前に作り直す。
+**気になっていること**: 実際のログイン（本番 misskey.io）は未確認。利用者の実機で確かめてもらう
