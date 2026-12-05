@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
 import { createSeenSet, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isAiScriptError, isDevEvent } from './noise-filter.js';
+import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
 
 function readDevReportsOptIn() {
 	try {
@@ -15,35 +16,6 @@ function readDevReportsOptIn() {
 }
 
 const DSN = 'https://998c86c828305928a4bf76d6be403fa7@o4507818342219776.ingest.us.sentry.io/4512532259274752';
-
-// トークン類（Misskey の i、Authorization など）を伏せる対象のキー名
-const SECRET_KEY_RE = /^(i|token|authorization|password|secret|deletetoken|x-delete-token|fcmtoken|auth|p256dh)$/i;
-
-/** URL はホスト名とパスだけ残す（クエリとハッシュにトークンが載ることがある） */
-function scrubUrl(value) {
-	if (typeof value !== 'string') return value;
-	try {
-		const u = new URL(value);
-		return `${u.protocol}//${u.host}${u.pathname}`;
-	} catch {
-		return value;
-	}
-}
-
-/** オブジェクトの中のトークンらしき値を伏せる（深さ 5 まで） */
-function scrubObject(value, depth = 0) {
-	if (value == null || typeof value !== 'object' || depth > 5) return value;
-	for (const key of Object.keys(value)) {
-		if (SECRET_KEY_RE.test(key)) {
-			value[key] = '[伏せ字]';
-		} else if (typeof value[key] === 'string' && /^https?:\/\//.test(value[key])) {
-			value[key] = scrubUrl(value[key]);
-		} else {
-			scrubObject(value[key], depth + 1);
-		}
-	}
-	return value;
-}
 
 // Misskey の API のエラーで送った reason（listener と SDK の既定の handler の両方が拾っても 1 回だけ送る）
 const sentApiErrors = createSeenSet();
@@ -61,30 +33,15 @@ function beforeSend(event, hint) {
 	// 利用者を特定できる情報は送らない。ip_address を明示的に null にすると、
 	// Sentry 側が通信元の IP から利用者の IP・地域を補わなくなる
 	event.user = { ip_address: null };
-	if (event.request != null) {
-		delete event.request.cookies;
-		delete event.request.headers;
-		delete event.request.data;
-		event.request.url = scrubUrl(event.request.url);
-	}
+	scrubRequest(event.request);
+	scrubEventBreadcrumbs(event);
 	scrubObject(event.extra);
 	scrubObject(event.contexts);
 	return event;
 }
 
 function beforeBreadcrumb(breadcrumb) {
-	// 画面のテキスト（ノート本文など）を拾う console・UI クリックのメッセージは捨て、
-	// 通信と画面遷移の記録だけ残す（URL はクエリを落とす）
-	if (breadcrumb.category === 'console') return null;
-	if (breadcrumb.category?.startsWith('ui.')) {
-		breadcrumb.message = undefined;
-	}
-	if (breadcrumb.data != null) {
-		breadcrumb.data.url = scrubUrl(breadcrumb.data.url);
-		breadcrumb.data.from = scrubUrl(breadcrumb.data.from);
-		breadcrumb.data.to = scrubUrl(breadcrumb.data.to);
-	}
-	return breadcrumb;
+	return scrubBreadcrumb(breadcrumb);
 }
 
 /**
