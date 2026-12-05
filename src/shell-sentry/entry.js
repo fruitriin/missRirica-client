@@ -3,6 +3,7 @@
 // launcher.js は「エラー報告を送る」がオンのときだけ動的 import する（オフなら読み込みもしない）。
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
+import { bootErrorFingerprint, bootErrorTitle, normalizeBootCause } from './boot-error.js';
 import { createSeenSet, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isAiScriptError, isDevEvent } from './noise-filter.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
@@ -174,15 +175,27 @@ export function reportVersionMismatch({ serverVersion, host, variant, variantVer
 
 /**
  * frontend の起動エラー（boot.js の「読み込みに失敗しました」画面）を送る。
- * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。variant ごとに 1 issue にまとめる
+ * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。
+ * 原因の種類（cause: 'network' / 'app-import' / 'other'）と variant の組で 1 issue にまとめる（boot-error.js）。
+ * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗）、
+ * retried は「つながったら読み直す」の読み直しのあとの失敗か
  */
-export function reportBootError({ details, host, variant, variantVersion }) {
+export function reportBootError({ details, host, variant, variantVersion, cause, conditions = [], retried = false }) {
+	const normalized = normalizeBootCause(cause);
 	Sentry.withScope((scope) => {
 		scope.setLevel('error');
-		scope.setFingerprint(['boot-error', variant]);
-		scope.setTags({ kind: 'boot-error', server_host: host, variant, variant_version: variantVersion });
+		scope.setFingerprint(bootErrorFingerprint(normalized, variant));
+		scope.setTags({
+			kind: 'boot-error',
+			boot_cause: normalized,
+			boot_conditions: conditions.length > 0 ? conditions.join(',') : 'none',
+			boot_retried: retried ? 'yes' : 'no',
+			server_host: host,
+			variant,
+			variant_version: variantVersion,
+		});
 		scope.setExtra('details', details);
-		Sentry.captureMessage(`frontend の起動に失敗: ${variant}`);
+		Sentry.captureMessage(bootErrorTitle(normalized, variant));
 	});
 }
 

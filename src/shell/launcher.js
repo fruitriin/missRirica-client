@@ -21,6 +21,7 @@ import { createRequest as createServerProbeRequest, displayHost as previewHost, 
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, postJson } from './native-http.js';
+import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -1008,6 +1009,12 @@ const recentFetches = [];
 // WebView からは失敗の理由が見えないので、前段（Cloudflare のチャレンジなど）か CORS かをこれで見分ける。
 // 起動エラーの報告（installBootErrorRescue）は、走っている診断を少し待ってから送る
 const originProbes = new Map();
+const probeResults = []; // 診断の結果の文字列（DNS 解決の失敗の判定に使う。boot-network.js の isDnsFailureText）
+
+// variant の起動（installBootErrorRescue）以後の API 呼び出しの記録（{ origin, path, outcome }）。
+// 「接続先の API が全部通信の失敗」かを見るために使う（boot-network.js の allApiFailedByNetwork）。
+// 起動の前（Riricaメニュー）の呼び出しは混ぜないよう、起動を始めるまでは null
+let bootApiRecords = null;
 function probeOriginNatively(origin) {
 	if (originProbes.has(origin)) return;
 	const cap = window.Capacitor;
@@ -1028,6 +1035,7 @@ function probeOriginNatively(origin) {
 		.then((line) => {
 			recentFetches.push(line);
 			if (recentFetches.length > 12) recentFetches.shift();
+			probeResults.push(line);
 		});
 	originProbes.set(origin, probe);
 }
@@ -1037,9 +1045,14 @@ function probeOriginNatively(origin) {
 	window.fetch = async (input, init) => {
 		const started = Date.now();
 		let label = '';
+		let record = null;
 		try {
 			const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
 			label = `${init?.method ?? input?.method ?? 'GET'} ${u.host}${u.pathname}`;
+			if (bootApiRecords != null && bootApiRecords.length < 200) {
+				record = { origin: u.origin, path: u.pathname, outcome: 'pending' };
+				bootApiRecords.push(record);
+			}
 			// 別オリジン（接続先サーバー）への Cookie 付き通信は Cookie なしにする。
 			// io（MisskeyIO）の frontend は API を credentials: 'include' で呼ぶが、サーバーの CORS は
 			// Access-Control-Allow-Origin: * で Allow-Credentials を返さないため、別オリジンの
@@ -1051,6 +1064,7 @@ function probeOriginNatively(origin) {
 		} catch { label = 'fetch'; }
 		try {
 			const res = await originalFetch(input, init);
+			if (record != null) record.outcome = 'response';
 			let extra = '';
 			if (!res.ok) {
 				try {
@@ -1063,9 +1077,10 @@ function probeOriginNatively(origin) {
 			if (recentFetches.length > 12) recentFetches.shift();
 			return res;
 		} catch (error) {
+			if (record != null) record.outcome = isNetworkFetchError(error) ? 'network' : 'error';
 			recentFetches.push(`${label} → 失敗 ${error?.name ?? ''}: ${error?.message ?? ''}`);
 			if (recentFetches.length > 12) recentFetches.shift();
-			if (error?.name === 'TypeError') {
+			if (error?.name === 'TypeError' || isNetworkFetchError(error)) {
 				try {
 					const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
 					if (u.origin !== location.origin) probeOriginNatively(u.origin);
@@ -1119,82 +1134,186 @@ function confirmWhenMounted() {
 	}, 12_000);
 }
 
+// 「つながったら読み込み直す」の読み直しをした印（sessionStorage。値は接続先）。
+// 読み直したあとの起動で読み取って消し、その起動でも失敗したら待たずに救済画面と報告を出す（無限の読み直しにしない）
+const BOOT_NETWORK_RETRY_KEY = 'ririca:bootNetworkRetry';
+
+/** 救済画面・待ちの表示に使う、画面の下に重ねる枠とボタン */
+function rescueBarElement(id) {
+	const bar = document.createElement('div');
+	bar.id = id;
+	bar.setAttribute('style', [
+		'position:fixed', 'left:12px', 'right:12px', 'bottom:calc(env(safe-area-inset-bottom) + 12px)',
+		'z-index:2147483647', 'padding:14px', 'border-radius:14px', 'background:#1f2d23', 'color:#e4ebe2',
+		'font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif', 'box-shadow:0 6px 24px rgba(0,0,0,.4)',
+		'display:grid', 'gap:8px',
+	].join(';'));
+	return bar;
+}
+function rescueButton(label, primary, onClick) {
+	const b = document.createElement('button');
+	b.type = 'button';
+	b.textContent = label;
+	b.setAttribute('style', `padding:12px;border-radius:10px;border:0;font:inherit;font-weight:600;${primary ? 'background:#a6d608;color:#1f2d23' : 'background:#33453a;color:#e4ebe2'}`);
+	// click が合成されない状態でも押せるよう、touchend でも反応させる
+	let done = false;
+	const run = (e) => { e.preventDefault(); if (done) return; done = true; onClick(); };
+	b.addEventListener('click', run);
+	b.addEventListener('touchend', run);
+	return b;
+}
+
 function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
-	let shown = false;
+	// 以後の API 呼び出しを記録する（通信の失敗かどうかの見立てに使う）
+	bootApiRecords = [];
+	// この起動が「つながったら読み込み直す」の読み直しか（読み取ったら消す）
+	let retried = false;
+	try {
+		retried = sessionStorage.getItem(BOOT_NETWORK_RETRY_KEY) === instanceUrl;
+		sessionStorage.removeItem(BOOT_NETWORK_RETRY_KEY);
+	} catch { /* 読めなければ読み直しではないとみなす */ }
+	// (a) 裏で起動した・起動中に裏に回った（Android は裏に回ったアプリの通信を止める）
+	let wasHidden = document.visibilityState === 'hidden';
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') wasHidden = true;
+	});
+	const appPlugin = window.Capacitor?.Plugins?.App;
+	try { appPlugin?.addListener?.('pause', () => { wasHidden = true; }); } catch { /* 無ければ visibilitychange だけで見る */ }
+
+	let handled = false;
 	const observer = new MutationObserver(() => {
 		const info = document.getElementById('errorInfo');
-		if (info == null || shown) return;
-		shown = true;
+		if (info == null || handled) return;
+		handled = true;
 		observer.disconnect();
-		const detailBox = document.createElement('pre');
-		// 少し待って、続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
+		// 少し待って、続けて追加されるエラーと API の失敗をまとめて見る
 		window.setTimeout(async () => {
-			await Promise.race([
-				Promise.allSettled([...originProbes.values()]),
-				new Promise((resolve) => window.setTimeout(resolve, 6_000)),
-			]);
-			const screenText = [...document.querySelectorAll('#errors details code')]
-				.map((el) => el.textContent ?? '').join('\n');
-			const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
-			const details = `${bootFailures.join('\n\n')}${fetchText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
-			detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}`;
-			let host = instanceUrl;
-			try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
-			startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion }));
+			const decide = () => decideNetworkWait({
+				apiRecords: bootApiRecords,
+				shellOrigin: location.origin,
+				wasHidden,
+				online: navigator.onLine,
+				probeTexts: probeResults,
+				retried,
+			});
+			let decision = decide();
+			// (a)(b) に当たらず API が全部通信の失敗のときは、(c) DNS 解決の失敗かをネイティブの診断の結果で見る
+			if (!decision.wait && !retried && allApiFailedByNetwork(bootApiRecords, location.origin)) {
+				await waitOriginProbes();
+				decision = decide();
+			}
+			if (decision.wait) {
+				showNetworkWait(instanceUrl, decision.reasons);
+				return;
+			}
+			showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditions: decision.reasons, retried, wasHidden });
 		}, 1500);
-
-		const bar = document.createElement('div');
-		bar.id = 'ririca-rescue';
-		bar.setAttribute('style', [
-			'position:fixed', 'left:12px', 'right:12px', 'bottom:calc(env(safe-area-inset-bottom) + 12px)',
-			'z-index:2147483647', 'padding:14px', 'border-radius:14px', 'background:#1f2d23', 'color:#e4ebe2',
-			'font:15px/1.5 -apple-system,BlinkMacSystemFont,sans-serif', 'box-shadow:0 6px 24px rgba(0,0,0,.4)',
-			'display:grid', 'gap:8px',
-		].join(';'));
-		const text = document.createElement('div');
-		text.textContent = 'MissRirica: このサーバーの画面を開けませんでした。下のボタンで抜け出せます。';
-		const mkButton = (label, primary, onClick) => {
-			const b = document.createElement('button');
-			b.type = 'button';
-			b.textContent = label;
-			b.setAttribute('style', `padding:12px;border-radius:10px;border:0;font:inherit;font-weight:600;${primary ? 'background:#a6d608;color:#1f2d23' : 'background:#33453a;color:#e4ebe2'}`);
-			// click が合成されない状態でも押せるよう、touchend でも反応させる
-			let done = false;
-			const run = (e) => { e.preventDefault(); if (done) return; done = true; onClick(); };
-			b.addEventListener('click', run);
-			b.addEventListener('touchend', run);
-			return b;
-		};
-		// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
-		const detail = document.createElement('details');
-		const summary = document.createElement('summary');
-		summary.textContent = '詳細（不具合の報告に使えます）';
-		detailBox.setAttribute('style', 'margin:6px 0 0;max-height:30vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:11px/1.4 ui-monospace,Menlo,monospace;opacity:.85');
-		detailBox.textContent = bootFailures.join('\n\n') || '（記録なし）';
-		detail.append(summary, detailBox);
-		bar.append(
-			text,
-			detail,
-			mkButton('保存データを消して開き直す', true, async () => {
-				await flushInstanceStorage(instanceUrl);
-				location.reload();
-			}),
-			mkButton('Riricaメニューに戻る', false, () => {
-				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
-				location.reload();
-			}),
-		);
-		// ライブアップデートの版で開けなかったときは、アプリに同梱の版へ戻す手段も出す（Plan 0017。
-		// notifyAppReady はシェルが variant の起動を始めた時点で呼ぶので、variant の中の失敗では自動では戻らない）
-		bundleInfo().then((bundle) => {
-			if (bundle.kind !== 'ota') return;
-			bar.append(mkButton(`アプリに同梱の版に戻す（今は ${bundle.version}）`, false, () => {
-				resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
-			}));
-		}).catch(() => { /* 版が分からなければ出さない */ });
-		document.body.appendChild(bar);
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
+}
+
+/** 走っている通信の診断（probeOriginNatively）を最大 6 秒待つ */
+async function waitOriginProbes() {
+	await Promise.race([
+		Promise.allSettled([...originProbes.values()]),
+		new Promise((resolve) => window.setTimeout(resolve, 6_000)),
+	]);
+}
+
+/**
+ * 端末の通信の問題で起動できなかったとき（boot-network.js の decideNetworkWait）。救済画面と報告は出さず、
+ * 前面に戻ったとき・オンラインに戻ったときに一度だけ読み直す。boot.js のエラー表示はそのまま見えている
+ */
+function showNetworkWait(instanceUrl, reasons) {
+	// 端末の通信の問題で、この版（ライブアップデートの版）の不具合ではない。成功にして、前の版への巻き戻しを防ぐ
+	confirmAppReady();
+	let reloading = false;
+	const reload = () => {
+		if (reloading) return;
+		reloading = true;
+		try { sessionStorage.setItem(BOOT_NETWORK_RETRY_KEY, instanceUrl); } catch { /* 印が残せなくても読み直す */ }
+		location.reload();
+	};
+	// 前面に戻った直後は通信の再開が少し遅れることがあるので、1 秒おいてから確かめる
+	const reloadWhenReady = () => {
+		window.setTimeout(() => {
+			if (canRetryNow({ visibilityState: document.visibilityState, online: navigator.onLine })) reload();
+		}, 1000);
+	};
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'visible') reloadWhenReady();
+	});
+	window.addEventListener('online', reloadWhenReady);
+	try { window.Capacitor?.Plugins?.App?.addListener?.('resume', reloadWhenReady); } catch { /* visibilitychange で拾う */ }
+	// 判定までの間に前面・オンラインに戻っていたら、待たずに読み直す（DNS 解決の失敗だけのときは、
+	// 前面にいてもオンラインでもつながらないので、イベントかボタンを待つ）
+	if (reasons.includes('hidden') || reasons.includes('offline')) reloadWhenReady();
+
+	const bar = rescueBarElement('ririca-network-wait');
+	const text = document.createElement('div');
+	text.textContent = 'MissRirica: 通信できませんでした。つながったら読み込み直します。';
+	bar.append(
+		text,
+		rescueButton('今すぐ読み込み直す', true, reload),
+		rescueButton('Riricaメニューに戻る', false, () => {
+			sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
+			location.reload();
+		}),
+	);
+	document.body.appendChild(bar);
+}
+
+/** 起動エラーの救済画面を重ね、エラー報告がオンなら内容を Sentry に送る */
+function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditions, retried, wasHidden }) {
+	const detailBox = document.createElement('pre');
+	// 続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
+	(async () => {
+		await waitOriginProbes();
+		const screenText = [...document.querySelectorAll('#errors details code')]
+			.map((el) => el.textContent ?? '').join('\n');
+		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
+		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
+			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
+		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
+		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
+		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText });
+		let host = instanceUrl;
+		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
+		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried }));
+	})();
+
+	const bar = rescueBarElement('ririca-rescue');
+	const text = document.createElement('div');
+	text.textContent = 'MissRirica: このサーバーの画面を開けませんでした。下のボタンで抜け出せます。';
+	// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
+	const detail = document.createElement('details');
+	const summary = document.createElement('summary');
+	summary.textContent = '詳細（不具合の報告に使えます）';
+	detailBox.setAttribute('style', 'margin:6px 0 0;max-height:30vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:11px/1.4 ui-monospace,Menlo,monospace;opacity:.85');
+	detailBox.textContent = bootFailures.join('\n\n') || '（記録なし）';
+	detail.append(summary, detailBox);
+	bar.append(
+		text,
+		detail,
+		rescueButton('保存データを消して開き直す', true, async () => {
+			await flushInstanceStorage(instanceUrl);
+			location.reload();
+		}),
+		rescueButton('Riricaメニューに戻る', false, () => {
+			sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
+			location.reload();
+		}),
+	);
+	// ライブアップデートの版で開けなかったときは、アプリに同梱の版へ戻す手段も出す（Plan 0017。
+	// notifyAppReady は variant の画面が描かれてから呼ぶので、描かれないまま 20 秒たてば前の版へ戻るが、
+	// 前の版が無い・前の版でも開けないときの逃げ道）
+	bundleInfo().then((bundle) => {
+		if (bundle.kind !== 'ota') return;
+		bar.append(rescueButton(`アプリに同梱の版に戻す（今は ${bundle.version}）`, false, () => {
+			resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+		}));
+	}).catch(() => { /* 版が分からなければ出さない */ });
+	document.body.appendChild(bar);
 }
 
 async function bootApp(instanceUrl, account, preferredVariant) {
