@@ -871,3 +871,10 @@ scrubUrl が相対 URL のクエリを素通し・`http.query` も伏せてい�
 **次の自分へ**: OTA（--native 2.0.2 と 2.0.3）はオーナー実行待ち。配信後、モバイルのイベントでソースマップが当たる（packages/frontend/src/... が出る）か、
 1Q が止まるかを確かめる。.3 は Sentry に release が無い（ソースマップも無い）。
 **気になっていること**: 1・4・6 は Sentry に実際に送っていない（単体テストと SDK のコードが根拠）。iOS では動かしていない
+
+##### 2026-12-05 19:00 — iOS の投稿フォームでカメラを選ぶと落ちる（オーナー報告）
+**やったこと**: Info.plist に NSCameraUsageDescription が無く TCC で強制終了していた。カメラ・マイクの文言（英語＋ja.lproj/InfoPlist.strings）を 893a89924e で追加
+（knownRegions に ja、add_ja_localization.rb は冪等）。シミュレータのビルドと .app 内の文言を確認。Android は撮影の経路が出ず落ちない（エミュレータ）。
+**次の自分へ**: ネイティブの変更なので OTA では配れない。App Store 2.0.3（ビルド 27）は WAITING_FOR_REVIEW。取り下げてビルド 28 で出し直すかはオーナー判断。
+実機で撮影と許可の文言を確かめる。シェルの修正 5 コミットの OTA もオーナー実行待ち。
+**気になっていること**: Android の QR コード読み取りは manifest に CAMERA が無く動かない見込み（未確認）
