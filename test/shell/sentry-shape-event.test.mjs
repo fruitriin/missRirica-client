@@ -1,0 +1,114 @@
+// beforeSend の種類分け・まとめ方・題名・タグ（src/shell-sentry/shape-event.js）を、実際の issue の形で通しで確かめる。実行: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createSeenSet } from '../../src/shell-sentry/misskey-api-error.js';
+import { shapeEvent } from '../../src/shell-sentry/shape-event.js';
+
+const VISIBLE = { online: true, visibilityState: 'visible', msSinceForeground: 60_000 };
+const env = (extra = {}) => ({ seenApiErrors: createSeenSet(), foreground: VISIBLE, pathname: '/', ...extra });
+const frame = (filename, fn = null, in_app = true) => ({ filename, function: fn, in_app });
+const TAGS = { variant: 'mistems', server_host: 'misskey.systems' };
+
+function rejection(type, value, frames, { synthetic = false } = {}) {
+	const mechanism = { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false, ...(synthetic ? { synthetic: true } : {}) };
+	return { environment: 'android', level: 'error', tags: { ...TAGS }, exception: { values: [{ type, value, mechanism, stacktrace: { frames } }] } };
+}
+
+test('通信の失敗（MISSRIRICA-2Q の形）: [通信]・warning・ホストと variant でまとめ、culprit は Misskey のコード', () => {
+	const event = rejection('TypeError', 'Failed to fetch (misskey.systems)', [
+		frame('app:///vite/mistems/ja-JP/a.js', 'misskeyApi', false),
+		frame('app:///launcher.js', 'window.fetch'),
+		frame('app:///sentry.js', null),
+		frame('app:///launcher.js', 'window.fetch'),
+	]);
+	const out = shapeEvent(event, { originalException: new TypeError('Failed to fetch (misskey.systems)') }, env({ pathname: '/notes/9xyz1abc2d' }));
+	const ex = out.exception.values[0];
+	assert.equal(ex.type, '[通信] TypeError');
+	assert.equal(out.level, 'warning');
+	assert.deepEqual(out.fingerprint, ['network', 'misskey.systems', 'mistems']);
+	assert.deepEqual(ex.stacktrace.frames.map((f) => f.in_app), [true, false, false, false]);
+	assert.equal(out.tags.kind, 'network');
+	assert.equal(out.tags.network_host, 'misskey.systems');
+	assert.equal(out.tags.screen, '/notes/:id');
+});
+
+test('通信の失敗: オフライン・裏・前面に戻った直後は送らない', () => {
+	const make = () => rejection('TypeError', 'Load failed (misskey.io)', []);
+	const hint = { originalException: new TypeError('Load failed (misskey.io)') };
+	assert.equal(shapeEvent(make(), hint, env({ foreground: { online: false, visibilityState: 'visible' } })), null);
+	assert.equal(shapeEvent(make(), hint, env({ foreground: { online: true, visibilityState: 'hidden' } })), null);
+	assert.equal(shapeEvent(make(), hint, env({ foreground: { online: true, visibilityState: 'visible', msSinceForeground: 800 } })), null);
+	assert.notEqual(shapeEvent(make(), hint, env()), null);
+});
+
+test('Misskey の API のエラー（MISSRIRICA-2G の形）: [API] を付け、2 回目は送らない', () => {
+	const reason = { code: 'NOT_REACTED', id: 'x', kind: 'client', message: 'You are not reacting to that note.' };
+	const e = env();
+	const make = () => rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message',
+		[frame('app:///sentry.js', null, false), frame('app:///sentry.js', 'le', false)], { synthetic: true });
+	const out = shapeEvent(make(), { originalException: reason }, e);
+	assert.equal(out.exception.values[0].type, '[API] MisskeyApiError');
+	assert.equal(out.exception.values[0].value, 'Misskey API エラー NOT_REACTED: You are not reacting to that note.');
+	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'NOT_REACTED']);
+	assert.equal(out.tags.kind, 'api');
+	assert.equal(shapeEvent(make(), { originalException: reason }, e), null);
+});
+
+test('Error でない値: [画面のエラー] Error でない値・型とキーと variant の題名', () => {
+	const event = rejection('Error', 'Object captured as promise rejection with keys: foo, token',
+		[frame('app:///sentry.js', 'oe', false)], { synthetic: true });
+	const out = shapeEvent(event, { originalException: { foo: 1, token: 'secret' } }, env({ pathname: '/@alice' }));
+	const ex = out.exception.values[0];
+	assert.equal(`${ex.type}: ${ex.value}`, '[画面のエラー] Error でない値: オブジェクト（キー: foo, token）・mistems');
+	assert.deepEqual(out.fingerprint, ['non-error', 'object:Object:foo,token', 'mistems']);
+	assert.equal(out.tags.kind, 'screen');
+	assert.equal(out.tags.screen, '/@:user');
+	assert.equal(JSON.stringify(out).includes('secret'), false);
+});
+
+test('ふつうの画面のエラー（MISSRIRICA-24 の形）: 題名と fingerprint は変えず、kind と screen だけ付ける', () => {
+	const event = rejection('TypeError', "Cannot read properties of undefined (reading 'filter')", [
+		frame('app:///vite/mistems/ja-JP/c.js', null),
+		frame('app:///vite/mistems/ja-JP/c.js', '_e'),
+	]);
+	const out = shapeEvent(event, { originalException: new TypeError('x') }, env({ pathname: '/chat/room/9xyz1abc2d' }));
+	assert.equal(out.exception.values[0].type, 'TypeError');
+	assert.equal(out.fingerprint, undefined);
+	assert.equal(out.tags.kind, 'screen');
+	assert.equal(out.tags.screen, '/chat/room/:id');
+});
+
+test('シェルで起きたエラーは kind: shell、プラグインの失敗は kind: native（題名はそのまま）', () => {
+	const shell = rejection('TypeError', 'x is not a function', [frame('app:///launcher.js', 'bootApp')]);
+	assert.equal(shapeEvent(shell, { originalException: new TypeError('x') }, env()).tags.kind, 'shell');
+	class CapacitorException extends Error {}
+	const native = rejection('Error', 'User cancelled photos app', [frame('app:///vite/io/a.js', 'pick')]);
+	const out = shapeEvent(native, { originalException: new CapacitorException('User cancelled photos app') }, env({ capacitorException: CapacitorException }));
+	assert.equal(out.tags.kind, 'native');
+	assert.equal(out.exception.values[0].type, 'Error');
+});
+
+test('送る側でタグを付けた報告（起動・版の不一致・テスト）は題名の先頭に種類を付ける', () => {
+	const boot = { message: 'frontend の起動に失敗（その他）: io', fingerprint: ['boot-error', 'other', 'io'], tags: { kind: 'boot-error', variant: 'io' } };
+	assert.equal(shapeEvent(boot, { originalException: boot.message }, env()).message, '[起動] frontend の起動に失敗（その他）: io');
+	const mismatch = { message: '同梱されていないサーバーのバージョン: 2026.12.0', fingerprint: ['version-mismatch', '2026.12.0'], tags: { kind: 'version-mismatch' } };
+	assert.equal(shapeEvent(mismatch, { originalException: mismatch.message }, env()).message, '[版の不一致] 同梱されていないサーバーのバージョン: 2026.12.0');
+	const testSend = rejection('Error', 'MissRirica: Sentry のテスト送信', [frame('app:///launcher.js', 'HTMLButtonElement.<anonymous>')]);
+	testSend.level = 'info';
+	testSend.fingerprint = ['test-send'];
+	testSend.tags.kind = 'test';
+	const out = shapeEvent(testSend, { originalException: new Error('MissRirica: Sentry のテスト送信') }, env({ pathname: '/settings/profile' }));
+	assert.equal(`${out.exception.values[0].type}: ${out.exception.values[0].value}`, '[テスト] Error: MissRirica: Sentry のテスト送信');
+	assert.equal(out.level, 'info');
+	assert.deepEqual(out.fingerprint, ['test-send']);
+	assert.equal(out.tags.kind, 'test');
+	assert.equal(out.tags.screen, '/settings/:page');
+});
+
+test('開発の環境・AiScript のエラーは従来どおり送らない', () => {
+	assert.equal(shapeEvent({ environment: 'web' }, {}, env()), null);
+	assert.notEqual(shapeEvent({ environment: 'web', message: 'x' }, {}, env({ devOptIn: true })), null);
+	const aiscript = Object.assign(new Error('x'), { info: {} });
+	aiscript.name = 'Runtime';
+	assert.equal(shapeEvent(rejection('Runtime', 'x', []), { originalException: aiscript }, env()), null);
+});

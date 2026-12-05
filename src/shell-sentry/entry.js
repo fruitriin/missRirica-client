@@ -4,8 +4,8 @@
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
 import { bootErrorFingerprint, bootErrorTitle, normalizeBootCause } from './boot-error.js';
-import { createSeenSet, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
-import { isAiScriptError, isDevEvent } from './noise-filter.js';
+import { createSeenSet } from './misskey-api-error.js';
+import { shapeEvent } from './shape-event.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
 
 function readDevReportsOptIn() {
@@ -21,16 +21,38 @@ const DSN = 'https://998c86c828305928a4bf76d6be403fa7@o4507818342219776.ingest.u
 // Misskey の API のエラーで送った reason（listener と SDK の既定の handler の両方が拾っても 1 回だけ送る）
 const sentApiErrors = createSeenSet();
 
+// 最後に前面に戻った時刻（visibilitychange で visible・App の resume）。通信の失敗を送るかの判定に使う
+let lastForegroundAt = null;
+
+function trackForeground() {
+	const mark = () => { lastForegroundAt = Date.now(); };
+	globalThis.document?.addEventListener('visibilitychange', () => {
+		if (globalThis.document.visibilityState === 'visible') mark();
+	});
+	try {
+		const handle = globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', mark);
+		handle?.catch?.(() => { /* App プラグインが無くても visibilitychange で足りる */ });
+	} catch { /* 同上 */ }
+}
+
+function foregroundState() {
+	return {
+		online: globalThis.navigator?.onLine,
+		visibilityState: globalThis.document?.visibilityState,
+		msSinceForeground: lastForegroundAt == null ? null : Date.now() - lastForegroundAt,
+	};
+}
+
 function beforeSend(event, hint) {
-	// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる
-	const reason = hint?.originalException;
-	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
-	if (isAiScriptError(reason)) return null;
-	if (isDevEvent(event, { optIn: readDevReportsOptIn() })) return null;
-	if (isMisskeyApiError(reason)) {
-		if (!sentApiErrors.first(reason)) return null;
-		rewriteMisskeyApiErrorEvent(event, reason);
-	}
+	// 種類分け・まとめ方・題名・タグ（送らない判定を含む）は shape-event.js
+	const shaped = shapeEvent(event, hint, {
+		devOptIn: readDevReportsOptIn(),
+		seenApiErrors: sentApiErrors,
+		foreground: foregroundState(),
+		pathname: globalThis.location?.pathname,
+		capacitorException: globalThis.Capacitor?.Exception,
+	});
+	if (shaped == null) return null;
 	// 利用者を特定できる情報は送らない。ip_address を明示的に null にすると、
 	// Sentry 側が通信元の IP から利用者の IP・地域を補わなくなる
 	event.user = { ip_address: null };
@@ -126,6 +148,7 @@ export function initSentry({ release, environment, feedbackOnly = false }) {
 		return;
 	}
 	installGlobalListeners();
+	trackForeground();
 	Sentry.init({
 		dsn: DSN,
 		release,
@@ -150,8 +173,17 @@ export function setRiricaTags(tags) {
 	}
 }
 
+/**
+ * Riricaメニューの「テスト送信」。本物のエラーと混ざらないよう、level info・fingerprint ['test-send']・タグ kind:test にする
+ * （題名は「[テスト] Error: MissRirica: Sentry のテスト送信」）。スタックはソースマップの確認に使うので例外のまま送る
+ */
 export function captureTestError() {
-	Sentry.captureException(new Error('MissRirica: Sentry のテスト送信'));
+	Sentry.withScope((scope) => {
+		scope.setLevel('info');
+		scope.setFingerprint(['test-send']);
+		scope.setTag('kind', 'test');
+		Sentry.captureException(new Error('MissRirica: Sentry のテスト送信'));
+	});
 }
 
 /**

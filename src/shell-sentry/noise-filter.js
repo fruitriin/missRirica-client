@@ -35,3 +35,23 @@ export function isAiScriptError(err) {
 	if (!(err instanceof Error)) return false;
 	return Object.hasOwn(err, 'info') && AISCRIPT_ERROR_NAMES.has(err.name);
 }
+
+// 前面に戻ってから、通信の失敗を端末の状態によるものとみなす時間
+export const FOREGROUND_GRACE_MS = 5_000;
+
+/**
+ * 通信そのものの失敗（network-failure.js の isNetworkFailureEvent）のうち、端末の状態によるもので送らないものか。
+ * 2026-12-05 追加（オーナー了承済み）。送る時点で次のどれかに当たるものを落とす:
+ *   - navigator.onLine が false（機内モード・圏外）
+ *   - document.visibilityState が 'hidden'（裏に回っている。OS が通信を止める）
+ *   - 前面に戻って（visibilitychange で visible・App の resume）から FOREGROUND_GRACE_MS 以内
+ *     （裏で止められていた通信が、戻った瞬間にまとめて失敗として返ってくる）
+ * どれも端末の通信の問題で、MissRirica やサーバーでは直せない。それ以外の通信の失敗は落とさず、
+ * 接続先のホストと variant ごとに 1 つの issue にまとめて warning で送る（CORS や前段での拒否など、直せる原因を見るため）
+ * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null }} state
+ */
+export function shouldDropNetworkFailure({ online, visibilityState, msSinceForeground } = {}) {
+	if (online === false) return true;
+	if (visibilityState === 'hidden') return true;
+	return typeof msSinceForeground === 'number' && msSinceForeground >= 0 && msSinceForeground < FOREGROUND_GRACE_MS;
+}

@@ -1,0 +1,58 @@
+// beforeSend のうち、報告の種類分け・まとめ方・題名・タグを整える部分（2026-12-05）。
+// entry.js の beforeSend から呼ぶ。Sentry の SDK に依存せず、端末の状態（前面か・オンラインか・今のパス）は
+// 引数で受け取るので、node --test で通しで確かめられる（test/shell/sentry-shape-event.test.mjs）。
+//
+// 種類（タグ kind）と題名の先頭:
+//   boot-error [起動] / version-mismatch [版の不一致] / test [テスト] … 送る側（entry.js の withScope）でタグを付けてある
+//   api [API] … Misskey の API のエラー（misskey-api-error.js）
+//   network [通信] … 通信そのものの失敗（network-failure.js。端末の状態によるものは送らない）
+//   screen [画面のエラー] / shell / native … それ以外（event-kind.js の classifyKind）
+// 題名の先頭の種類は、まとめ方（fingerprint）を明示した報告と、題名を作り直した報告にだけ付ける（event-kind.js の冒頭の説明）
+
+import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
+import { isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
+import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
+import { isAiScriptError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
+import { routeShape } from './screen-route.js';
+
+/**
+ * @param {object} event Sentry のイベント（書き換える）
+ * @param {object} [hint] beforeSend の hint
+ * @param {object} env
+ * @param {boolean} [env.devOptIn] 開発の環境からも送る（localStorage の ririca:sentryDevReports）
+ * @param {{ first(reason: unknown): boolean }} env.seenApiErrors 同じ API のエラーを 2 回送らないための記録
+ * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null }} [env.foreground] 端末の状態
+ * @param {string} [env.pathname] 今のパス（タグ screen の元）
+ * @param {Function} [env.capacitorException] window.Capacitor.Exception
+ * @returns {object|null} 送るイベント。送らないなら null
+ */
+export function shapeEvent(event, hint, env) {
+	const reason = hint?.originalException;
+	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
+	if (isAiScriptError(reason)) return null;
+	if (isDevEvent(event, { optIn: env.devOptIn === true })) return null;
+	const variant = event.tags?.variant;
+	let kind = typeof event.tags?.kind === 'string' && event.tags.kind !== '' ? event.tags.kind : null;
+	let retitled = null;
+	if (kind == null) {
+		if (isMisskeyApiError(reason)) {
+			// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる
+			if (!env.seenApiErrors.first(reason)) return null;
+			rewriteMisskeyApiErrorEvent(event, reason);
+			kind = 'api';
+		} else if (isNetworkFailureEvent(event, reason)) {
+			// 通信そのものの失敗。端末の状態によるものは送らず、それ以外は接続先のホストと variant ごとにまとめる
+			if (shouldDropNetworkFailure(env.foreground)) return null;
+			rewriteNetworkFailureEvent(event, { variant });
+			kind = 'network';
+		} else {
+			// 圧縮後の名前・Error でない値の、意味のない題名を作り直す
+			retitled = rewriteMeaninglessTitle(event, reason, { variant, hasReason: hint != null && 'originalException' in hint });
+		}
+	}
+	adjustInAppFrames(event, { network: kind === 'network' });
+	kind ??= classifyKind(event, reason, { capacitorException: env.capacitorException });
+	if (retitled === 'non-error' || retitled === 'minified-type' || hasExplicitFingerprint(event)) prefixTitle(event, kind);
+	event.tags = { ...event.tags, kind, screen: routeShape(env.pathname) };
+	return event;
+}

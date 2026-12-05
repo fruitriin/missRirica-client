@@ -55,7 +55,7 @@ export function findApiEndpoint(breadcrumbs) {
 }
 
 /** シェルの Sentry のバンドル（www/sentry.js。rewriteFrame で app:///sentry.js になる）のフレームか */
-function isSentryBundleFrame(frame) {
+export function isSentryBundleFrame(frame) {
 	return typeof frame?.filename === 'string' && /(^|\/)sentry\.js([?#]|$)/.test(frame.filename);
 }
 
@@ -63,6 +63,20 @@ function isSentryBundleFrame(frame) {
 function isOpaqueFrame(frame) {
 	const name = frame?.filename;
 	return name == null || name === '' || name === '[native code]' || name === 'native' || name === '<anonymous>';
+}
+
+/**
+ * synthetic のスタックは SDK（sentry.js）の中で作った Error のもので、エラーの出どころを指さない。
+ * sentry.js のフレームだけなら消す（frontend のフレームが混ざっていれば手がかりとして残す）。消したら true
+ */
+export function dropSentryOnlyStack(exception) {
+	const frames = exception?.stacktrace?.frames;
+	if (Array.isArray(frames) && frames.some(isSentryBundleFrame)
+		&& frames.every((f) => isSentryBundleFrame(f) || isOpaqueFrame(f))) {
+		delete exception.stacktrace;
+		return true;
+	}
+	return false;
 }
 
 /**
@@ -80,13 +94,7 @@ export function rewriteMisskeyApiErrorEvent(event, reason) {
 		// SDK はプレーンなオブジェクトの reject に mechanism.synthetic: true を付ける。synthetic だと Sentry は
 		// 題名に型ではなくスタックの関数名（圧縮後の「le」「oe」など）を使うので外し、「MisskeyApiError: …」と読めるようにする
 		if (exception.mechanism != null && 'synthetic' in exception.mechanism) delete exception.mechanism.synthetic;
-		// synthetic のスタックは SDK（sentry.js）の中で作った Error のもので、エラーの出どころを指さない。
-		// sentry.js のフレームだけなら消す（frontend のフレームが混ざっていれば手がかりとして残す）
-		const frames = exception.stacktrace?.frames;
-		if (Array.isArray(frames) && frames.some(isSentryBundleFrame)
-			&& frames.every((f) => isSentryBundleFrame(f) || isOpaqueFrame(f))) {
-			delete exception.stacktrace;
-		}
+		dropSentryOnlyStack(exception);
 	} else {
 		event.message = `Misskey API エラー ${code}: ${message}`;
 	}
