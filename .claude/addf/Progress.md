@@ -843,3 +843,13 @@ Web（dev2、Playwright 390x844）でヘッダー・投稿フォーム・/share�
 **追記（OTA）**: オーナーがターミナルで 2 本実行。`2.0.2+ota.20261205.5`（production、新しいファイル 14,468 件・144MB）と
 `2.0.3+ota.20261205.1`（production、新しいファイル 3 件）。/check: iOS 2.0.2 (24) → .20261205.5、iOS 2.0.3 (25) → 2.0.3+ota.20261205.1、
 hold 中の iOS 27・Android 20006 → なし。ソースマップは両 release に 13 variant 分送信済み
+
+##### 2026-12-05 18:00 — shrimpia の variant を OTA で配信（14 本目）
+**やったこと**: 別セッションが shrimpia（mk.shrimpia.network、shrimpia/misskey。版 2026.11.1.sh-1）の variant を追加
+（c0823aa0ef、fork の ririca-main-shrimpia・base-shrimpia を push）。配信はクラシファイアに止められたため、オーナーがターミナルで 2 本実行:
+`2.0.2+ota.20261205.6` と `2.0.3+ota.20261205.2`（どちらも production、2.0.3 側の新しいファイルは 3 件・0.2MB）。
+/check: iOS 2.0.2 (24)・Android 20004 → .20261205.6、iOS 2.0.3 (25/26)・Android 20005 → 2.0.3+ota.20261205.2、
+hold 中の iOS 27・Android 20006 → hold。ソースマップは両 release に 14 variant 分送信済み。
+**次の自分へ**: 両ストアの審査結果待ち（App Store 2.0.3 ビルド 27・Play 20006）。承認後に hold を 1 プラットフォームずつ外し、
+App Store の評価のリセットが効いたかを確かめる。feat/share-timeline は次のストアのリリースでマージする。
+**気になっていること**: fish では `VAR=~/path` の `~` が展開されない（`env OTA_KEY_DIR=~/...` が ENOENT）。オーナーに渡すコマンドは `$HOME` で書く
