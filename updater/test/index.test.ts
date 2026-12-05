@@ -134,6 +134,21 @@ describe('/check', () => {
 		const res = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23&current=2.0.1%2Bota.20261204.2')).json();
 		expect(res).toMatchObject({ version: '2.0.1+ota.20261204.1', currentWithdrawn: true });
 	});
+	it('ストアの最新版を設定すると store を返し、外すと返さない', async () => {
+		const { env, adminToken } = fakeEnv();
+		const q = '/check?platform=ios&native=2.0.2&build=24';
+		expect(await (await call(env, 'GET', q)).json()).not.toHaveProperty('store');
+		await call(env, 'PUT', '/admin/config', { storeVersions: { ios: '2.0.3' } }, adminToken);
+		expect(await (await call(env, 'GET', q)).json()).toMatchObject({
+			version: null,
+			reason: 'none',
+			store: { version: '2.0.3', url: 'https://apps.apple.com/app/id1659214999' },
+		});
+		expect(await (await call(env, 'GET', '/check?platform=android&native=2.0.2&build=20004')).json()).not.toHaveProperty('store');
+		expect(await (await call(env, 'GET', '/admin/config', undefined, adminToken)).json()).toMatchObject({ storeVersions: { ios: '2.0.3', android: null } });
+		await call(env, 'PUT', '/admin/config', { storeVersions: { ios: null } }, adminToken);
+		expect(await (await call(env, 'GET', q)).json()).not.toHaveProperty('store');
+	});
 	it('引数が足りなければ 400', async () => {
 		const { env } = fakeEnv();
 		expect((await call(env, 'GET', '/check?platform=ios')).status).toBe(400);

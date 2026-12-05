@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideCheck, normalizeConfig, parseVersion, selectVariants, validateRelease } from '../src/release';
+import { decideCheck, normalizeConfig, parseVersion, selectVariants, storeFor, validateRelease } from '../src/release';
 import { DEFAULT_CONFIG, type Release } from '../src/types';
 
 const sha = (c: string) => c.repeat(64);
@@ -80,6 +80,27 @@ describe('decideCheck', () => {
 	it('返すときは variant の情報を付ける', () => {
 		expect(decideCheck(query, DEFAULT_CONFIG, releases).catalog?.default).toBe('2026.11.1');
 	});
+	it('ストアの最新版が設定されていなければ store を付けない', () => {
+		expect('store' in decideCheck(query, DEFAULT_CONFIG, releases)).toBe(false);
+	});
+	it('ストアの最新版をプラットフォームごとに付ける（緊急停止中・審査中・配る版が無いときも）', () => {
+		const config = normalizeConfig({ storeVersions: { ios: '2.0.3' } });
+		expect(decideCheck(query, config, releases).store).toEqual({ version: '2.0.3', url: 'https://apps.apple.com/app/id1659214999' });
+		expect('store' in decideCheck({ ...query, platform: 'android' }, config, releases)).toBe(false);
+		const held = normalizeConfig({ storeVersions: { ios: '2.0.3' }, holdBuilds: { ios: ['23'] } });
+		expect(decideCheck(query, held, releases)).toMatchObject({ version: null, reason: 'hold', store: { version: '2.0.3' } });
+		const paused = normalizeConfig({ storeVersions: { ios: '2.0.3' }, paused: true });
+		expect(decideCheck(query, paused, releases)).toMatchObject({ version: null, reason: 'paused', store: { version: '2.0.3' } });
+		expect(decideCheck({ ...query, native: '2.0.9' }, config, releases)).toMatchObject({ version: null, reason: 'none', store: { version: '2.0.3' } });
+	});
+});
+
+describe('storeFor', () => {
+	it('Android は Play のページを返す', () => {
+		const config = normalizeConfig({ storeVersions: { android: '2.0.3' } });
+		expect(storeFor(config, 'android')).toEqual({ version: '2.0.3', url: 'https://play.google.com/store/apps/details?id=space.riinswork.missririca' });
+		expect(storeFor(config, 'ios')).toBeNull();
+	});
 });
 
 describe('selectVariants', () => {
@@ -99,8 +120,14 @@ describe('normalizeConfig', () => {
 			paused: false,
 			holdBuilds: { ios: ['23', '24'], android: [] },
 			betaBuilds: { ios: [], android: [] },
+			storeVersions: { ios: null, android: null },
 		});
 		expect(normalizeConfig(null)).toEqual(DEFAULT_CONFIG);
+	});
+	it('ストアの最新版は major.minor.patch の形だけを受け付ける', () => {
+		expect(normalizeConfig({ storeVersions: { ios: '2.0.3', android: '2.0' } }).storeVersions).toEqual({ ios: '2.0.3', android: null });
+		expect(normalizeConfig({ storeVersions: { ios: '2.0.3+ota.20261205.1', android: 203 } }).storeVersions).toEqual({ ios: null, android: null });
+		expect(normalizeConfig({ storeVersions: 'x' }).storeVersions).toEqual({ ios: null, android: null });
 	});
 });
 

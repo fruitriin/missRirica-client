@@ -27,6 +27,18 @@ export interface UpdaterConfig {
 	holdBuilds: Record<Platform, string[]>;
 	/** beta の版も受け取るビルド番号（TestFlight / App Distribution のビルド） */
 	betaBuilds: Record<Platform, string[]>;
+	/**
+	 * ストアで公開中の最新版（major.minor.patch。プラットフォームごと）。設定されていれば /check の応答の store に載せ、
+	 * それより古い版の端末のシェルが「ストアの更新もあります」と知らせる。段階的公開のあいだは設定しない
+	 * （完全公開にしてから設定する。CLAUDE.repo.md のライブアップデートの節）
+	 */
+	storeVersions: Record<Platform, string | null>;
+}
+
+/** /check の応答の store（ストアで公開中の最新版と、そのストアのページ） */
+export interface StoreInfo {
+	version: string;
+	url: string;
 }
 
 /** manifest の断片 1 つ（シェルか variant 1 本）の要約 */
@@ -74,4 +86,11 @@ export const DEFAULT_CONFIG: UpdaterConfig = {
 	paused: false,
 	holdBuilds: { ios: [], android: [] },
 	betaBuilds: { ios: [], android: [] },
+	storeVersions: { ios: null, android: null },
+};
+
+/** ストアのページ（iOS は App Store の app ID 1659214999、Android は Play のパッケージ space.riinswork.missririca） */
+export const STORE_URLS: Record<Platform, string> = {
+	ios: 'https://apps.apple.com/app/id1659214999',
+	android: 'https://play.google.com/store/apps/details?id=space.riinswork.missririca',
 };

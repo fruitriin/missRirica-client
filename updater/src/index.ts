@@ -3,7 +3,8 @@
 //
 // 公開 API（シェルが呼ぶ。CORS は * — 中身は誰に見られても困らない公開物）:
 //   GET  /check?platform=&native=&build=&current=&channel=
-//        … 新しい版があれば版名と variant の情報（catalog）だけを返す。manifest は返さない
+//        … 新しい版があれば版名と variant の情報（catalog）だけを返す。manifest は返さない。
+//          ストアの最新版が設定されていれば store: { version, url } も返す（シェルが「ストアの更新もあります」と知らせる）
 //   POST /manifest { platform, native, build, channel, version, variants: [...] }
 //        … シェル＋指定した variant のファイルだけの manifest（Capacitor Updater の download() に渡す形）。
 //          /check と同じ判定（緊急停止・審査中のビルド・channel・取り下げ）を通った版だけを返す
@@ -19,7 +20,7 @@
 //   PUT  /admin/releases/<版名>                   … 版を登録する（断片が揃っているか確かめる）
 //   POST /admin/releases/<版名>/promote | withdraw | restore
 //   GET  /admin/releases?native=<ストアの版>        … 版の一覧
-//   GET  /admin/config ・ PUT /admin/config         … 緊急停止・審査中のビルド・beta のビルド
+//   GET  /admin/config ・ PUT /admin/config         … 緊急停止・審査中のビルド・beta のビルド・ストアの最新版
 // 管理 API は読んでから書く（版の一覧・設定）ので、配信のスクリプトを同時に動かさないこと（運用は 1 人の前提）
 
 import {

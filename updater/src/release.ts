@@ -1,6 +1,6 @@
 // 版の選び方（/check）と、版名・設定の検証。KV や R2 に触らない純粋な関数だけを置く
 
-import { DEFAULT_CONFIG, PLATFORMS, type Channel, type Platform, type Release, type UpdaterConfig } from './types';
+import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type Platform, type Release, type StoreInfo, type UpdaterConfig } from './types';
 
 /** 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1） */
 const VERSION_RE = /^(\d+\.\d+\.\d+)\+ota\.(\d{8})\.(\d{1,4})$/;
@@ -42,7 +42,20 @@ export function normalizeConfig(raw: unknown): UpdaterConfig {
 			if (Array.isArray(list)) config[key][platform] = list.map(String).filter(isBuild);
 		}
 	}
+	const store = r.storeVersions;
+	if (store != null && typeof store === 'object') {
+		for (const platform of PLATFORMS) {
+			const v = (store as Record<string, unknown>)[platform];
+			if (isNativeVersion(v)) config.storeVersions[platform] = v;
+		}
+	}
 	return config;
+}
+
+/** /check の応答に載せるストアの最新版。設定されていなければ null（応答に store を載せない） */
+export function storeFor(config: UpdaterConfig, platform: Platform): StoreInfo | null {
+	const version = config.storeVersions[platform];
+	return version == null ? null : { version, url: STORE_URLS[platform] };
 }
 
 /** 端末の情報（/check と /manifest の両方で受け取る） */
@@ -84,6 +97,11 @@ export interface CheckResult {
 	catalog?: Release['catalog'];
 	/** 返した版が受け取った channel（beta の端末に production の版を返すこともある） */
 	channel?: Channel;
+	/**
+	 * ストアで公開中の最新版（設定されているときだけ）。OTA の配信とは別の情報なので、緊急停止中・審査中のビルドにも返す。
+	 * 端末の版との比較はシェルが行う（このビルドの版より新しいかどうか）
+	 */
+	store?: StoreInfo;
 }
 
 /**
@@ -92,8 +110,15 @@ export interface CheckResult {
  * - beta の端末（query.channel が beta か、設定の betaBuilds に入っているビルド）は beta と production の最新、
  *   それ以外は production の最新を返す。取り下げた版は飛ばす
  * - 端末の今の版と同じでも version は返す（端末側で比べる。取り下げで古い版へ戻すときも同じ形）
+ * - ストアの最新版が設定されていれば store を付ける（緊急停止中・審査中のビルドにも）
  */
 export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
+	const store = storeFor(config, query.platform);
+	const result = decideRelease(query, config, releases);
+	return store == null ? result : { ...result, store };
+}
+
+function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
 	const currentRelease = query.current == null ? null : releases.find((r) => r.version === query.current);
 	const currentWithdrawn = currentRelease?.withdrawn === true;
 	const delivery = decideDelivery(query, config);
