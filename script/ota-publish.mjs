@@ -1,11 +1,14 @@
 // ライブアップデート（Plan 0017）の配信と運用。更新サーバーは updater/（Cloudflare Workers + R2 + KV）。
 //
 // 使い方（共通: --local は wrangler dev の http://localhost:8787、--remote は本番、--server <URL> で任意。
-//         管理 API のトークンは環境変数 OTA_ADMIN_TOKEN）
+//         管理 API のトークンは環境変数 OTA_ADMIN_TOKEN、無ければ ~/.keystores/missririca-ota/admin-token を読む）
+//   ふだんの配信は環境変数なしで `node script/ota-publish.mjs publish --remote --native <版> --promote --sentry` だけで動く
+//   （トークンと鍵は既定の場所 ~/.keystores/missririca-ota/ から読む。値は出力しない）
 //   node script/ota-publish.mjs publish --local|--remote [--key-dir <dir>] [--promote] [--variants a,b] [--native 2.0.1]
 //                                       [--version <版名>] [--dry-run] [--sentry]
 //       1. build-shell で .ota/staging/ に全 variant 入りの www を組む（shellVersion = 版名、updater.url = サーバー）
-//       2. シェルと variant ごとにファイルを分けてハッシュを取り、署名する（鍵は --key-dir か OTA_KEY_DIR。
+//       2. シェルと variant ごとにファイルを分けてハッシュを取り、署名する（鍵は --key-dir か OTA_KEY_DIR、
+//          どちらも無ければ ~/.keystores/missririca-ota/（ota-private.pem があるとき）。
 //          script/ota-keygen.mjs が作ったもの。署名は .ota/cache/ に覚え、次からは新しいファイルだけ署名する）
 //       3. R2 に無いファイルだけを上げ、manifest の断片と版のメタデータを登録する（既定は beta。--promote で production）
 //       4. Sentry のソースマップを版名の release で上げる手順を表示する（既定は送らない。--sentry で送る）
@@ -30,7 +33,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { publicKeyFingerprint } from './lib/ota-keys.mjs';
+import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir } from './lib/ota-keys.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PRODUCTION_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
@@ -61,8 +64,8 @@ function serverUrl() {
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 async function admin(method, path, body, contentType = 'application/json') {
-	const token = process.env.OTA_ADMIN_TOKEN;
-	if (token == null || token === '') fail('環境変数 OTA_ADMIN_TOKEN（更新サーバーの管理 API のトークン）がありません');
+	const token = resolveAdminToken();
+	if (token == null) fail(`更新サーバーの管理 API のトークンがありません（環境変数 OTA_ADMIN_TOKEN か ${join(defaultOtaDir(), 'admin-token')} に置いてください）`);
 	const headers = { Authorization: `Bearer ${token}` };
 	let payload = body;
 	if (body !== undefined && typeof body !== 'string' && !Buffer.isBuffer(body)) payload = JSON.stringify(body);
@@ -100,8 +103,8 @@ function loadKeys() {
 		if (flag('--remote')) fail('--plain（暗号化なし）は手元の確認用です。本番（--remote）には使えません');
 		return { keyId: 'plain', privateKey: null, aesKey: null, iv: null, sessionKey: null, fingerprint: 'plain' };
 	}
-	const keyDir = value('--key-dir') ?? process.env.OTA_KEY_DIR;
-	if (keyDir == null) fail('署名鍵のディレクトリを --key-dir か OTA_KEY_DIR で指定してください（script/ota-keygen.mjs が作ったもの）');
+	const keyDir = resolveKeyDir({ flagValue: value('--key-dir') });
+	if (keyDir == null) fail(`署名鍵のディレクトリを --key-dir か OTA_KEY_DIR で指定するか、${defaultOtaDir()} に置いてください（script/ota-keygen.mjs が作ったもの）`);
 	const privateKey = readFileSync(join(keyDir, 'ota-private.pem'), 'utf-8');
 	const session = JSON.parse(readFileSync(join(keyDir, 'ota-session.json'), 'utf-8'));
 	// 配信の鍵とアプリに入る公開鍵が違うと、配った版はすべて署名の検証で拒まれる。上げる前に止める

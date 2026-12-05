@@ -244,10 +244,15 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `script/ota-release-keys.json` に無ければ止まる（**開発用の鍵のままでは TestFlight に上げられない**）。
   `ota-publish.mjs` は鍵のディレクトリの公開鍵と capacitor.config.json の publicKey が違えば止まり、`--remote` では
   ota-release-keys.json に載った鍵しか使わない（`--plain` も使えない）
-- **配信の手順**（`OTA_ADMIN_TOKEN` に管理 API のトークン〔32 文字以上〕、`OTA_KEY_DIR` に鍵のディレクトリ。
-  管理 API は読んでから書くので、配信のスクリプトを同時に 2 つ動かさない）:
+- **配信の手順**（管理 API は読んでから書くので、配信のスクリプトを同時に 2 つ動かさない）:
+  - 管理 API のトークン（32 文字以上）と署名鍵は、既定の場所 `~/.keystores/missririca-ota/` から読む
+    （`admin-token` と `ota-private.pem`・`ota-public.pem`・`ota-session.json`）。環境変数 `OTA_ADMIN_TOKEN`・`OTA_KEY_DIR`
+    （と `--key-dir`）があればそちらを優先する。スクリプトはトークンや鍵の中身を出力しない
+  - ふだんの配信は `node script/ota-publish.mjs publish --remote --native <版> --promote --sentry` だけで動く
+    （環境変数を前に付けないので、許可のルールは `Bash(node script/ota-publish.mjs *)` で足りる）
   1. `npm run build:frontend` / variant のビルド済みの状態で `node script/ota-publish.mjs publish --remote`
-     （全 variant 入りの www を `.ota/staging` に組み、R2 に無いファイルだけを上げて beta に出す。`--dry-run` で大きさだけ見られる）
+     （全 variant 入りの www を `.ota/staging` に組み、R2 に無いファイルだけを上げて beta に出す。`--dry-run` で大きさだけ見られる。
+     beta を飛ばして production に出すなら上の `--promote` 付き）
   2. TestFlight / App Distribution の端末で確かめる（beta のビルドは `config --beta ios:<ビルド番号>` で登録する）
   3. `node script/ota-publish.mjs promote <版名> --remote` で production にも出す
   4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）
