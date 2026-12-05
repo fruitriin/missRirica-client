@@ -925,3 +925,9 @@ Sentry の見やすさの案（通信失敗のまとめ・culprit・短い題名
 2W（MkCondensedLine）→ アーカイブ。2R（補完の filter）は 24 を 2R へ統合。モバイルでもソースマップが当たるようになった（io のマップは粗い：sourcemapPathTransform）。
 **次の自分へ**: iOS 2.0.3 承認後に hold（ios:27・28）を外す。updater のデプロイ（ストアの欄）はオーナー確認待ち。本家への Issue: 補完（下書きあり）、RSS の 3 ファイル、チャット、MkCondensedLine。
 **気になっていること**: io のソースマップの精度
+
+##### 2026-12-06 02:50 — io の投稿フォームのアップロードが終わらない件（37b7252ed2）を OTA で配信
+**やったこと**: io の drive.ts の XHR が withCredentials=true（io 独自）→ misskey.io は ACAO * のみで応答が捨てられ、onerror が無いので止まる。
+シェルで XHR を包み、別オリジン宛ての withCredentials を外す。オーナーの「配っていいよ」で 2.0.2+ota.20261206.1 / 2.0.3+ota.20261206.1 を production に（ソースマップ 15 variant）。
+**次の自分へ**: オーナーの実機（iOS・misskey.io）でアップロードが終わるか確かめてもらう。iOS 2.0.3 承認後に hold（ios:27・28）を外す。updater のデプロイはオーナー確認待ち。
+**気になっていること**: WebKit での確認はまだ（Chromium のみ）
