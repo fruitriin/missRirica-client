@@ -135,7 +135,23 @@ function installGlobalListeners() {
 	});
 }
 
-export function initSentry({ release, environment }) {
+export function initSentry({ release, environment, feedbackOnly = false }) {
+	if (feedbackOnly) {
+		// エラー報告をオフにした端末で、利用者が「バグ報告・要望」を送るときだけ使う（2026-12-05）。
+		// エラー・操作の記録・セッション・ネイティブのクラッシュは送らず、送信ボタンを押したフィードバックだけを送る
+		Sentry.init({
+			dsn: DSN,
+			release,
+			environment,
+			sendDefaultPii: false,
+			enableNative: false,
+			enableAutoSessionTracking: false,
+			defaultIntegrations: false,
+			beforeSend: () => null,
+			beforeBreadcrumb: () => null,
+		}, SentryBrowser.init);
+		return;
+	}
 	installGlobalListeners();
 	Sentry.init({
 		dsn: DSN,
@@ -196,6 +212,35 @@ export function reportBootError({ details, host, variant, variantVersion }) {
 		scope.setExtra('details', details);
 		Sentry.captureMessage(`frontend の起動に失敗: ${variant}`);
 	});
+}
+
+const FEEDBACK_LABELS = { bug: 'バグ', request: '要望' };
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * Riricaメニューの「バグ報告・要望」を Sentry の User Feedback として送る（2026-12-05 オーナー案。問い合わせフォームの代わり）。
+ * エラーの issue 一覧には混ざらず、Feedback の受け箱に入る。種類は先頭の固定文言【バグ】【要望】とタグ feedback_kind で区別する。
+ * 返信先は任意で、メールの形なら email、それ以外（Misskey のアカウントなど）は name に入れる。
+ * 送れたら true（送信の完了を最大 8 秒待つ）
+ */
+export async function sendFeedback({ kind, title, body, contact, tags = {} }) {
+	const label = FEEDBACK_LABELS[kind] ?? FEEDBACK_LABELS.bug;
+	const heading = `【${label}】${String(title ?? '').trim()}`;
+	const text = String(body ?? '').trim();
+	const params = {
+		message: text === '' ? heading : `${heading}\n\n${text}`,
+		source: 'ririca-menu',
+		tags: { feedback_kind: kind in FEEDBACK_LABELS ? kind : 'bug', ...tags },
+	};
+	const reply = String(contact ?? '').trim();
+	if (EMAIL_RE.test(reply)) params.email = reply;
+	else if (reply !== '') params.name = reply;
+	Sentry.withScope((scope) => {
+		// 利用者を特定できる情報は付けない（返信先は本人が書いたものだけ）
+		scope.setUser({ ip_address: null });
+		SentryBrowser.captureFeedback(params, {}, scope);
+	});
+	return await Sentry.flush(8000);
 }
 
 export async function closeSentry() {

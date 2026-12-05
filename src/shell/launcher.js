@@ -54,22 +54,40 @@ const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報
 // バージョン不一致すら把握できなかった）。キーが無い＝一度も触っていない、なのでオンとして扱う
 // frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
 let sentryModule = null;
-async function startErrorReporting() {
-	if (localStorage.getItem(ERROR_REPORTING_KEY) === 'off' || sentryModule != null) return sentryModule;
+// エラー報告がオフの端末で「バグ報告・要望」を送るために、フィードバック専用で初期化したか
+let sentryFeedbackOnly = false;
+async function loadSentry({ feedbackOnly }) {
 	try {
-		sentryModule = await import('/sentry.js');
+		const mod = await import('/sentry.js');
 		let release = 'missririca';
 		try {
 			const assets = await (await fetch('/ririca-assets.json')).json();
 			release = `missririca@${assets.shellVersion}`;
 		} catch { /* 版が取れなくても送信はする */ }
 		const platform = window.Capacitor?.getPlatform?.() ?? 'web';
-		sentryModule.initSentry({ release, environment: platform });
+		mod.initSentry({ release, environment: platform, feedbackOnly });
+		sentryModule = mod;
+		sentryFeedbackOnly = feedbackOnly;
 	} catch (error) {
 		sentryModule = null;
 		console.log(`エラー報告の初期化に失敗しました: ${String(error)}`);
 	}
 	return sentryModule;
+}
+async function startErrorReporting() {
+	if (localStorage.getItem(ERROR_REPORTING_KEY) === 'off') return null;
+	if (sentryModule != null && !sentryFeedbackOnly) return sentryModule;
+	if (sentryModule != null) {
+		// フィードバック専用で初期化したあとにエラー報告をオンにした: 初期化し直す
+		await sentryModule.closeSentry();
+		sentryModule = null;
+	}
+	return loadSentry({ feedbackOnly: false });
+}
+// 「バグ報告・要望」の送信用。エラー報告がオンならそのまま、オフならフィードバックだけを送る形で初期化する
+async function sentryForFeedback() {
+	if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off') return startErrorReporting();
+	return sentryModule ?? loadSentry({ feedbackOnly: true });
 }
 startErrorReporting();
 // 版を問わず使うメタ情報（ririca-assets.json）。ライブアップデートの版では全 variant の情報と版名が入っている
@@ -1939,7 +1957,7 @@ function buildErrorReportingPanel() {
 	const details = document.createElement('details');
 	details.className = 'notify-default error-reporting';
 	const summary = document.createElement('summary');
-	summary.textContent = 'エラー報告';
+	summary.textContent = 'エラー報告・バグ報告・要望';
 	const row = document.createElement('label');
 	row.className = 'notify-style-row';
 	const cb = document.createElement('input');
@@ -1966,6 +1984,7 @@ function buildErrorReportingPanel() {
 			// 送信を止める（SDK の破棄は再起動で完了する）
 			if (sentryModule != null) await sentryModule.closeSentry();
 			sentryModule = null;
+			sentryFeedbackOnly = false;
 		}
 		testBtn.hidden = !cb.checked;
 	});
@@ -1980,8 +1999,86 @@ function buildErrorReportingPanel() {
 		status.textContent = 'テストのエラーを送りました';
 		window.setTimeout(() => { status.hidden = true; }, 1800);
 	});
-	details.append(summary, row, note, testBtn, status);
+	details.append(summary, row, note, testBtn, status, buildFeedbackForm());
 	return details;
+}
+
+/**
+ * 「バグ報告・要望」のフォーム（2026-12-05 オーナー案。問い合わせフォームの代わり）。
+ * Sentry の User Feedback で送る（entry.js の sendFeedback）。エラー報告をオフにしていても、送信ボタンを押したときだけ送る
+ */
+function buildFeedbackForm() {
+	const form = document.createElement('form');
+	form.className = 'feedback-form';
+	const heading = document.createElement('p');
+	heading.className = 'feedback-heading';
+	heading.textContent = 'バグ報告・要望を送る';
+	const kindRow = document.createElement('label');
+	kindRow.className = 'notify-style-row';
+	const kind = document.createElement('select');
+	for (const [value, text] of [['bug', 'バグ'], ['request', '要望']]) {
+		const option = document.createElement('option');
+		option.value = value;
+		option.textContent = text;
+		kind.appendChild(option);
+	}
+	kindRow.append('種類', kind);
+	const title = document.createElement('input');
+	title.type = 'text';
+	title.maxLength = 100;
+	title.required = true;
+	title.placeholder = 'タイトル（例: 通知をタップしても開かない）';
+	const body = document.createElement('textarea');
+	body.rows = 5;
+	body.maxLength = 4000;
+	body.placeholder = '内容（起きたこと・使っているサーバーなど）';
+	const contact = document.createElement('input');
+	contact.type = 'text';
+	contact.maxLength = 200;
+	contact.autocomplete = 'off';
+	contact.placeholder = '返信先（任意。メールか @user@server）';
+	const note = document.createElement('p');
+	note.className = 'notify-note';
+	note.textContent = '書いた内容と、アプリ・サーバーのバージョン、端末の種類を送ります（Sentry 経由）。返信が要るときだけ返信先を書いてください。エラー報告をオフにしていても送れます。';
+	const send = document.createElement('button');
+	send.type = 'submit';
+	send.className = 'launcher-primary';
+	send.textContent = '送る';
+	const status = document.createElement('p');
+	status.className = 'notify-status';
+	status.hidden = true;
+	form.addEventListener('submit', async (event) => {
+		event.preventDefault();
+		if (title.value.trim() === '') {
+			title.focus();
+			return;
+		}
+		document.activeElement?.blur?.();
+		send.disabled = true;
+		status.hidden = false;
+		status.textContent = '送っています…';
+		let sent = false;
+		try {
+			const mod = await sentryForFeedback();
+			sent = mod != null && await mod.sendFeedback({
+				kind: kind.value,
+				title: title.value,
+				body: body.value,
+				contact: contact.value,
+			});
+		} catch { /* 下で失敗として出す */ }
+		send.disabled = false;
+		if (sent) {
+			title.value = '';
+			body.value = '';
+			status.textContent = '送りました。ありがとうございます';
+			window.setTimeout(() => { status.hidden = true; }, 3000);
+		} else {
+			status.textContent = '送れませんでした。通信できる状態でもう一度送ってください';
+		}
+	});
+	form.append(heading, kindRow, title, body, contact, note, send, status);
+	return form;
 }
 
 function buildNotifyDefaultPanel() {

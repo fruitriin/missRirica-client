@@ -1124,3 +1124,38 @@
 	font: inherit;
 	max-width: 70%;
 }
+
+/* 「バグ報告・要望」のフォーム（エラー報告のパネルの中。2026-12-05） */
+.feedback-form {
+	display: grid;
+	gap: 8px;
+	margin-top: 16px;
+	padding-top: 12px;
+	border-top: 1px solid #3c4a39;
+}
+
+.feedback-heading {
+	margin: 0;
+	font-weight: 600;
+	color: #b9c4b4;
+}
+
+.feedback-form input,
+.feedback-form textarea {
+	display: block;
+	width: 100%;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	border: 1px solid #4a5a4e;
+	border-radius: 8px;
+	background: #16211a;
+	color: inherit;
+	font: inherit;
+	font-size: 16px; /* iOS のフォーカス時ズームを防ぐ */
+	resize: vertical;
+}
+
+.feedback-form .notify-note,
+.feedback-form .notify-status {
+	margin: 0;
+}
