@@ -918,3 +918,10 @@ Sentry の見やすさの案（通信失敗のまとめ・culprit・短い題名
 **次の自分へ**: updater のデプロイ（store の欄）はオーナー確認待ち。2.0.3 が両ストアで完全公開になったら hold を外し `config --remote --store ios:2.0.3 --store android:2.0.3`。
 モバイルのイベントでソースマップが当たるか・[通信] などの題名・screen タグを確かめる。通信失敗の fingerprint が変わったので 15・28・2Q などは新しい issue に移る。
 **気になっていること**: 画面のエラーには [画面のエラー] を付けていない（型を変えると既存の issue が割れるため。オーナーに確認）
+
+##### 2026-12-06 02:30 — Android 2.0.3 公開後の hold 外し・新着 4 件
+**やったこと**: Android 2.0.3（20006）が公開済みなのに hold が残り同梱のまま動いていた → `--unhold android:20006`（/check で .20261205.3）。iOS 27・28 はレビュー中で hold のまま。
+1Q を --in .7 で解決。新着 4 件はどれも本家の画面の不具合: 2Y（チャットの部屋が KeepAlive で残り scrollTop の null、W と同じ）・2V（statusbar-rss が fetch-rss の 422 を確かめず shuffle）・
+2W（MkCondensedLine）→ アーカイブ。2R（補完の filter）は 24 を 2R へ統合。モバイルでもソースマップが当たるようになった（io のマップは粗い：sourcemapPathTransform）。
+**次の自分へ**: iOS 2.0.3 承認後に hold（ios:27・28）を外す。updater のデプロイ（ストアの欄）はオーナー確認待ち。本家への Issue: 補完（下書きあり）、RSS の 3 ファイル、チャット、MkCondensedLine。
+**気になっていること**: io のソースマップの精度
