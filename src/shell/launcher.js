@@ -15,6 +15,7 @@
 import { setupAndroidBackButton } from './back-button.js';
 import { setupAndroidClipboardRead } from './clipboard.js';
 import { instanceRewrite } from './instance-path.js';
+import { pathAfterAccountSwitch } from './account-switch.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
@@ -1248,6 +1249,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			},
 			switchAccount(id) {
 				if (!loadAccounts().some((a) => a.id === id)) return false;
+				leaveAccountPrivatePage(id);
 				localStorage.setItem(ACTIVE_KEY, id);
 				sessionStorage.removeItem(VISITOR_KEY);
 				location.reload();
@@ -2510,10 +2512,31 @@ function openNotifySettingsFor(entryId) {
 	item.scrollIntoView({ block: 'start' });
 }
 
+// アカウントを切り替えてリロードする前に、切り替え先で開けない見込みの画面（アンテナ・リスト・チャットのルーム、
+// 別のサーバーならノートやユーザーも）にいたらタイムラインへ戻す（account-switch.js。2026-12-05 オーナーの提案）
+function leaveAccountPrivatePage(toId) {
+	try {
+		const accounts = loadAccounts();
+		const fromId = localStorage.getItem(ACTIVE_KEY);
+		const visitorInstance = sessionStorage.getItem(VISITOR_KEY);
+		const fromInstanceUrl = visitorInstance ?? accounts.find((a) => a.id === fromId)?.instanceUrl ?? null;
+		const toInstanceUrl = accounts.find((a) => a.id === toId)?.instanceUrl ?? null;
+		const currentPath = `${location.pathname}${location.search}${location.hash}`;
+		const next = pathAfterAccountSwitch({
+			currentPath,
+			fromInstanceUrl,
+			toInstanceUrl,
+			sameAccount: visitorInstance == null && fromId === toId,
+		});
+		if (next !== currentPath) history.replaceState(null, '', next);
+	} catch { /* 判断できなければ今の画面のまま開き直す */ }
+}
+
 // 台帳のアカウントを使用中にして Misskey を開く（切替はリロード方式。今の URL のまま開き直すので、
-// Misskey の設定画面から来たときはその画面へ戻る）
+// Misskey の設定画面から来たときはその画面へ戻る。切り替え先で開けない画面ならタイムラインへ戻す）
 function openAccount(entryId) {
 	document.activeElement?.blur?.();
+	leaveAccountPrivatePage(entryId);
 	localStorage.setItem(ACTIVE_KEY, entryId);
 	sessionStorage.removeItem(VISITOR_KEY);
 	location.reload();
