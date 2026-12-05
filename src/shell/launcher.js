@@ -1445,7 +1445,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// 同パスへ1回だけ差し替える（<img> の表示に CORS は不要）。
 		// 本文中のメンションのアイコン（MkMention.vue の /avatar/@<user>@<host>。インスタンスが
 		// 実際の画像へリダイレクトする）も同じくルート相対なので、ここで一緒に救う（2026-12-04 オーナー報告）
-		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/emoji/') || p.startsWith('/avatar/');
+		// /client-assets/ は www に同梱している（build-shell）が、サーバー独自の素材など同梱に無いものはここで救う
+		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/emoji/') || p.startsWith('/avatar/') || p.startsWith('/client-assets/');
 		window.addEventListener('error', (e) => {
 			const img = e.target;
 			if (img == null || img.tagName !== 'IMG') return;

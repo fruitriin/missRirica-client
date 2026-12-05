@@ -13,6 +13,7 @@
 // 書き換え、「variant サブツリーのルートは /vite/<flavor>/」として完結させる。
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -213,6 +214,58 @@ await esbuild.build({
 		console.log('  emoji-assets: twemoji / fluent-emoji を同梱');
 	} else {
 		console.warn('  emoji-assets が見つかりません（絵文字は launcher.js の救済でインスタンスから取得します）');
+	}
+}
+
+// frontend の静的素材（/client-assets/。効果音 sounds/・ゲームの画像 drop-and-fusion/・チュートリアルの画像・
+// dummy.png など）の同梱（2026-12-05、Sentry MISSRIRICA-1W・1X）。本家ではサーバーが packages/frontend/assets を
+// /client-assets/ で配るが、standalone ではシェルのオリジンに来て 404 になり、効果音の decodeAudioData や
+// バブルゲームの drawImage が失敗していた。接続先の /client-assets/ には CORS の許可が無いので fetch では取れない。
+// fork が足した素材（io の sounds/flush.mp3 など）も拾えるよう、全 variant の ririca-main-<flavor> の
+// packages/frontend/assets を既定 variant → ほかの順に重ねる（先に入れたファイルは上書きしない）。
+// submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ
+{
+	const assetsCache = join(frontendsDir, 'client-assets');
+	const misskeyDir = join(repoRoot, 'misskey');
+	const latestUpstream = flavorNames.filter((n) => /^\d{4}\./.test(n))
+		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
+	const order = [latestUpstream, ...flavorNames.filter((n) => n !== latestUpstream)].filter((n) => n != null);
+	const resolveRef = (flavor) => {
+		for (const ref of [`refs/heads/ririca-main-${flavor}`, `refs/remotes/origin/ririca-main-${flavor}`]) {
+			try {
+				execFileSync('git', ['-C', misskeyDir, 'rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
+				return ref;
+			} catch { /* 次の候補 */ }
+		}
+		return null;
+	};
+	const staging = join(frontendsDir, '.client-assets-staging');
+	rmSync(staging, { recursive: true, force: true });
+	const merged = [];
+	for (const flavor of order) {
+		const ref = resolveRef(flavor);
+		if (ref == null) continue;
+		const extracted = join(staging, '.extract', flavor);
+		mkdirSync(extracted, { recursive: true });
+		try {
+			const tar = execFileSync('git', ['-C', misskeyDir, 'archive', '--format=tar', ref, 'packages/frontend/assets'], { maxBuffer: 512 * 1024 * 1024 });
+			execFileSync('tar', ['-x', '-C', extracted], { input: tar });
+		} catch {
+			continue;
+		}
+		cpSync(join(extracted, 'packages', 'frontend', 'assets'), join(staging, 'assets'), { recursive: true, force: false, errorOnExist: false });
+		merged.push(flavor);
+	}
+	if (merged.length > 0) {
+		rmSync(assetsCache, { recursive: true, force: true });
+		cpSync(join(staging, 'assets'), assetsCache, { recursive: true });
+	}
+	rmSync(staging, { recursive: true, force: true });
+	if (existsSync(assetsCache)) {
+		cpSync(assetsCache, join(wwwDir, 'client-assets'), { recursive: true });
+		console.log(`  client-assets: 同梱（${merged.length > 0 ? merged.join(',') : 'キャッシュ'} の素材）`);
+	} else {
+		console.warn('  client-assets が見つかりません（画像は launcher.js の救済でインスタンスから取得します。効果音は鳴りません）');
 	}
 }
 
