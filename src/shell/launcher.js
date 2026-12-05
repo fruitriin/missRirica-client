@@ -33,7 +33,9 @@ import {
 	resetToBuiltin,
 	serverCatalog,
 	startLiveUpdate,
+	storeUpdate,
 } from './live-update.js';
+import { shouldShowStoreNotice } from './store-update.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -49,6 +51,8 @@ const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
 const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（Plan 0013。2026-12-04 に既定オンへ変更）
 const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
+const STORE_NOTICE_DISMISSED_KEY = 'ririca:storeNoticeDismissed'; // ストアの更新のお知らせを「閉じる」で閉じた版
+const STORE_NOTICE_SHOWN_KEY = 'ririca:storeNoticeShown'; // 同じ起動のあいだに出した版（sessionStorage。再起動で消える）
 
 // エラー報告（Plan 0013）。オフにしていなければ SDK（/sentry.js）を読み込んで初期化する。
 // 既定はオン（2026-12-04 オーナー判断。オプトインでは報告がほぼ届かず、同梱の更新に必要な
@@ -118,7 +122,54 @@ assetsPromise.then((assets) => startLiveUpdate({
 	toast: (body, options) => showSystemToast(body, options),
 	isMisskeyScreen: () => showingMisskey,
 	loadAccounts: () => loadAccounts(),
-})).catch((error) => console.log(`ライブアップデートの準備に失敗しました: ${String(error)}`));
+	onStoreInfo: () => refreshStoreNotice(),
+})).then(() => {
+	// 前回の /check で覚えたストアの版でも知らせる（/check は 1 時間に 1 回までなので、起動直後に来ないことがある）。
+	// ほかの案内（エラー報告・報告先）と重ならないよう少し遅らせる
+	window.setTimeout(() => refreshStoreNotice(), 5000);
+}).catch((error) => console.log(`ライブアップデートの準備に失敗しました: ${String(error)}`));
+
+// ストアの更新のお知らせ（2026-12-05、オーナーの依頼）。ストアにこの端末より新しい版があれば知らせる。
+// ライブアップデートでは届かないネイティブの修正（2.0.2 の一部の端末が OTA を取り込めない不具合など）を、
+// ストアから入れてもらうため。シェルの新機能だが、ストアの更新を促すものなので OTA でも配る（CLAUDE.repo.md）。
+// 「閉じる」を押した版ではもう出さない。同じ起動のあいだは一度だけ。Riricaメニューの版の下には常に出す
+const STORE_NAMES = { ios: 'App Store', android: 'Google Play' };
+/** ストアのページを開く（_blank は Capacitor がシステムに渡す。iOS は App Store、Android は Play ストアのアプリが開く） */
+function openStorePage(url) {
+	window.open(url, '_blank', 'noopener');
+}
+async function refreshStoreNotice() {
+	let update = null;
+	try { update = await storeUpdate(); } catch { update = null; }
+	renderStoreLine(update);
+	let dismissedVersion = null;
+	let shownVersion = null;
+	try {
+		dismissedVersion = localStorage.getItem(STORE_NOTICE_DISMISSED_KEY);
+		shownVersion = sessionStorage.getItem(STORE_NOTICE_SHOWN_KEY);
+	} catch { /* 読めなければ出す */ }
+	if (!shouldShowStoreNotice(update, { dismissedVersion, shownVersion })) return;
+	try { sessionStorage.setItem(STORE_NOTICE_SHOWN_KEY, update.version); } catch { /* 覚えられなくても出す */ }
+	const storeName = STORE_NAMES[window.Capacitor?.getPlatform?.()] ?? 'ストア';
+	showSystemToast(`${storeName} に MissRirica の新しい版（${update.version}）があります。ストアから更新してください（お使いの版は ${update.native}）`, {
+		actionLabel: 'ストアを開く',
+		onAction: () => openStorePage(update.url),
+		secondaryLabel: '閉じる',
+		onSecondary: () => {
+			try { localStorage.setItem(STORE_NOTICE_DISMISSED_KEY, update.version); } catch { /* 覚えられなければ次の起動でもう一度出る */ }
+		},
+		duration: 30_000,
+	});
+}
+/** Riricaメニューの版の下に「ストアに 2.0.3 があります」を出す（閉じたあとも出す。押すとストアを開く） */
+function renderStoreLine(update) {
+	const el = document.getElementById('launcher-store');
+	if (el == null) return;
+	el.hidden = update == null;
+	if (update == null) return;
+	el.textContent = `ストアに ${update.version} があります（お使いの版は ${update.native}）`;
+	el.onclick = () => openStorePage(update.url);
+}
 // エラー報告に今のバンドルの版（同梱か OTA か）を付ける
 // （同梱の版の版名は ririca-assets.json の shellVersion なので、読み終えてから付ける）
 assetsPromise.catch(() => null).then(() => bundleInfo())
@@ -543,17 +594,31 @@ function showSystemToast(body, options = {}) {
 	bodyEl.className = 'toast-body';
 	bodyEl.textContent = body;
 	textBox.append(header, bodyEl);
+	// 操作のボタン（主: actionLabel / onAction、副: secondaryLabel / onSecondary。押すとトーストを閉じる）
+	const actions = [];
 	if (typeof options.actionLabel === 'string' && typeof options.onAction === 'function') {
+		actions.push({ label: options.actionLabel, onClick: options.onAction, className: 'toast-action' });
+	}
+	if (typeof options.secondaryLabel === 'string' && typeof options.onSecondary === 'function') {
+		actions.push({ label: options.secondaryLabel, onClick: options.onSecondary, className: 'toast-action secondary' });
+	}
+	if (actions.length > 0) {
 		el.classList.add('has-action');
-		const action = document.createElement('button');
-		action.type = 'button';
-		action.className = 'toast-action';
-		action.textContent = options.actionLabel;
-		action.addEventListener('click', () => {
-			el.classList.remove('visible');
-			options.onAction();
-		});
-		textBox.append(action);
+		const row = document.createElement('div');
+		row.className = 'toast-actions';
+		for (const { label, onClick, className } of actions) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = className;
+			button.textContent = label;
+			button.addEventListener('click', () => {
+				el.classList.remove('visible');
+				window.setTimeout(() => el.remove(), 400);
+				onClick();
+			});
+			row.append(button);
+		}
+		textBox.append(row);
 	}
 	el.append(icon, textBox);
 	// 複数のトーストが同時に出ても重ならないよう、縦に積むコンテナに入れる
@@ -3263,6 +3328,7 @@ async function renderBundleVersion() {
 	await assetsPromise.catch(() => null); // startLiveUpdate が版の情報を受け取ってから読む
 	const bundle = await bundleInfo();
 	bundleVersionEl.textContent = `アプリの版: ${bundle.version ?? '?'}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`;
+	storeUpdate().then(renderStoreLine).catch(() => renderStoreLine(null));
 	if (bundleVersionEl.dataset.bound) return;
 	bundleVersionEl.dataset.bound = '1';
 	bundleVersionEl.addEventListener('click', async () => {

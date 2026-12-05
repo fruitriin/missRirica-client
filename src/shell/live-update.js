@@ -9,7 +9,11 @@
 //   - Misskey の画面で取得し終えたら System Message で知らせ、「今すぐ再読み込み」で set()（自動ではリロードしない）
 //   - 新しいサーバーで手元にない variant が要るときは、その variant を足した版を取得して set() で開き直す
 //   - 古い版は delete() で消し、今の版とひとつ前の版（と次の版）だけを残す
+//   - /check の応答の store（ストアで公開中の最新版）を覚えておき、端末の版より新しければ launcher.js が知らせる
+//     （storeUpdate()。ストアの更新のお知らせ、2026-12-05）
 // 版の情報やタイミングの記録はすべて ririca: 接頭辞の localStorage に置く（サーバー別プロファイルの対象外）
+
+import { parseStoreInfo, storeUpdateFor } from './store-update.js';
 
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
 const CATALOG_KEY = 'ririca:otaCatalog'; // { version, native, catalog } … 最後の /check の結果
@@ -20,6 +24,7 @@ const VARIANT_USAGE_KEY = 'ririca:variantLastUsed'; // { [variant]: 最後に使
 const CHANNEL_KEY = 'ririca:otaChannel'; // 'beta' にすると beta の版も受け取る（開発・試験用）
 const PENDING_RESET_KEY = 'ririca:otaPendingReset'; // 取り下げで戻す先が無いとき、裏に回ったら同梱へ戻す
 const FAILED_KEY = 'ririca:otaFailed'; // 起動に失敗して前の版へ戻された版名（同じ版を取り直さない）
+const STORE_KEY = 'ririca:storeLatest'; // { platform, version, url } … 最後の /check の store（無ければ消す）
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const VARIANT_GRACE_MS = 30 * 24 * 60 * 60 * 1000; // 使わなくなってから 30 日は手元に残す
@@ -40,7 +45,7 @@ function writeJson(key, value) {
 	try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 保存できなくても続ける */ }
 }
 
-let deps = null; // { assets, toast, isMisskeyScreen, loadAccounts }
+let deps = null; // { assets, toast, isMisskeyScreen, loadAccounts, onStoreInfo }
 let checking = null;
 // 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
 const protectedIds = new Set();
@@ -152,7 +157,27 @@ async function callCheck() {
 	if (!res.ok) return null;
 	const body = await res.json();
 	if (body.version != null && body.catalog != null) writeJson(CATALOG_KEY, { version: body.version, native: device.native, catalog: body.catalog });
+	// ストアの最新版（設定が外されたら消す）。知らせるかどうかは launcher.js が storeUpdate() で決める
+	const store = parseStoreInfo(body.store, device.platform);
+	if (store != null) writeJson(STORE_KEY, { platform: device.platform, ...store });
+	else localStorage.removeItem(STORE_KEY);
+	try { deps?.onStoreInfo?.(); } catch { /* お知らせを出せなくても更新の確認は続ける */ }
 	return { ...body, current };
+}
+
+/**
+ * ストアにこの端末のネイティブの版より新しい版があれば { version, url, native }、無ければ null。
+ * 最後の /check の結果を使う（/check は 1 時間に 1 回までなので、その間は覚えた値で判断する）
+ */
+export async function storeUpdate() {
+	if (!isNative()) return null;
+	const saved = readJson(STORE_KEY, null);
+	const platform = window.Capacitor.getPlatform();
+	if (saved == null || saved.platform !== platform) return null;
+	const store = parseStoreInfo(saved, platform);
+	const { native } = await nativeInfo().catch(() => ({ native: null }));
+	const update = storeUpdateFor(native, store);
+	return update == null ? null : { ...update, native };
 }
 
 /** 版を取得する（シェル＋variants）。成功したら BundleInfo を返す */
