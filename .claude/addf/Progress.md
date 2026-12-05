@@ -878,3 +878,9 @@ scrubUrl が相対 URL のクエリを素通し・`http.query` も伏せてい�
 **次の自分へ**: ネイティブの変更なので OTA では配れない。App Store 2.0.3（ビルド 27）は WAITING_FOR_REVIEW。取り下げてビルド 28 で出し直すかはオーナー判断。
 実機で撮影と許可の文言を確かめる。シェルの修正 5 コミットの OTA もオーナー実行待ち。
 **気になっていること**: Android の QR コード読み取りは manifest に CAMERA が無く動かない見込み（未確認）
+
+##### 2026-12-05 20:15 — App Store 2.0.3 をビルド 28 で出し直し
+**やったこと**: 27 の提出を `asc review submissions-cancel` で取り下げ（DEVELOPER_REJECTED）、fastlane でビルド 28（カメラの文言＋シェルの修正 5 コミット同梱）。
+オーナー実機でカメラ起動を確認。28 を紐付け、validate（blocking 0、既知の警告のみ）→ submit（4e791f91…、WAITING_FOR_REVIEW）。OTA の hold に ios:28 を追加。
+**次の自分へ**: 承認後に hold（ios:27・28 / android:20006）を外す。シェルの修正の OTA（--native 2.0.2・2.0.3）はオーナー実行待ち。評価のリセットが効いたか確かめる。
+**気になっていること**: Android の Play 20006 にはカメラの文言は無関係（Android は落ちない）だが、シェルの修正は同梱されていない
