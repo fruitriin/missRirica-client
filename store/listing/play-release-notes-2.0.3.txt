@@ -1,0 +1,16 @@
+<ja-JP>
+・Riricaメニューの「エラー報告・バグ報告・要望」から、バグの報告や要望を開発者に送れるようになりました
+・効果音や一部の画像（ゲーム・チュートリアルなど）が読み込めなかった不具合を直しました
+・misskey.io に接続できないことがある不具合を直しました
+・アカウントを切り替えたとき、切り替え先で開けない画面（アンテナ・リストなど）ならタイムラインに戻すようにしました
+・アプリの更新のあと、新しい画面のデータをすぐに取得するようにしました
+・Android: 投稿画面などで貼り付けができなかった不具合を直しました
+</ja-JP>
+<en-US>
+- Send bug reports and feature requests to the developer from "Error reports, bugs & requests" in the Ririca menu
+- Fixed sound effects and some images (games, tutorials) failing to load
+- Fixed an issue that could prevent connecting to misskey.io
+- After switching accounts, screens the new account can't open (antennas, lists, etc.) now go back to the timeline
+- After an app update, the latest screens are fetched right away
+- Android: fixed pasting not working in the post form and elsewhere
+</en-US>

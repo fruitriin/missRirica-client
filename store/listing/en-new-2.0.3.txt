@@ -1,0 +1,6 @@
+- Send bug reports and feature requests to the developer from "Error reports, bugs & requests" in the Ririca menu
+- Fixed sound effects and some images (games, tutorials) failing to load
+- Fixed an issue that could prevent connecting to misskey.io
+- After switching accounts, screens the new account can't open (antennas, lists, etc.) now go back to the timeline
+- After an app update, the latest screens are fetched right away
+- Android: fixed pasting not working in the post form and elsewhere
