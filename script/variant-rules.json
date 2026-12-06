@@ -3,7 +3,7 @@
 	"rules": [
 		{ "match": "MISTEMS", "variant": "mistems", "note": "mistems/mistems（例: 2026.12.0-alpha.2-MISTEMS.125）" },
 		{ "match": "-(io|mhq)([.\\d-]|$)", "variant": "io", "note": "MisskeyIO/misskey。version の接尾辞は時期により -io / -mhq" },
-		{ "match": "-tempura", "variant": "tempura", "note": "lqvp/misskey-tempura（例: 2026.11.1-tempura-2.0.27-dev）" },
+		{ "match": "-tempura", "variant": "tempura", "note": "lqvp/misskey-tempura の master（リリース。misskey.vip。例: 2026.11.1-tempura-2.0.29、develop は 2.0.30-dev）" },
 		{ "match": "-vrtl", "variant": "anatawa12", "note": "anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）" },
 		{ "match": "-yami-", "variant": "yami", "note": "yamisskey-dev/yamisskey（やみすきー yami.ski。例: 2026.11.1-yami-1.9.41）" },
 		{ "match": "[.-]sh[.-]\\d", "variant": "shrimpia", "note": "shrimpia/misskey（シュリンピア帝国 mk.shrimpia.network。例: 2026.11.1.sh-1、旧 2026.7.0-sh.1）" },
@@ -11,13 +11,18 @@
 		{ "match": "-nijimiss\\.", "variant": "nijimiss", "note": "TeamNijimiss/misskey（にじみす nijimiss.moe。2025.4.1 ベースの旧い版で、起動の手前は script/legacy-frontend-loader.mjs が用意する。例: 2025.4.1-nijimiss.7-13fa15e96a）" },
 		{ "match": "-ikaskey([.\\d-]|$)", "variant": "ikaskey", "note": "sasagar/misskey（いかすきー ikaskey.bktsk.com。例: 2026.10.1-ikaskey）" },
 		{ "match": "-mashiro\\.", "variant": "mashiro", "note": "AyumuNekozuki/misskey の main_mashiro-site（mi.mashiro.site。例: 2026.11.0-mashiro.9）" },
-		{ "match": "-hanami\\.", "variant": "hanami", "note": "hanamisskey/misskey（はなみすきー misskey.flowers。例: 2026.11.1-hanami.29936+2b22843f33。standalone では独自の LP の代わりに本家の入口を出す手直しを統合ブランチに積んでいる）" },
+		{ "match": "-hanami\\.", "variant": "hanami", "note": "hanamisskey/misskey（はなみすきー misskey.flowers。例: 2026.11.1-hanami.29936+2b22843f33。standalone では独自の LP の代わりに本家の入口を出す手直しと、版を hanami の名乗り〔-hanami.<コミット数>〕に合わせるコミットを統合ブランチに積んでいる）" },
 		{ "match": "-juice\\+", "variant": "juice", "note": "misskey-juice/misskey-juice（mk-juice.dev。例: 2026.11.1-juice+5.1）" },
 		{ "match": "-kakurega\\.", "variant": "kakurega", "note": "hideki0403/kakurega.app（misskey.yukineko.me。例: 2026.11.1-kakurega.1.45.1）" },
 		{ "match": "-kinel\\.", "variant": "kinel", "note": "niri-la/misskey.niri.la（misskey.niri.la。例: 2026.11.1-kinel.1）" },
 		{ "match": "-pie-\\d", "variant": "pie", "note": "grapeapple0/misskey（misskey.04.si。例: 2026.11.1-pie-3.7.3）" },
 		{ "match": "-voskey([.\\d-]|$)", "variant": "voskey", "note": "icalo35/voskey（voskey.icalo.net。例: 2026.11.1-voskey）" },
-		{ "match": "\\.md-\\d", "variant": "design", "note": "kiyo4act/misskey.design の main（misskey.design。例: 2026.11.1.md-2.3）" }
+		{ "match": "\\.md-\\d", "variant": "design", "note": "kiyo4act/misskey.design の main（misskey.design。例: 2026.11.1.md-2.3）" },
+		{ "match": "-inokashiraskey\\.", "variant": "inokashiraskey", "note": "huideyeren/misskey の main（inokashiraskey.jp。例: 2026.11.1-inokashiraskey.1）" },
+		{ "match": "-haibala([.\\d-]|$)", "variant": "haibala", "note": "haibalaryo/misskey の master（msky.haibala.com。2025.12.2 ベース。例: 2025.12.2-haibala）" },
+		{ "match": "-square\\.", "variant": "square", "note": "yuriha-chan/misskey の yuriha-master（misskey-square.net。例: 2026.11.0-square.0）" },
+		{ "match": "-mewl\\.", "variant": "mewl", "note": "m-hayabusa/misskey の vmimi_nasubi（virtualkemomimi.net。例: 2026.11.1-mewl.4。サーバーは公開のブランチ〔mewl.0〕より先の番号を名乗る）" },
+		{ "match": "^\\d{4}-\\d+\\.\\d+-Fix\\d", "variant": "signalsky", "note": "Gingarenpo/Signalsky の develop（signalskey.signal-st.com。2025.9 ベースで、版は「年-月.パッチ-Fix<n>」の形。例: 2025-9.0-Fix0）" }
 	],
 	"quirks": {
 		"tempura": ["dom-content-loaded"]

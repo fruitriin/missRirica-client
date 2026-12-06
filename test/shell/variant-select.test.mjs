@@ -182,3 +182,46 @@ test('版の不一致の判定: ハッシュと io / mhq の違いは同じ版�
 	assert.equal(sameServerVersion('2026.12.0-alpha.2-MISTEMS.125', '2026.12.0-alpha.2-MISTEMS.125'), true);
 	assert.equal(sameServerVersion('', '2026.11.1'), false);
 });
+
+test('2026-12-07 に足した fork 5 本（inokashiraskey・haibala・square・mewl・signalsky）の版の文字列を選ぶ', () => {
+	const forks = ['inokashiraskey', 'haibala', 'square', 'mewl', 'signalsky'];
+	const names = [...ALL, 'yami', 'shrimpia', 'maniakey', 'nijimiss', 'hanami', 'design', ...forks];
+	const cases = [
+		['2026.11.1-inokashiraskey.1', 'inokashiraskey'],
+		['2025.12.2-haibala', 'haibala'],
+		['2025.12.2-haibala.1', 'haibala'],
+		['2026.11.0-square.0', 'square'],
+		['2026.11.1-square.0', 'square'],
+		['2026.11.1-mewl.4', 'mewl'],
+		['2026.11.1-mewl.0', 'mewl'],
+		['2025-9.0-Fix0', 'signalsky'],
+		['2025-3.0-Fix2', 'signalsky'],
+	];
+	for (const [version, expected] of cases) {
+		assert.equal(recommendVariant(version, table.rules, names), expected, version);
+	}
+	// 既存の fork と本家の版は巻き込まない
+	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.1-hanami.29936+2b22843f33', table.rules, names), 'hanami');
+	assert.equal(recommendVariant('2026.11.1.md-2.3', table.rules, names), 'design');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2025-9.0-Fix0', table.rules, ALL), '2026.11.1');
+});
+
+test('「年-月.パッチ」の形の版も近い版の判定で年.月.パッチとして読む', () => {
+	// 以前は読めずに本家の最新（2026.11.1）へ倒れていた
+	assert.equal(recommendVariant('2025-9.0', table.rules, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2026-6.0-beta', table.rules, ALL), '2026.6.0');
+	assert.equal(recommendVariant('2026-10.1', table.rules, ALL), '2026.10.1');
+	// 近い版に 2025.9 があればそれを選ぶ
+	assert.equal(recommendVariant('2025-9.0', table.rules, ['2025.9.0', '2026.11.1']), '2025.9.0');
+});
+
+test('版の不一致の判定: hanami はハッシュを外した -hanami.<コミット数> で比べる', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	// シェルは variant の版（2026.11.1-hanami.29936-ririca.0）から -ririca.N 以降を外して比べる
+	assert.equal(sameServerVersion('2026.11.1-hanami.29936+2b22843f33', '2026.11.1-hanami.29936'), true);
+	assert.equal(sameServerVersion('2026.11.1-hanami.29937+0b09be98b5', '2026.11.1-hanami.29936'), false);
+	assert.equal(sameServerVersion('2025-9.0-Fix0', '2025-9.0-Fix0'), true);
+	assert.equal(sameServerVersion('2025.12.2-haibala', '2025.12.2-haibala'), true);
+});

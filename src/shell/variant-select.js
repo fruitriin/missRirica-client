@@ -43,7 +43,10 @@ export function recommendVariant(versionString, rules, names) {
 	// NOTE: taiyme/misskey は素の本家の版の文字列（例: 2026.3.2）を名乗るため version からは判別できない。
 	// 近い本家の版へ倒れる（taiyme は Riricaメニューのサーバーごとの手動選択で選ぶ）
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
-	const target = parse(versionString);
+	// サーバーの版は「年-月.パッチ」の形（Signalsky の 2025-9.0-Fix0）も年.月.パッチとして読む。
+	// variant の名前（本家のタグ）は常に「年.月.パッチ」なので、こちらの読み方は広げない
+	const parseServer = (v) => (v.match(/^(\d{4})[.-](\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
+	const target = parseServer(versionString);
 	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
 	// 近さは通しの月数（年×12＋月）の差で測る（2026-12-05。以前の「年の差×10000＋月の差×100＋…」は
 	// 年をまたぐと誤り、2024.11.0 や 2025.12.2 に 2026.11.1 を選んでいた）。
