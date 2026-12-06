@@ -18,6 +18,7 @@ import { instanceRewrite } from './instance-path.js';
 import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
+import { reselectAutoVariants } from './variant-reselect.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
@@ -1865,7 +1866,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 		// サーバーの名前・アイコン・テーマ色を台帳に反映する（アカウントメニューの
 		// サーバー見出し用。結果は待たない。ログイン中以外のサーバーの分は、
-		// そのサーバーで最後にブートしたときの保存値が使われる）
+		// そのサーバーで最後にブートしたときの保存値が使われる）。
+		// 同じ応答の版から、自動で選んだ variant を選び直して台帳に保存する（次の起動から使う。variant-reselect.js）
 		if (account != null) {
 			fetch(`${instanceUrl}/api/meta`, {
 				method: 'POST',
@@ -1874,7 +1876,14 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				signal: AbortSignal.timeout(10_000),
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
-				notifyVersionMismatch(instanceUrl, meta.version, variantName, variant.version);
+				const recommended = recommendVariant(meta.version, assets);
+				const reselected = reselectAutoVariants(loadAccounts(), instanceUrl, recommended);
+				for (const entry of reselected) upsertAccount(entry);
+				if (reselected.length > 0) console.log(`[variant] ${instanceUrl} の動作バージョンを ${recommended} に選び直しました（次の起動から）`);
+				// 次の起動から別の variant で開くなら、今回の版の不一致は知らせない（次の起動で解消する見込み）
+				if (!(reselected.length > 0 && recommended !== variantName)) {
+					notifyVersionMismatch(instanceUrl, meta.version, variantName, variant.version);
+				}
 				startErrorReporting().then((mod) => mod?.setRiricaTags({ server_version: meta.version }));
 				const iconUrl = meta.iconUrl != null ? new URL(meta.iconUrl, instanceUrl).href : null;
 				for (const entry of loadAccounts()) {
