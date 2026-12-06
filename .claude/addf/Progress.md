@@ -939,3 +939,13 @@ Sentry 6 件をサブエージェントで調べた（読むだけ、生デー�
 2X は本家の promiseDialog の catch 漏れ（ALREADY_CLIPPED）、2T は WebKit の IDB 切断（2.0.0 のストア版）、2Q はオフラインのエミュレータ。
 **次の自分へ**: オーナー判断待ち: (1) MiAuth の権限を補う (2) 起動時に variant を選び直す (3) 2025.4.x の variant (4) IDB 切断で読み直し (5) フィルタ（ALREADY_*・エミュレータ） (6) Sentry の整理。
 **気になっていること**: updater の deploy（ストアの欄）と --store の設定がまだ（iOS・Android とも 2.0.3 が公開済みになった）
+
+##### 2026-12-06 12:30 — Sentry 対応 1〜6 と fork 10 本・io の作り直し、OTA 配信
+**やったこと**: Sentry: 2X・2Q 解決、30 アーカイブ。シェル: 起動時に自動の variant を選び直す（c5d9377f58）、IDB 切断で一度読み直す（655e4795d7）、
+フィルタ ALREADY_*・シミュレータ（32b5d28b09）、MiAuth の権限に clip-favorite・chat・invite-codes・federation・report-abuse と Sentry タグ token_kind（bb6d34f761）。
+variant: fork 10 本（nijimiss・ikaskey・mashiro・hanami・juice・kakurega・kinel・pie・voskey・design。9568ae2682・853bb9b869、fork に ririca-main-*/base-* を push）、
+io を io/main（mhq.3r）で作り直し（ririca-main-io を force push 458aa34900）。判定のテスト（163 件）。build:shell で www 25 variant・886MB。
+オーナー「全部入ったら OTA 配っていい」で --native 2.0.2 / 2.0.3 を --promote --sentry で配信中。
+**次の自分へ**: 配信後 /check で版を確かめ、31・2T を --in で解決。hanami・juice の手直しは統合ブランチに cherry-pick 済みで、作り直すときは build-all-flavors.sh 冒頭の注記どおり積み直す。
+nijimiss はソースマップ無し（tsx が見つからない）。rhythmisskey.games（本家 2024.11.0）は見送り（2S は残す）。
+**気になっていること**: www 886MB。次のストアのビルドに全 variant を同梱するとアプリが大きくなる（同梱は主要な variant だけにして残りは OTA で取りに行く案を検討）
