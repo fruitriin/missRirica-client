@@ -46,6 +46,7 @@ import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
+import { PERMISSION_HINT_MESSAGE, createPermissionHint } from './permission-hint.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -1156,14 +1157,20 @@ function probeOriginNatively(origin) {
 	originProbes.set(origin, probe);
 }
 
+// MiAuth のアカウントで API が PERMISSION_DENIED を返したら、ログインし直すと権限が付くことを一度だけ知らせる
+// （permission-hint.js。開いているアカウントは bootApp が setAccount で渡す）
+const permissionHint = createPermissionHint();
+
 {
 	const originalFetch = window.fetch.bind(window);
 	window.fetch = async (input, init) => {
 		const started = Date.now();
 		let label = '';
 		let record = null;
+		let requestUrl = '';
 		try {
 			const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
+			requestUrl = u.href;
 			label = `${init?.method ?? input?.method ?? 'GET'} ${u.host}${u.pathname}`;
 			if (bootApiRecords != null && bootApiRecords.length < 200) {
 				record = { origin: u.origin, path: u.pathname, outcome: 'pending' };
@@ -1188,6 +1195,9 @@ function probeOriginNatively(origin) {
 					const body = await res.clone().json();
 					const err = body?.error;
 					if (err != null) extra = ` code=${err.code ?? ''} id=${err.id ?? ''}`;
+					if (permissionHint.shouldShow({ url: requestUrl, status: res.status, errorCode: err?.code })) {
+						showSystemToast(PERMISSION_HINT_MESSAGE);
+					}
 				} catch { /* JSON でない */ }
 			}
 			recentFetches.push(`${label} → ${res.status} (${Date.now() - started}ms)${extra}`);
@@ -1640,6 +1650,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			const tokenKind = account == null
 				? 'visitor'
 				: (loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.account?.id === account.id)?.tokenKind ?? 'unknown');
+			permissionHint.setAccount({ instanceUrl, accountId: account?.id ?? null, tokenKind });
 			startErrorReporting().then((mod) => mod?.setRiricaTags({
 				variant: variantName,
 				variant_version: variant.version,
