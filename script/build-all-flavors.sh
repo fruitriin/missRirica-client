@@ -5,7 +5,9 @@
 # 対象の定義（flavor:base）はこのファイルで管理する。
 # hanami は統合のあとに手直しのコミット（standalone では独自の LP と登録ポップアップを出さない）を積んでいる。
 # juice も同じく、起動ログ（#tty）を消す手直しのコミットを積んでいる。
-# 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice から cherry-pick し直すこと（統合はこのコミットを作らない）。
+# io も同じく、io 独自のメール登録必須のバナー（ui/_common_/announcements.vue）を MiAuth・手動トークンでは
+# 出さない手直しのコミットを積んでいる（/api/i に email が含まれず、常に未登録に見えるため）。
+# 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice・ririca-main-io から cherry-pick し直すこと（統合はこのコミットを作らない）。
 # pie は .tool-versions が古い node（22.11.0）を指すので、`MISE_NODE_VERSION=26.13.1` を付けてビルドする
 # （mise が .node-version より .tool-versions を優先し、pnpm の engines で止まる）。
 # upstream の月次 latest（2026 年の安定タグ）+ io latest + MISTEMS latest。
