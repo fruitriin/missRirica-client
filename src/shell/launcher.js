@@ -17,6 +17,7 @@ import { setupAndroidClipboardRead } from './clipboard.js';
 import { instanceRewrite } from './instance-path.js';
 import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
+import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
@@ -1504,7 +1505,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				delete onboardEntry.skipOnboardingOnce;
 				upsertAccount(onboardEntry);
 			}
-			localStorage.setItem('account', JSON.stringify(account));
+			// 今の localStorage の account が同じアカウントなら、それを土台にしてトークンだけ台帳の値にする。
+			// 台帳の account はログイン時の /api/i のままなので、そのまま書くとログイン時の未読（❶ など）が
+			// frontend の取り直しまで一瞬出る（account-snapshot.js）
+			localStorage.setItem('account', JSON.stringify(accountForBoot(account, localStorage.getItem('account'))));
 			localStorage.setItem(EXPECT_ACCOUNT_KEY, `${instanceUrl}#${account.id}`);
 		} else {
 			localStorage.removeItem('account');
@@ -3529,6 +3533,13 @@ if (new URLSearchParams(location.search).has('launcher')) {
 // ランチャに戻す。トークン失効 → frontend の自動サインアウトのループもここで止まる
 const expectedAccountId = localStorage.getItem(EXPECT_ACCOUNT_KEY);
 const signedOutInApp = expectedAccountId != null && localStorage.getItem('account') == null;
+// 前回ブートしたアカウントの最新の状態（未読の数・名前など）を台帳に書き戻す。トークンは台帳の値を残す
+// （account-snapshot.js。台帳に無いアカウントは足さない）
+if (!signedOutInApp && expectedAccountId != null) {
+	const bootedEntry = loadAccounts().find((a) => a.id === expectedAccountId);
+	const latest = accountForLedger(bootedEntry, localStorage.getItem('account'), expectedAccountId);
+	if (latest != null) upsertAccount({ ...bootedEntry, account: latest });
+}
 if (signedOutInApp) {
 	localStorage.removeItem(ACTIVE_KEY);
 	localStorage.removeItem(EXPECT_ACCOUNT_KEY);
