@@ -1015,3 +1015,7 @@ variant（サブエージェント実行中）: inokashiraskey・haibala・squar
 `--promote --sentry`（版名は 2.0.x+ota.20261207.1 の見込み。CHANGELOG と合わせる）→ /check で確認 → 3S・2B・3B・3M・3N・3C・3D・3X・1Y を --in で解決（版のイベントが届いてから）。
 6a（CORS の案内）・6b（PERMISSION_DENIED のトースト）は単体テストのみ、実機で未確認。
 **気になっていること**: 作業ツリーの script/build-all-flavors.sh の変更は variant のエージェントのもの（コミットは向こう）
+**追記（OTA 配信）**: variant 7 本（b692877afb・f1d141160f、fork に push 済み）と blobmoji の救済（733b66eaf5）を足し、www 30 variant で
+`2.0.3+ota.20261207.1`・`2.0.2+ota.20261207.1` を production に（初回は複合コマンドでクラシファイアに止められ、オーナーの「ota配布して」のあと単独のコマンドで実行）。
+/check で 4 ビルドとも新版・signedRules・variant 30 を確認、ソースマップ送信済み。3S・2B・3B・3M・3N・3C・3D・3X・1Y を --in 2.0.3+ota.20261207.1 で解決。
+残: 6a（CORS の案内）・6b（権限不足のトースト）・hanami の不一致が消えたかを実機で確認。mewl は公開ソースが mewl.0 のため不一致の通知が残る。
