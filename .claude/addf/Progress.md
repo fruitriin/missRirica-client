@@ -949,3 +949,10 @@ io を io/main（mhq.3r）で作り直し（ririca-main-io を force push 458aa3
 **次の自分へ**: 配信後 /check で版を確かめ、31・2T を --in で解決。hanami・juice の手直しは統合ブランチに cherry-pick 済みで、作り直すときは build-all-flavors.sh 冒頭の注記どおり積み直す。
 nijimiss はソースマップ無し（tsx が見つからない）。rhythmisskey.games（本家 2024.11.0）は見送り（2S は残す）。
 **気になっていること**: www 886MB。次のストアのビルドに全 variant を同梱するとアプリが大きくなる（同梱は主要な variant だけにして残りは OTA で取りに行く案を検討）
+
+##### 2026-12-06 13:10 — シェル 4 件・variant 11 本の OTA を production に
+**やったこと**: シェル: variant の起動時の選び直し（c5d9377f58）・IDB 切断で一度読み直し（655e4795d7）・フィルタ ALREADY_*／シミュレータ（32b5d28b09）・MiAuth の権限追加と token_kind タグ（bb6d34f761）。
+variant: nijimiss・juice・ikaskey・mashiro・hanami・kakurega・kinel・pie・voskey・design と io（mhq.3r）（別エージェント、fork へ push 済み）。rhythmisskey.games は本家 2024.11.0 そのものなので見送り。
+`git -C misskey` の決まりを CLAUDE.repo.md に（226b51aa22）。OTA: 2.0.2+ota.20261206.3（.2 は 409 で中途、/check は .3）・2.0.3+ota.20261206.2 を production に。
+**次の自分へ**: 31 を --in で解決（イベントが来て release ができてから）。新 variant の起動確認・nijimiss のソースマップ・www 886MB の同梱の絞り込みは未着手。updater の --store 設定も残り。
+**気になっていること**: 2.0.2+ota.20261206.2 が 409（version already exists）で失敗した理由は未確認（前のセッションで登録済みだった可能性）
