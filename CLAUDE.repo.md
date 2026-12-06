@@ -289,4 +289,6 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
 - fork 側の重い操作（rebase・統合）は submodule `misskey/` または worktree で行う
+- misskey/ の git 操作は `git -C misskey …` で書く（`cd misskey && git …` は許可のルールに当たらず確認が出る）。
+  fork の `ririca-main-*`・`base-*` の force push は日常のワークフロー（統合のたびに作り直すため）で、`git -C misskey push -f origin <branch>` は許可済み
 - 旧ブランチ（origin/main = 1.5.3 実体、origin/skykid ほか）は仕様書の出典。削除しない
