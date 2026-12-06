@@ -26,7 +26,7 @@
 <body>
 	<a class="back" href="/" onclick="if (history.length > 1) { history.back(); return false; }">← 戻る</a>
 	<h1>MissRirica プライバシーポリシーと利用規約</h1>
-	<p class="meta">運営: 果物リン（Riin Fruit）／ 改定日: 2026-12-05（バグ報告・要望のフォームを追加）</p>
+	<p class="meta">運営: 果物リン（Riin Fruit）／ 改定日: 2026-12-06（YouTube の埋め込みの中継ページを追加）</p>
 
 	<h2>プライバシーポリシー</h2>
 	<p>MissRirica（以下「本アプリ」）は、Misskey のサーバーに接続して使うクライアントアプリです。本アプリが扱う情報と、その使い道を説明します。</p>
@@ -65,9 +65,10 @@
 		<tr><td>接続先の Misskey サーバー</td><td>本アプリの主な機能。各サーバーの運営者のプライバシーポリシーが適用されます</td></tr>
 		<tr><td>Firebase Cloud Messaging（Google）</td><td>プッシュ通知の配送</td></tr>
 		<tr><td>Apple Push Notification service（Apple）</td><td>iOS へのプッシュ通知の配送</td></tr>
-		<tr><td>Cloudflare Workers（Cloudflare）</td><td>通知の中継サーバーの運用</td></tr>
+		<tr><td>Cloudflare Workers（Cloudflare）</td><td>通知の中継サーバーと、YouTube の埋め込みの中継ページの運用</td></tr>
 		<tr><td>Sentry（Functional Software）</td><td>エラー報告（オフにできます）、バグ報告・要望の受け付け</td></tr>
 	</table>
+	<p>投稿の中の YouTube の動画を再生するとき、開発者が運用する中継ページ（Cloudflare Workers 上で動作）を通して読み込みます。中継ページには動画の ID と接続元の IP アドレスが届きますが、開発者はこれらを記録しません。</p>
 	<p>本アプリは、広告の表示・利用者の追跡（トラッキング）を行いません。集めた情報を販売しません。</p>
 
 	<h2>利用規約</h2>

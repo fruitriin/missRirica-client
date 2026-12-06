@@ -54,6 +54,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run lint` — ESLint（`script/`・`src/`・`test/`）
 - `npm test` — シェルの node:test（`test/shell/`。variant の判定の表など）
 - 更新サーバー（`updater/`）: `cd updater && npm test`（vitest）/ `npm run typecheck`
+- 埋め込みの中継ページ（`embed/`、Cloudflare Workers。URL: https://missririca-embed.riinsworkspace.workers.dev）:
+  `cd embed && npm test`（node --test、依存なし）/ `npm run deploy`。YouTube の埋め込みの Referer 対策で、
+  シェルの `src/shell/embed-relay.js` が埋め込みの src をここへ書き換える。動画 ID とプレイヤー引数の許可リストだけを受け取り、
+  ログを残さない（observability 無効）。許可リストはシェルと中継ページの両方に持つので、変えるときは両方を直す
 - dev インスタンスのログイン経路検証: `node script/dev-login.mjs [instanceUrl]`（既定 dev1。
   ローカル開発ホスト以外は拒否する — dev 専用）。固定テストユーザー（pushtest01）の確保 →
   パスワードログイン → sw/register / unregister までをプロセス内で完結させ、
