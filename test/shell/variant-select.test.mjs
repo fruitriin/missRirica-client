@@ -129,6 +129,30 @@ test('Maniakey Homes（maniakey.homes）の版で maniakey を選ぶ', () => {
 	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, names), 'shrimpia');
 });
 
+test('2026-12-06 に足した fork 10 本と io の新しい版の文字列を選ぶ', () => {
+	const forks = ['nijimiss', 'ikaskey', 'mashiro', 'hanami', 'juice', 'kakurega', 'kinel', 'pie', 'voskey', 'design', 'io'];
+	const names = [...ALL, 'yami', 'shrimpia', 'maniakey', ...forks];
+	const cases = [
+		['2025.4.1-nijimiss.7', 'nijimiss'],
+		['2026.10.1-ikaskey', 'ikaskey'],
+		['2026.11.0-mashiro.9', 'mashiro'],
+		['2026.11.1-hanami.1', 'hanami'],
+		['2026.11.1-juice+5.1', 'juice'],
+		['2026.11.1-kakurega.1.45.1', 'kakurega'],
+		['2026.11.1-kinel.1', 'kinel'],
+		['2026.11.1-pie-3.7.3', 'pie'],
+		['2026.11.1-voskey', 'voskey'],
+		['2026.11.1.md-2.3', 'design'],
+		['2026.7.0-io.3r-a65dea9cc7', 'io'],
+		['2026.7.0-mhq.3r', 'io'],
+	];
+	for (const [version, expected] of cases) {
+		assert.equal(recommendVariant(version, table.rules, names), expected, version);
+	}
+	// 本家の版は巻き込まない
+	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
+});
+
 test('表に行を足すだけで新しい fork を選べる', () => {
 	const rules = [...table.rules, { match: '-newfork', variant: 'newfork' }];
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, [...ALL, 'newfork']), 'newfork');
