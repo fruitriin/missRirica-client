@@ -10,8 +10,15 @@ export type FilterCategory = (typeof FILTER_CATEGORIES)[number];
 export interface NotificationFilters {
 	/** false で通知全体をオフ（購読は維持する） */
 	enabled?: boolean;
-	/** 受信する区分。省略時は全区分 */
+	/** 受信する区分。省略時は全区分（Misskey の通知〔type='notification'〕だけに効く） */
 	types?: FilterCategory[];
+	/**
+	 * チャット（newChatMessage）を送るか。省略時は送る。
+	 * types の 7 区分より後に足した種類なので別のキーにしている（保存済みの types にチャットが無くても止まらないように）
+	 */
+	chat?: boolean;
+	/** アンテナ（unreadAntennaNote）を送るか。省略時は送る。chat と同じ理由で別のキー */
+	antenna?: boolean;
 }
 
 /** Misskey の通知種別（body.type）を UI の7区分へ寄せる */
@@ -34,21 +41,30 @@ export function categoryOf(notificationType: unknown): FilterCategory {
 /**
  * このペイロードを FCM に配送すべきか。
  * - filters なし（既存購読・未設定）は全部通す
- * - 通知イベント以外（readAllNotifications 等）はフィルタ対象外として通す
+ * - enabled: false はどの種類も止める
+ * - チャット・アンテナは chat / antenna が false のときだけ止める（types は見ない）
+ * - それ以外のイベント（readAllNotifications 等）はフィルタ対象外として通す
  * - 壊れたペイロードは従来どおり送る側（buildNotification が既定文言にする）
  */
 export function shouldDeliver(filters: NotificationFilters | undefined, payloadJson: string): boolean {
 	if (filters == null) return true;
 	if (filters.enabled === false) return false;
-	if (!Array.isArray(filters.types)) return true;
 	let parsed: { type?: unknown; body?: { type?: unknown } } | null = null;
 	try {
 		parsed = JSON.parse(payloadJson);
 	} catch {
 		return true;
 	}
-	if (parsed?.type !== 'notification') return true;
-	return filters.types.includes(categoryOf(parsed.body?.type));
+	switch (parsed?.type) {
+		case 'notification':
+			return !Array.isArray(filters.types) || filters.types.includes(categoryOf(parsed.body?.type));
+		case 'newChatMessage':
+			return filters.chat !== false;
+		case 'unreadAntennaNote':
+			return filters.antenna !== false;
+		default:
+			return true;
+	}
 }
 
 /**
@@ -71,6 +87,12 @@ export function sanitizeFilters(input: unknown): NotificationFilters | null {
 			if (!types.includes(t as FilterCategory)) types.push(t as FilterCategory);
 		}
 		out.types = types;
+	}
+	for (const key of ['chat', 'antenna'] as const) {
+		if (key in obj) {
+			if (typeof obj[key] !== 'boolean') return null;
+			out[key] = obj[key];
+		}
 	}
 	return out;
 }

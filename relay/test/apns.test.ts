@@ -20,3 +20,10 @@ describe('buildApnsConfig', () => {
 		expect(c.payload.aps).toEqual({ sound: 'default', 'mutable-content': 1 });
 	});
 });
+
+describe('buildApnsConfig（まとめ先）', () => {
+	it('threadId があれば thread-id を付ける', () => {
+		const c = buildApnsConfig(null, null, 'chat:user:u1') as { payload: { aps: Record<string, unknown> } };
+		expect(c.payload.aps).toEqual({ sound: 'default', 'thread-id': 'chat:user:u1' });
+	});
+});

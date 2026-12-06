@@ -225,7 +225,9 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 			<label class="field"><span>CW の注釈</span><input id="in-cw" value="ネタバレ注意"></label>
 			<label class="field"><span>リアクション（Unicode）</span><input id="in-reaction" value="🎉"></label>
 			<label class="field"><span>リアクション（カスタム絵文字）</span><input id="in-reaction-custom" value=":ablobcat_ojigi@misskey.7ka.org:"></label>
-			<label class="field"><span>添付ファイルの数</span><input id="in-files" type="number" min="0" max="16" value="0"></label>
+			<label class="field"><span>チャットのルーム名</span><input id="in-room" value="ストア掲載の相談"></label>
+			<label class="field"><span>アンテナ名</span><input id="in-antenna" value="MissRirica"></label>
+			<label class="field"><span>添付ファイルの数（チャットは 1 以上で 1 件）</span><input id="in-files" type="number" min="0" max="16" value="0"></label>
 			<label class="field"><span>サーバー名</span><input id="in-server" value="みすてむず　いず　みすきーしすてむず"></label>
 			<label class="field"><span>サーバーの略称（空なら未設定）</span><input id="in-server-short" value="みすてむず"></label>
 			<label class="field"><span>自分の名前（タイトル＝自分の名前とサーバー名のとき）</span><input id="in-account" value="リン"></label>
@@ -235,7 +237,7 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 			<legend>表示</legend>
 			<label class="check"><input type="checkbox" id="opt-thumb" checked>添付画像を出す（Android）</label>
 			<label class="check"><input type="checkbox" id="opt-raw">生の文字列を並べて出す</label>
-			<p class="hint">添付画像は、リアクションなら絵文字、画像付きのノートなら添付画像（閲覧注意は除く）、それ以外は相手のアバターです。iOS では送り主のアバターがアイコンの位置にも出ます。</p>
+			<p class="hint">添付画像は、リアクションなら絵文字、画像付きのノート・チャットなら添付画像（閲覧注意は除く）、それ以外は相手のアバターです。iOS では送り主のアバターがアイコンの位置にも出ます。</p>
 		</fieldset>
 	</aside>
 
@@ -260,6 +262,9 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		{ key: 'receiveFollowRequest', label: 'フォロー申請', type: 'receiveFollowRequest' },
 		{ key: 'followRequestAccepted', label: 'フォロー承認', type: 'followRequestAccepted' },
 		{ key: 'other', label: 'その他（未知の種類）', type: 'achievementEarned' },
+		{ key: 'chat-user', label: 'チャット（1 対 1）', type: 'newChatMessage', push: 'newChatMessage' },
+		{ key: 'chat-room', label: 'チャット（ルーム）', type: 'newChatMessage', push: 'newChatMessage', room: true },
+		{ key: 'antenna', label: 'アンテナ', type: 'unreadAntennaNote', push: 'unreadAntennaNote' },
 	];
 	const TITLES = [['user', '相手の名前'], ['server', 'サーバー名'], ['self', '自分の名前 [サーバー名]'], ['serverSelf', '[サーバー名] 自分の名前'], ['app', 'アプリ名のみ']];
 	const DETAILS = [['full', '本文まで出す'], ['name', '相手まで出す'], ['none', '内容を伏せる']];
@@ -285,10 +290,16 @@ section.type h2 code { font-family: var(--font-mono); font-size: 0.75rem; color:
 		const fileCount = Math.max(0, Math.min(16, Number($('in-files').value) || 0));
 		if (fileCount > 0) note.files = Array.from({ length: fileCount }, () => ({}));
 		if ($('in-cw-on').checked) note.cw = $('in-cw').value;
-		const body = {
-			type: t.type,
-			user: { name: $('in-name').value || null, username: $('in-username').value || 'user' },
-		};
+		const user = { name: $('in-name').value || null, username: $('in-username').value || 'user' };
+		if (t.push === 'newChatMessage') {
+			const chat = { text: $('in-text').value || null, fromUserId: 'u1', fromUser: user, file: fileCount > 0 ? {} : null };
+			if (t.room) Object.assign(chat, { toRoomId: 'r1', toRoom: { name: $('in-room').value } });
+			return { json: JSON.stringify({ type: 'newChatMessage', body: chat }) };
+		}
+		if (t.push === 'unreadAntennaNote') {
+			return { json: JSON.stringify({ type: 'unreadAntennaNote', body: { antenna: { id: 'a1', name: $('in-antenna').value }, note: { ...note, user } } }) };
+		}
+		const body = { type: t.type, user };
 		if (!['follow', 'receiveFollowRequest', 'followRequestAccepted', 'achievementEarned'].includes(t.type)) body.note = note;
 		if (reaction !== undefined) body.reaction = reaction;
 		return { json: JSON.stringify({ type: 'notification', body }), reaction };

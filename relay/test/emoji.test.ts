@@ -121,3 +121,29 @@ describe('resolveNotificationImage', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
+
+describe('resolveNotificationImage（チャット・アンテナ）', () => {
+	const chat = (extra: Record<string, unknown>) => JSON.stringify({ type: 'newChatMessage', body: {
+		text: 'やあ', fromUserId: 'u1', fromUser: { id: 'u1', username: 'bob', avatarUrl: 'https://example.com/bob.webp' }, ...extra,
+	} });
+	it('チャットは添付の画像（サムネイル優先）', async () => {
+		const p = chat({ file: { type: 'image/png', url: 'https://example.com/a.png', thumbnailUrl: 'https://example.com/a-thumb.webp' } });
+		expect(await resolveNotificationImage(p, 'https://example.com', memoryCache())).toBe('https://example.com/a-thumb.webp');
+	});
+	it('チャットで画像が無い・閲覧注意・画像以外なら送り主のアバター', async () => {
+		expect(await resolveNotificationImage(chat({ file: null }), 'https://example.com', memoryCache())).toBe('https://example.com/bob.webp');
+		expect(await resolveNotificationImage(chat({ file: { type: 'image/png', isSensitive: true, url: 'https://example.com/nsfw.png' } }), 'https://example.com', memoryCache())).toBe('https://example.com/bob.webp');
+		expect(await resolveNotificationImage(chat({ file: { type: 'application/pdf', url: 'https://example.com/a.pdf' } }), 'https://example.com', memoryCache())).toBe('https://example.com/bob.webp');
+	});
+	it('アンテナはノートの添付画像、無ければ投稿者のアバター', async () => {
+		const antenna = (files: unknown[]) => JSON.stringify({ type: 'unreadAntennaNote', body: {
+			antenna: { id: 'a1', name: 'ねこ' },
+			note: { id: 'n1', text: 'ねこ', files, user: { id: 'u2', username: 'cat', avatarUrl: 'https://example.com/cat.webp' } },
+		} });
+		expect(await resolveNotificationImage(antenna([{ type: 'image/jpeg', url: 'https://example.com/c.jpg' }]), 'https://example.com', memoryCache())).toBe('https://example.com/c.jpg');
+		expect(await resolveNotificationImage(antenna([]), 'https://example.com', memoryCache())).toBe('https://example.com/cat.webp');
+	});
+	it('readAllNotifications など画像の無い種類は null', async () => {
+		expect(await resolveNotificationImage(JSON.stringify({ type: 'readAllNotifications' }), 'https://example.com', memoryCache())).toBeNull();
+	});
+});

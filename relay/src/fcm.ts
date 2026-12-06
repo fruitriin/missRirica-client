@@ -77,12 +77,110 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 	return json.access_token;
 }
 
+/** 相手の表示名（無ければ @username）。stripName ならカスタム絵文字コードを外し、空になれば @username */
+function displayNameOf(user: { name?: unknown; username?: unknown } | null | undefined, stripName: boolean): string {
+	const handle = typeof user?.username === 'string' ? `@${user.username}` : '誰か';
+	let who: string = typeof user?.name === 'string' ? user.name : handle;
+	if (stripName) who = stripEmojiCodes(who) || handle;
+	return who;
+}
+
 /**
- * Misskey の通知ペイロードから端末通知のタイトル・本文を組み立てる。
- * style（Plan 0011 項目6）の玉突き対応表:
- * - title='user': タイトル=whoPhrase、本文は detail='full' のときだけ noteText
- * - title='server'/'app': タイトル=サーバー名/アプリ名、whoPhrase が本文側へ移る。
- *   detail='full' で「whoPhrase: noteText」、'name' で whoPhrase、'none' で定型文のみ
+ * 本文を通知用に整える: 120 字で切り、添付ファイルの件数を📎で添える
+ * （本文が無くても何が届いたか分かるように。切り詰めで印が消えないよう、切ったあとに付ける）。
+ * dropSummaryMark: Misskey はノートの push の本文を getNoteSummary に置き換え、末尾に「 (📎n)」を
+ * 付けて送ってくる。こちらで付け直す印と二重にならないよう、元の印は外してから切り詰める
+ */
+function summarizeText(rawText: unknown, fileCount: number, dropSummaryMark: boolean): string {
+	let textBody = rawText == null ? '' : String(rawText);
+	if (dropSummaryMark) textBody = textBody.replace(/\s*\(📎\d+\)\s*$/u, '');
+	const truncated = Array.from(textBody).slice(0, 120).join('');
+	const fileMark = fileCount > 0 ? `📎${fileCount}` : '';
+	return truncated !== '' && fileMark !== '' ? `${truncated} ${fileMark}`
+		: truncated !== '' ? truncated
+		: fileCount > 0 ? `📎 ファイル ${fileCount} 件` : '';
+}
+
+/** ノートの本文（CW 付きなら CW の注記だけ）と添付の件数から通知用の本文を作る */
+function noteSummary(note: { cw?: unknown; text?: unknown; files?: unknown; fileIds?: unknown } | null | undefined): string {
+	// CW（内容注意）付きノートは本文を通知に出さず、CW の注記だけを使う
+	const rawText = note?.cw != null ? note.cw : (note?.text ?? '');
+	const fileCount = Array.isArray(note?.files) ? note.files.length
+		: Array.isArray(note?.fileIds) ? note.fileIds.length : 0;
+	return summarizeText(rawText, fileCount, true);
+}
+
+/** ルーム名・アンテナ名など、文面に添える短い名前（長すぎる名前は 32 字で切る） */
+function shortName(name: unknown, stripName: boolean): string {
+	if (typeof name !== 'string') return '';
+	const v = stripName ? stripEmojiCodes(name) : name.trim();
+	return Array.from(v).slice(0, 32).join('');
+}
+
+/**
+ * 通知の「誰が何をした」（whoPhrase）と本文（text）。
+ * needsBody: title='user' + detail='full' で本文が空のとき「（本文なし）」を出す種別
+ * （本文が主役の種別。出さないとタイトルだけの通知になり、何も無いのか伏せたのか分からない）
+ */
+interface Phrase { whoPhrase: string; text: string; needsBody: boolean }
+
+/** type='notification'（Misskey の通知）。未知の種別は null */
+function notificationPhrase(n: Record<string, any>, s: NotificationStyle): Phrase | null {
+	const who = displayNameOf(n.user, s.stripName);
+	// リアクションの `:code:` 形式は stripName のとき伏せる（Unicode 絵文字は残す）
+	let reaction = typeof n.reaction === 'string' ? n.reaction : '';
+	if (s.stripName && /^:.*:$/.test(reaction)) reaction = '';
+	const text = noteSummary(n.note);
+	const needsBody = n.type === 'mention' || n.type === 'reply' || n.type === 'quote';
+	switch (n.type) {
+		case 'mention': return { whoPhrase: `${who}からのメンション`, text, needsBody };
+		case 'reply': return { whoPhrase: `${who}からの返信`, text, needsBody };
+		case 'quote': return { whoPhrase: `${who}が引用しました`, text, needsBody };
+		case 'renote': return { whoPhrase: `${who}がリノートしました`, text, needsBody };
+		case 'reaction': return { whoPhrase: `${who}からのリアクション ${reaction}`.trim(), text, needsBody };
+		// follow 系: 本文に出すノートが元々ない種別
+		case 'follow': return { whoPhrase: `${who}にフォローされました`, text: '', needsBody };
+		case 'receiveFollowRequest': return { whoPhrase: `${who}からフォローリクエスト`, text: '', needsBody };
+		case 'followRequestAccepted': return { whoPhrase: `${who}がフォローを承認しました`, text: '', needsBody };
+		default: return null;
+	}
+}
+
+/**
+ * type='newChatMessage'（チャット。Misskey は未読が 3 秒続くと送る）。
+ * 1 対 1 は「相手からのチャット」、ルームは「相手からのチャット（ルーム名）」。
+ * 本文が無くファイルだけのメッセージは「📎 ファイル 1 件」（本家 PWA は本文が null と出る）
+ */
+function chatPhrase(c: Record<string, any>, s: NotificationStyle): Phrase {
+	const who = displayNameOf(c.fromUser, s.stripName);
+	const isRoom = c.toRoomId != null || c.toRoom != null;
+	const room = isRoom ? (shortName(c.toRoom?.name, s.stripName) || 'ルーム') : '';
+	const fileCount = c.file != null || c.fileId != null ? 1 : 0;
+	return {
+		whoPhrase: isRoom ? `${who}からのチャット（${room}）` : `${who}からのチャット`,
+		text: summarizeText(c.text, fileCount, false),
+		needsBody: true,
+	};
+}
+
+/** type='unreadAntennaNote'（アンテナに入ったノート）。「相手のノート（アンテナ アンテナ名）」 */
+function antennaPhrase(a: Record<string, any>, s: NotificationStyle): Phrase {
+	const who = displayNameOf(a.note?.user, s.stripName);
+	const name = shortName(a.antenna?.name, s.stripName);
+	return {
+		whoPhrase: name !== '' ? `${who}のノート（アンテナ ${name}）` : `${who}のノート（アンテナ）`,
+		text: noteSummary(a.note),
+		needsBody: true,
+	};
+}
+
+/**
+ * Misskey の push ペイロードから端末通知のタイトル・本文を組み立てる。
+ * 通知（notification）・チャット（newChatMessage）・アンテナ（unreadAntennaNote）を扱い、
+ * それ以外は既定文言にする。style（Plan 0011 項目6）の玉突き対応表はどの種類でも同じ:
+ * - title='user': タイトル=whoPhrase、本文は detail='full' のときだけ text
+ * - title='server'/'self'/'serverSelf'/'app': タイトル=サーバー名など、whoPhrase が本文側へ移る。
+ *   detail='full' で「whoPhrase: text」、'name' で whoPhrase、'none' で定型文のみ
  */
 export function buildNotification(payloadJson: string, styleInput?: NotificationStyle): { title: string; body: string } {
 	const s: NotificationStyle = { ...DEFAULT_STYLE, ...(styleInput ?? {}) };
@@ -95,52 +193,27 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 	const fallback = { title: plainTitle, body: '新しい通知' };
 	try {
 		const parsed = JSON.parse(payloadJson);
-		if (parsed?.type !== 'notification' || parsed.body == null) return fallback;
-		const n = parsed.body;
-		let who: string = n.user?.name ?? (n.user?.username != null ? `@${n.user.username}` : '誰か');
-		if (s.stripName) {
-			who = stripEmojiCodes(who) || (n.user?.username != null ? `@${n.user.username}` : '誰か');
-		}
-		// CW（内容注意）付きノートは本文を通知に出さず、CW の注記だけを使う
-		const rawText: string = n.note?.cw != null ? String(n.note.cw) : (n.note?.text ?? '');
-		// 添付ファイルは件数を📎で添える（本文が無いノートでも何が届いたか分かるように）。
-		// 120 字の切り詰めで印が消えないよう、切ったあとに付ける
-		const fileCount = Array.isArray(n.note?.files) ? n.note.files.length
-			: Array.isArray(n.note?.fileIds) ? n.note.fileIds.length : 0;
-		// Misskey は push の本文を getNoteSummary に置き換え、末尾に「 (📎n)」を付けて送ってくる。
-		// こちらで付け直す印と二重にならないよう、元の印は外してから切り詰める
-		const textBody = String(rawText).replace(/\s*\(📎\d+\)\s*$/u, '');
-		const truncated = Array.from(textBody).slice(0, 120).join('');
-		const fileMark = fileCount > 0 ? `📎${fileCount}` : '';
-		const noteText: string = truncated !== '' && fileMark !== '' ? `${truncated} ${fileMark}`
-			: truncated !== '' ? truncated
-			: fileCount > 0 ? `📎 ファイル ${fileCount} 件` : '';
-		// リアクションの `:code:` 形式は stripName のとき伏せる（Unicode 絵文字は残す）
-		let reaction = typeof n.reaction === 'string' ? n.reaction : '';
-		if (s.stripName && /^:.*:$/.test(reaction)) reaction = '';
-
-		let whoPhrase: string;
-		let noteless = false; // follow 系: 本文に出す noteText が元々ない種別
-		switch (n.type) {
-			case 'mention': whoPhrase = `${who}からのメンション`; break;
-			case 'reply': whoPhrase = `${who}からの返信`; break;
-			case 'quote': whoPhrase = `${who}が引用しました`; break;
-			case 'renote': whoPhrase = `${who}がリノートしました`; break;
-			case 'reaction': whoPhrase = `${who}からのリアクション ${reaction}`.trim(); break;
-			case 'follow': whoPhrase = `${who}にフォローされました`; noteless = true; break;
-			case 'receiveFollowRequest': whoPhrase = `${who}からフォローリクエスト`; noteless = true; break;
-			case 'followRequestAccepted': whoPhrase = `${who}がフォローを承認しました`; noteless = true; break;
-			default:
-				// 未知種別は名前を含む文面を作れないので、detail だけ尊重して種別を出す
-				return {
-					title: plainTitle,
-					body: s.detail === 'none' ? '新しい通知' : `通知: ${String(n.type ?? '不明')}`,
-				};
+		const b = parsed?.body;
+		if (b == null || typeof b !== 'object') return fallback;
+		let phrase: Phrase | null;
+		switch (parsed.type) {
+			case 'notification':
+				phrase = notificationPhrase(b, s);
+				if (phrase == null) {
+					// 未知種別は名前を含む文面を作れないので、detail だけ尊重して種別を出す
+					return {
+						title: plainTitle,
+						body: s.detail === 'none' ? '新しい通知' : `通知: ${String(b.type ?? '不明')}`,
+					};
+				}
+				break;
+			case 'newChatMessage': phrase = chatPhrase(b, s); break;
+			case 'unreadAntennaNote': phrase = antennaPhrase(b, s); break;
+			default: return fallback;
 		}
 
-		const text = noteless ? '' : noteText;
+		const { whoPhrase, text, needsBody } = phrase;
 		if (s.title === 'user') {
-			const needsBody = n.type === 'mention' || n.type === 'reply' || n.type === 'quote';
 			return {
 				title: whoPhrase,
 				body: s.detail === 'full' ? (text || (needsBody ? '（本文なし）' : '')) : '',
@@ -155,6 +228,50 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 	return fallback;
 }
 
+/** 送り主のユーザー（通知は body.user、チャットは body.fromUser、アンテナは body.note.user） */
+function senderUserOf(parsed: any): any {
+	switch (parsed?.type) {
+		case 'newChatMessage': return parsed.body?.fromUser;
+		case 'unreadAntennaNote': return parsed.body?.note?.user;
+		default: return parsed?.body?.user;
+	}
+}
+
+/**
+ * 通知のまとめ先（Android の notification.tag・iOS の thread-id）。本家 PWA の tag と同じ形:
+ * チャットは相手（1 対 1）かルームごと、アンテナはアンテナごと。Android は同じ tag の通知を
+ * 置き換える（PWA の renotify と同じく最新の 1 件が残る）。通常の通知は null（従来どおり 1 件ずつ）。
+ * subscriptionId があれば先頭 8 字を前に付ける（同じ端末の複数アカウントに同じ相手からチャットが
+ * 届いたとき、別のアカウントの通知を置き換えたり、束が混ざったりしないように）
+ */
+export function notificationGroupKey(payloadJson: string, subscriptionId?: string | null): string | null {
+	const key = groupKeyOf(payloadJson);
+	if (key == null) return null;
+	return subscriptionId != null && subscriptionId !== '' ? `${subscriptionId.slice(0, 8)}:${key}` : key;
+}
+
+function groupKeyOf(payloadJson: string): string | null {
+	const safe = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
+	try {
+		const parsed = JSON.parse(payloadJson);
+		const b = parsed?.body;
+		if (b == null || typeof b !== 'object') return null;
+		if (parsed.type === 'newChatMessage') {
+			if (b.toRoomId != null) {
+				const room = safe(b.toRoomId);
+				return room != null ? `chat:room:${room}` : null;
+			}
+			const from = safe(b.fromUserId);
+			return from != null ? `chat:user:${from}` : null;
+		}
+		if (parsed.type === 'unreadAntennaNote') {
+			const antenna = safe(b.antenna?.id);
+			return antenna != null ? `antenna:${antenna}` : null;
+		}
+	} catch { /* JSON でないペイロードはまとめない */ }
+	return null;
+}
+
 /** iOS の通知サービス拡張（NSE）が通信通知（送り主のアバターをアイコン位置に出す）に使う送り主の情報 */
 export interface NotificationSender {
 	id: string;
@@ -162,11 +279,14 @@ export interface NotificationSender {
 	avatarUrl?: string;
 }
 
-/** 通知ペイロードから送り主を取り出す（無ければ null）。アバターは https のみ */
+/**
+ * 通知ペイロードから送り主を取り出す（無ければ null）。アバターは https のみ。
+ * チャットは送り主（fromUser）、アンテナはノートの投稿者
+ */
 export function extractSender(payloadJson: string): NotificationSender | null {
 	try {
 		const parsed = JSON.parse(payloadJson);
-		const user = parsed?.body?.user;
+		const user = senderUserOf(parsed);
 		if (user == null || typeof user.id !== 'string') return null;
 		const name = typeof user.name === 'string' && user.name !== '' ? user.name
 			: typeof user.username === 'string' ? `@${user.username}` : '';
@@ -232,15 +352,18 @@ export interface FcmSendResult {
 
 /**
  * APNs の設定。iOS は aps.sound が無いと無音で表示するだけなので、既定の通知音を鳴らす（2026-12-04 オーナー決定。
- * Android は既定のチャンネルの音で鳴る）。画像や送り主があれば NSE を通すため mutable-content も立てる
+ * Android は既定のチャンネルの音で鳴る）。画像や送り主があれば NSE を通すため mutable-content も立てる。
+ * threadId（notificationGroupKey）があれば thread-id で通知センターの束をチャットの相手・ルーム・アンテナごとにする
+ * （iOS は束ねるだけで置き換えない）
  */
-export function buildApnsConfig(imageUrl?: string | null, sender?: NotificationSender | null): Record<string, unknown> {
+export function buildApnsConfig(imageUrl?: string | null, sender?: NotificationSender | null, threadId?: string | null): Record<string, unknown> {
 	return {
 		headers: { 'apns-priority': '10' },
 		payload: {
 			aps: {
 				sound: 'default',
 				...(imageUrl != null || sender != null ? { 'mutable-content': 1 } : {}),
+				...(threadId != null ? { 'thread-id': threadId } : {}),
 			},
 		},
 		...(imageUrl != null ? { fcm_options: { image: imageUrl } } : {}),
@@ -258,6 +381,8 @@ export function buildApnsConfig(imageUrl?: string | null, sender?: NotificationS
 export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle, sender?: NotificationSender | null, routing?: NotificationRouting | null): Promise<FcmSendResult> {
 	const accessToken = await getAccessToken(sa);
 	const { title, body } = buildNotification(payloadJson, style);
+	// チャット・アンテナは相手・ルーム・アンテナごとにまとめる（Android は同じ tag の通知を置き換える）
+	const groupKey = notificationGroupKey(payloadJson, routing?.subscriptionId);
 
 	// FCM のメッセージ上限（4KB）を超えないよう、大きいペイロードは data を要約に落とす
 	// （通知表示は notification 側で成立し、タップの開く先は ririca_open が持つ）
@@ -283,8 +408,8 @@ export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJso
 						...(sender.avatarUrl != null ? { ririca_sender_avatar: sender.avatarUrl } : {}),
 					} : {}),
 				},
-				android: { priority: 'HIGH' },
-				apns: buildApnsConfig(imageUrl, sender),
+				android: groupKey != null ? { priority: 'HIGH', notification: { tag: groupKey } } : { priority: 'HIGH' },
+				apns: buildApnsConfig(imageUrl, sender, groupKey),
 			},
 		}),
 	});

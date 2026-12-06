@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildNotification, extractSender } from '../src/fcm';
+import { buildNotification, extractSender, notificationGroupKey } from '../src/fcm';
 
 const wrap = (body: unknown) => JSON.stringify({ type: 'notification', body });
 
@@ -146,5 +146,101 @@ describe('extractSender（NSE の通信通知用）', () => {
 	it('送り主の無い通知は null', () => {
 		expect(extractSender(wrap({ type: 'achievementEarned' }))).toBeNull();
 		expect(extractSender('not json')).toBeNull();
+	});
+});
+
+describe('buildNotification（チャット）', () => {
+	const fromUser = { id: 'u1', name: 'リン:cat_can:', username: 'riin', avatarUrl: 'https://x/a.webp' };
+	const direct = (extra: Record<string, unknown> = {}) => JSON.stringify({ type: 'newChatMessage', body: {
+		id: 'm1', text: 'こんばんは', fromUserId: 'u1', fromUser, toUserId: 'me', toRoomId: null, file: null, ...extra,
+	} });
+	const room = (extra: Record<string, unknown> = {}) => direct({ toUserId: null, toRoomId: 'r1', toRoom: { id: 'r1', name: 'ねこ部屋' }, ...extra });
+
+	it('1 対 1: title=user は相手からのチャットと本文', () => {
+		expect(buildNotification(direct())).toEqual({ title: 'リン:cat_can:からのチャット', body: 'こんばんは' });
+	});
+	it('ルーム: ルーム名を添える', () => {
+		expect(buildNotification(room())).toEqual({ title: 'リン:cat_can:からのチャット（ねこ部屋）', body: 'こんばんは' });
+	});
+	it('ルーム名が無ければ「ルーム」', () => {
+		expect(buildNotification(room({ toRoom: undefined })).title).toBe('リン:cat_can:からのチャット（ルーム）');
+	});
+	it('ファイルだけなら「📎 ファイル 1 件」、本文とファイルなら📎1', () => {
+		expect(buildNotification(direct({ text: null, fileId: 'f1', file: { type: 'image/png' } })).body).toBe('📎 ファイル 1 件');
+		expect(buildNotification(direct({ fileId: 'f1', file: { type: 'image/png' } })).body).toBe('こんばんは 📎1');
+	});
+	it('stripName は送り主の名前のカスタム絵文字を外す', () => {
+		expect(buildNotification(direct(), { title: 'user', detail: 'full', stripName: true }).title).toBe('リンからのチャット');
+		const onlyEmoji = direct({ fromUser: { ...fromUser, name: ':blank:' } });
+		expect(buildNotification(onlyEmoji, { title: 'user', detail: 'full', stripName: true }).title).toBe('@riinからのチャット');
+	});
+	it('表示名が無ければ @username', () => {
+		expect(buildNotification(direct({ fromUser: { id: 'u1', name: null, username: 'riin' } })).title).toBe('@riinからのチャット');
+	});
+	it('title=user + detail=name は本文を出さない', () => {
+		expect(buildNotification(direct(), { title: 'user', detail: 'name', stripName: false })).toEqual({ title: 'リン:cat_can:からのチャット', body: '' });
+	});
+	it('title=server は送り主と本文が本文側へ移る', () => {
+		const s = { title: 'server' as const, stripName: true, serverName: 'MISTEMS' };
+		expect(buildNotification(room(), { ...s, detail: 'full' })).toEqual({ title: 'MISTEMS', body: 'リンからのチャット（ねこ部屋）: こんばんは' });
+		expect(buildNotification(room(), { ...s, detail: 'name' })).toEqual({ title: 'MISTEMS', body: 'リンからのチャット（ねこ部屋）' });
+		expect(buildNotification(room(), { ...s, detail: 'none' })).toEqual({ title: 'MISTEMS', body: '新しい通知' });
+	});
+	it('title=app + detail=none は完全に伏せる', () => {
+		expect(buildNotification(direct(), { title: 'app', detail: 'none', stripName: false })).toEqual({ title: 'MissRirica', body: '新しい通知があります' });
+	});
+	it('本文は 120 字で切る（Misskey の「(📎n)」の扱いはしない）', () => {
+		expect(buildNotification(direct({ text: 'あ'.repeat(300) })).body.length).toBe(120);
+		expect(buildNotification(direct({ text: '見て (📎1)' })).body).toBe('見て (📎1)');
+	});
+});
+
+describe('buildNotification（アンテナ）', () => {
+	const antenna = (note: Record<string, unknown> = {}, name: unknown = 'ねこ') => JSON.stringify({ type: 'unreadAntennaNote', body: {
+		antenna: { id: 'a1', name },
+		note: { id: 'n1', text: 'ねこかわいい', user: { id: 'u2', name: 'ミケ', username: 'mike' }, ...note },
+	} });
+	it('title=user は投稿者のノート（アンテナ名）と本文', () => {
+		expect(buildNotification(antenna())).toEqual({ title: 'ミケのノート（アンテナ ねこ）', body: 'ねこかわいい' });
+	});
+	it('title=self + detail=full', () => {
+		const n = buildNotification(antenna(), { title: 'self', detail: 'full', stripName: false, accountName: 'リン', serverName: 'MISTEMS' });
+		expect(n).toEqual({ title: 'リン [MISTEMS]', body: 'ミケのノート（アンテナ ねこ）: ねこかわいい' });
+	});
+	it('添付ファイルの (📎n) は付け直す', () => {
+		expect(buildNotification(antenna({ text: 'しゃしん (📎2)', files: [{}, {}] })).body).toBe('しゃしん 📎2');
+	});
+	it('アンテナ名が無ければ「アンテナ」だけ', () => {
+		expect(buildNotification(antenna({}, null)).title).toBe('ミケのノート（アンテナ）');
+	});
+});
+
+describe('extractSender（チャット・アンテナ）', () => {
+	it('チャットは fromUser', () => {
+		const p = JSON.stringify({ type: 'newChatMessage', body: { fromUser: { id: 'u1', name: 'リン', username: 'riin', avatarUrl: 'https://x/a.webp' }, toUser: { id: 'me', name: '自分' } } });
+		expect(extractSender(p)).toEqual({ id: 'u1', name: 'リン', avatarUrl: 'https://x/a.webp' });
+	});
+	it('アンテナはノートの投稿者', () => {
+		const p = JSON.stringify({ type: 'unreadAntennaNote', body: { antenna: { id: 'a1' }, note: { user: { id: 'u2', name: null, username: 'mike' } } } });
+		expect(extractSender(p)).toEqual({ id: 'u2', name: '@mike' });
+	});
+});
+
+describe('notificationGroupKey（Android の tag・iOS の thread-id）', () => {
+	it('チャットは相手かルームごと、アンテナはアンテナごと', () => {
+		expect(notificationGroupKey(JSON.stringify({ type: 'newChatMessage', body: { fromUserId: 'u1', toRoomId: null } }))).toBe('chat:user:u1');
+		expect(notificationGroupKey(JSON.stringify({ type: 'newChatMessage', body: { fromUserId: 'u1', toRoomId: 'r1' } }))).toBe('chat:room:r1');
+		expect(notificationGroupKey(JSON.stringify({ type: 'unreadAntennaNote', body: { antenna: { id: 'a1' } } }))).toBe('antenna:a1');
+	});
+	it('購読 id があれば先頭 8 字を前に付けてアカウントごとに分ける', () => {
+		const p = JSON.stringify({ type: 'newChatMessage', body: { fromUserId: 'u1', toRoomId: null } });
+		expect(notificationGroupKey(p, '0123456789abcdef')).toBe('01234567:chat:user:u1');
+		expect(notificationGroupKey(p, 'ffffffff-0000')).not.toBe(notificationGroupKey(p, '0123456789abcdef'));
+		expect(notificationGroupKey(wrap({ type: 'mention' }), '0123456789abcdef')).toBeNull();
+	});
+	it('通常の通知・不正な id・壊れたペイロードは null', () => {
+		expect(notificationGroupKey(wrap({ type: 'mention' }))).toBeNull();
+		expect(notificationGroupKey(JSON.stringify({ type: 'newChatMessage', body: { fromUserId: '../x' } }))).toBeNull();
+		expect(notificationGroupKey('not json')).toBeNull();
 	});
 });

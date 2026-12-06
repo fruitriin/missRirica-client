@@ -45,7 +45,36 @@ describe('shouldDeliver', () => {
 	});
 });
 
+describe('shouldDeliver（チャット・アンテナ）', () => {
+	const chat = JSON.stringify({ type: 'newChatMessage', body: { text: 'やあ' } });
+	const antenna = JSON.stringify({ type: 'unreadAntennaNote', body: { antenna: { id: 'a1', name: 'x' }, note: {} } });
+	it('保存済みの 7 区分の types にチャット・アンテナが無くても送る', () => {
+		expect(shouldDeliver({ types: ['mention'] }, chat)).toBe(true);
+		expect(shouldDeliver({ types: [] }, antenna)).toBe(true);
+	});
+	it('chat / antenna が false のときだけ止める', () => {
+		expect(shouldDeliver({ chat: false }, chat)).toBe(false);
+		expect(shouldDeliver({ chat: false }, antenna)).toBe(true);
+		expect(shouldDeliver({ antenna: false }, antenna)).toBe(false);
+		expect(shouldDeliver({ antenna: false, chat: true }, chat)).toBe(true);
+	});
+	it('chat / antenna は通常の通知の判定に影響しない', () => {
+		expect(shouldDeliver({ chat: false, antenna: false }, wrap('mention'))).toBe(true);
+		expect(shouldDeliver({ chat: false, types: ['reply'] }, wrap('mention'))).toBe(false);
+	});
+	it('enabled: false はチャット・アンテナも止める', () => {
+		expect(shouldDeliver({ enabled: false, chat: true }, chat)).toBe(false);
+		expect(shouldDeliver({ enabled: false }, antenna)).toBe(false);
+	});
+});
+
 describe('sanitizeFilters', () => {
+	it('chat / antenna の真偽値を受け付け、真偽値以外は null', () => {
+		expect(sanitizeFilters({ types: ['mention'], chat: false, antenna: true }))
+			.toEqual({ types: ['mention'], chat: false, antenna: true });
+		expect(sanitizeFilters({ chat: 'no' })).toBeNull();
+		expect(sanitizeFilters({ antenna: 1 })).toBeNull();
+	});
 	it('{} はフィルタ解除として有効', () => {
 		expect(sanitizeFilters({})).toEqual({});
 	});

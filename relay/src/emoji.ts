@@ -97,11 +97,16 @@ export function firstAttachedImageUrl(files: unknown): string | null {
 	return null;
 }
 
+const httpUrl = (v: unknown): string | null => typeof v === 'string' && /^https?:\/\//.test(v) ? v : null;
+
 /**
  * 通知に添える画像の URL を決める。
  * - リアクション通知: その絵文字（カスタム絵文字は /api/emoji、Unicode は twemoji）
- * - 相手ユーザーのいる通知（メンション・返信・フォロー等）: 相手のアバター
- *   （Android では通知のサムネイルとして出る。iOS は NSE 追加後に添付/アイコン化）
+ * - 相手ユーザーのいる通知（メンション・返信・フォロー等）: ノートの添付画像、無ければ相手のアバター
+ *   （Android では通知のサムネイルとして出る。iOS は NSE で添付画像にする）
+ * - チャット（newChatMessage）: 添付の画像、無ければ送り主のアバター
+ * - アンテナ（unreadAntennaNote）: ノートの添付画像、無ければ投稿者のアバター
+ * 閲覧注意（isSensitive）の画像はロック画面に出さないので飛ばす。
  * 決められない・解決失敗は null（従来どおり画像なしで表示する）
  */
 export async function resolveNotificationImage(
@@ -115,7 +120,9 @@ export async function resolveNotificationImage(
 			type?: unknown;
 			reaction?: unknown;
 			user?: { avatarUrl?: unknown };
-			note?: { files?: unknown };
+			note?: { files?: unknown; user?: { avatarUrl?: unknown } };
+			file?: unknown;
+			fromUser?: { avatarUrl?: unknown };
 		};
 	} | null = null;
 	try {
@@ -123,21 +130,24 @@ export async function resolveNotificationImage(
 	} catch {
 		return null;
 	}
+	const body = parsed?.body;
+	if (body == null || typeof body !== 'object') return null;
+
+	if (parsed?.type === 'newChatMessage') {
+		return firstAttachedImageUrl(body.file != null ? [body.file] : null) ?? httpUrl(body.fromUser?.avatarUrl);
+	}
+	if (parsed?.type === 'unreadAntennaNote') {
+		return firstAttachedImageUrl(body.note?.files) ?? httpUrl(body.note?.user?.avatarUrl);
+	}
 	if (parsed?.type !== 'notification') return null;
 
-	if (parsed.body?.type === 'reaction') {
-		const reaction = parseReaction(parsed.body.reaction);
+	if (body.type === 'reaction') {
+		const reaction = parseReaction(body.reaction);
 		if (reaction == null) return null;
 		if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
 		return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
 	}
 
-	// ノートに画像が添付されていれば、その画像（サムネイル優先）を出す。
-	// 閲覧注意（isSensitive）の画像はロック画面に出さないので飛ばす
-	const fileImage = firstAttachedImageUrl(parsed.body?.note?.files);
-	if (fileImage != null) return fileImage;
-
-	const avatarUrl = parsed.body?.user?.avatarUrl;
-	if (typeof avatarUrl === 'string' && /^https?:\/\//.test(avatarUrl)) return avatarUrl;
-	return null;
+	// ノートに画像が添付されていれば、その画像（サムネイル優先）を出す
+	return firstAttachedImageUrl(body.note?.files) ?? httpUrl(body.user?.avatarUrl);
 }
