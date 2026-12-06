@@ -14,6 +14,7 @@ import { isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-er
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import { isAiScriptError, isAlreadyStateApiError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
+import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
 
 /**
  * @param {object} event Sentry のイベント（書き換える）
@@ -24,6 +25,7 @@ import { routeShape } from './screen-route.js';
  * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null }} [env.foreground] 端末の状態
  * @param {string} [env.pathname] 今のパス（タグ screen の元）
  * @param {Function} [env.capacitorException] window.Capacitor.Exception
+ * @param {{ now: number, lastReloadAt: number|null, pageStartedAt: number }} [env.idbLost] IndexedDB の接続切れで読み直したかの記録（idb-lost.js）
  * @returns {object|null} 送るイベント。送らないなら null
  */
 export function shapeEvent(event, hint, env) {
@@ -31,6 +33,12 @@ export function shapeEvent(event, hint, env) {
 	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
 	if (isAiScriptError(reason)) return null;
 	if (isDevEvent(event, { optIn: env.devOptIn === true })) return null;
+	// IndexedDB の接続切れ（WebKit）は、シェルが自動で読み直すので送らない。読み直した直後にまた出て、
+	// 読み直しをあきらめたものだけ、タグ idb_lost: after-reload を付けて送る（launcher.js の installIdbLostReload）
+	if (isIdbConnectionLost(reason) || isIdbConnectionLost(event.exception?.values?.[0]?.value)) {
+		if (decideIdbLost(env.idbLost ?? { now: 0, lastReloadAt: null, pageStartedAt: 0 }) === 'reload') return null;
+		event.tags = { ...event.tags, idb_lost: 'after-reload' };
+	}
 	const variant = event.tags?.variant;
 	let kind = typeof event.tags?.kind === 'string' && event.tags.kind !== '' ? event.tags.kind : null;
 	let retitled = null;

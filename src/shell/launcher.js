@@ -23,6 +23,7 @@ import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './sig
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, postJson } from './native-http.js';
 import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
+import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
 	availableVariants,
 	bundleInfo,
@@ -1246,6 +1247,50 @@ function confirmWhenMounted() {
 		if (failed) console.log('[ota] 画面を描けなかったため、この版を成功にしません');
 		else confirmAppReady();
 	}, 12_000);
+}
+
+/**
+ * IndexedDB のサーバーとの接続が切れたら（WebKit の「Connection to Indexed Database server lost」）、一度だけ自動で読み直す
+ * （2026-12-06、MISSRIRICA-2T。判定とループの防ぎ方は idb-lost.js）。前面にいなければ前面に戻ったときに読み直す。
+ * Riricaメニューを出しているときは、読み直したあともメニューに戻す
+ */
+function installIdbLostReload() {
+	let scheduled = false;
+	const handle = (error) => {
+		if (scheduled || !isIdbConnectionLost(error)) return;
+		const pageStartedAt = window.performance?.timeOrigin ?? 0;
+		const decision = decideIdbLost({ now: Date.now(), lastReloadAt: readLastIdbReload(sessionStorage), pageStartedAt });
+		if (decision !== 'reload') {
+			// 読み直したばかりなのにまた出た。読み直さない（Sentry には送られる）
+			console.warn('[idb] IndexedDB の接続が切れましたが、読み直した直後のため読み直しません');
+			return;
+		}
+		scheduled = true;
+		const mark = () => {
+			try { sessionStorage.setItem(IDB_LOST_RELOAD_KEY, String(Date.now())); } catch { /* 残せなくても読み直す */ }
+		};
+		// 決めた時点で残す（このページで続けて出たエラーも Sentry に送らないため）
+		mark();
+		const reload = () => {
+			mark();
+			if (launcherEl.isConnected && !launcherEl.hidden) {
+				try { sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1'); } catch { /* 残せなければ通常の起動になる */ }
+			}
+			location.reload();
+		};
+		if (document.visibilityState === 'visible') {
+			reload();
+			return;
+		}
+		const onVisible = () => {
+			if (document.visibilityState !== 'visible') return;
+			document.removeEventListener('visibilitychange', onVisible);
+			reload();
+		};
+		document.addEventListener('visibilitychange', onVisible);
+	};
+	window.addEventListener('unhandledrejection', (event) => handle(event.reason));
+	window.addEventListener('error', (event) => handle(event.error ?? event.message));
 }
 
 // 「つながったら読み込み直す」の読み直しをした印（sessionStorage。値は接続先）。
@@ -3447,6 +3492,7 @@ function showLauncher(options = {}) {
 // ---- エントリポイント -------------------------------------------------------
 
 migrateLegacy();
+installIdbLostReload();
 
 // `?launcher`（開発用）または __ririca.openLauncher() のフラグでランチャを強制表示する
 const forceLauncher = new URLSearchParams(location.search).has('launcher')

@@ -126,3 +126,13 @@ test('シミュレータ・エミュレータからの報告は送らない', ()
 	const event = { ...rejection('TypeError', 'x', []), contexts: { device: { simulator: true } } };
 	assert.equal(shapeEvent(event, { originalException: new TypeError('x') }, env()), null);
 });
+
+test('IndexedDB の接続切れ（MISSRIRICA-2T の形）: 自動で読み直すものは送らず、読み直した直後のものはタグを付けて送る', () => {
+	const message = 'Connection to Indexed Database server lost. Refresh the page to try again';
+	const make = () => ({ environment: 'ios', tags: { ...TAGS }, exception: { values: [{ type: 'Error', value: `UnknownError: ${message}`, mechanism: { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false } }] } });
+	const hint = { originalException: new globalThis.DOMException(message, 'UnknownError') };
+	assert.equal(shapeEvent(make(), hint, env({ idbLost: { now: 2_000, lastReloadAt: null, pageStartedAt: 1_000 } })), null);
+	assert.equal(shapeEvent(make(), {}, env()), null);
+	const out = shapeEvent(make(), hint, env({ idbLost: { now: 5_000, lastReloadAt: 900, pageStartedAt: 1_000 } }));
+	assert.equal(out.tags.idb_lost, 'after-reload');
+});

@@ -7,6 +7,7 @@ import { bootErrorFingerprint, bootErrorTitle, normalizeBootCause } from './boot
 import { createSeenSet } from './misskey-api-error.js';
 import { shapeEvent } from './shape-event.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
+import { readLastIdbReload } from '../shell/idb-lost.js';
 
 function readDevReportsOptIn() {
 	try {
@@ -51,6 +52,7 @@ function beforeSend(event, hint) {
 		foreground: foregroundState(),
 		pathname: globalThis.location?.pathname,
 		capacitorException: globalThis.Capacitor?.Exception,
+		idbLost: { now: Date.now(), lastReloadAt: readLastIdbReload(globalThis.sessionStorage), pageStartedAt: globalThis.performance?.timeOrigin ?? 0 },
 	});
 	if (shaped == null) return null;
 	// 利用者を特定できる情報は送らない。ip_address を明示的に null にすると、
