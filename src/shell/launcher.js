@@ -21,7 +21,7 @@ import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
-import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
+import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
@@ -207,6 +207,7 @@ const tokenInput = document.getElementById('access-token');
 const connectButton = document.getElementById('connect-button');
 const miauthButton = document.getElementById('miauth-button');
 const miauthStatusEl = document.getElementById('miauth-status');
+const miauthVersionNoteEl = document.getElementById('miauth-version-note');
 const connectStartEl = document.getElementById('connect-start');
 const connectSigninEl = document.getElementById('connect-signin');
 const loginStartButton = document.getElementById('login-start-button');
@@ -2629,6 +2630,17 @@ function hideServerPreview() {
 	serverPreviewShownFor = null;
 	serverPreviewEl.hidden = true;
 	serverPreviewEl.replaceChildren();
+	updateMiauthVersionNote(null);
+}
+
+/**
+ * 「ほかの方法でログイン」の MiAuth のボタンの上に、2023.12 より前のサーバー（Misskey 13 系など）では
+ * MiAuth の権限が限られることを出す（2026-12-07。版はサーバーの欄の下見の /api/meta。判定は server-preview.js）
+ */
+function updateMiauthVersionNote(result) {
+	if (miauthVersionNoteEl == null) return;
+	const version = result?.state === 'ok' || result?.state === 'moved' ? result.server?.version : null;
+	miauthVersionNoteEl.hidden = !isOldMiauthServer(version);
 }
 
 /** サーバーのアイコン。iconUrl → /favicon.ico の順に試し、どちらも無ければ丸い枠だけを出す */
@@ -2662,6 +2674,7 @@ function replaceServerInput(value, username) {
 }
 
 function renderServerPreview(result, parsed) {
+	updateMiauthVersionNote(result);
 	serverPreviewEl.replaceChildren();
 	serverPreviewEl.classList.remove('is-stale');
 	serverPreviewEl.dataset.state = result.state;

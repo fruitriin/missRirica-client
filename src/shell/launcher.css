@@ -774,6 +774,15 @@
 	color: #8a9684;
 }
 
+/* 注意を促す注記（2023.12 より前のサーバーでの MiAuth など）。サーバーの欄の下見の is-warn と同じ色 */
+.launcher-note.launcher-warn-note {
+	color: #e8c872;
+}
+
+.launcher-note.launcher-warn-note::before {
+	content: '⚠︎ ';
+}
+
 .launcher-sep {
 	margin: 14px 0 10px;
 	display: flex;

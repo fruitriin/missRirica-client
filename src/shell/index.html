@@ -143,6 +143,8 @@
 						<details class="launcher-alt">
 							<summary>ほかの方法でログイン</summary>
 							<p class="launcher-note">プッシュ通知を受け取れるのは、パスワードでログインしたアカウントだけです（Misskey の仕様）。</p>
+							<!-- 2023.12 より前のサーバーでの MiAuth の注意。サーバーの欄の下見で版が分かったときに出す（launcher.js の updateMiauthVersionNote） -->
+							<p id="miauth-version-note" class="launcher-note launcher-warn-note" hidden>このサーバーの版では MiAuth の権限が限られるので、パスワードでのログインをおすすめします</p>
 							<button id="miauth-button" type="button" class="launcher-secondary">ブラウザで承認してログイン（MiAuth）</button>
 							<p id="miauth-status" class="launcher-status" hidden></p>
 							<p class="launcher-sep">または</p>
