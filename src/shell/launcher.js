@@ -2786,7 +2786,7 @@ async function runServerPreview() {
 	let result = serverPreviewCache.get(origin);
 	if (result == null) {
 		renderServerPreview({ state: 'loading', from: origin }, parsed);
-		result = await probeServer(origin, createServerProbeRequest(window, { userAgent: shellUserAgent, origin: location.origin }), {
+		result = await probeServer(origin, createServerProbeRequest(window, { userAgent: shellUserAgent }), {
 			isLocalOrigin: (o) => isLocalHostname(new URL(o).hostname),
 		});
 		if (!['timeout', 'unreachable', 'blocked'].includes(result.state)) serverPreviewCache.set(origin, result);

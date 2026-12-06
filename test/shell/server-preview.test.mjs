@@ -158,7 +158,7 @@ test('isOldMiauthServer: 2023.12 より前（Misskey 13 系など）を見分け
 	assert.equal(summarizeMeta(META({ version: '13.14.2' }), 'https://x.example').version, '13.14.2');
 });
 
-test('ネイティブの下見は Origin（アプリの画面のもの）を付けて問い合わせ、ヘッダーを返す', async () => {
+test('ネイティブの下見は Origin を付けずに問い合わせ（前段が Origin で拒むことがあるため）、ヘッダーを返す', async () => {
 	const { createRequest } = await import('../../src/shell/server-preview.js');
 	const calls = [];
 	const win = {
@@ -167,7 +167,14 @@ test('ネイティブの下見は Origin（アプリの画面のもの）を付�
 			Plugins: { CapacitorHttp: { request: async (req) => { calls.push(req); return { status: 200, url: req.url, data: '{}', headers: { 'Access-Control-Allow-Origin': '*' } }; } } },
 		},
 	};
-	const res = await createRequest(win, { origin: 'capacitor://localhost' })({ url: 'https://a.example/api/meta', timeoutMs: 1000 });
-	assert.equal(calls[0].headers.Origin, 'capacitor://localhost');
+	const res = await createRequest(win)({ url: 'https://a.example/api/meta', timeoutMs: 1000 });
+	assert.equal(calls[0].headers.Origin, undefined);
 	assert.deepEqual(res.headers, { 'Access-Control-Allow-Origin': '*' });
+});
+
+test('lacksCorsHeader: ヘッダーを 1 つも取れないときは判定しない（誤った案内を出さない）', async () => {
+	const { lacksCorsHeader } = await import('../../src/shell/server-preview.js');
+	assert.equal(lacksCorsHeader({ status: 200, headers: {} }), false);
+	assert.equal(lacksCorsHeader({ status: 200, headers: { 'Content-Type': 'application/json' } }), true);
+	assert.equal(lacksCorsHeader({ status: 200, headers: { 'access-control-allow-origin': '*' } }), false);
 });

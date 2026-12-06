@@ -102,6 +102,8 @@ async function fetchMeta(origin, request, timeoutMs) {
 export function lacksCorsHeader(res) {
 	const headers = res?.headers;
 	if (headers == null || typeof headers !== 'object') return false;
+	// ヘッダーを 1 つも取れない（プラグインの版違いなど）ときは判定しない。全サーバーに誤った案内を出さないため
+	if (Object.keys(headers).length === 0) return false;
 	const status = res?.status ?? 200;
 	if (status < 200 || status >= 300) return false;
 	return !Object.keys(headers).some((key) => key.toLowerCase() === 'access-control-allow-origin');
@@ -212,7 +214,7 @@ export async function probeServer(origin, request, { timeoutMs = 8000, isLocalOr
  * 転送を辿ったあとの url を得る。Web（開発プレビュー）は fetch を使う。
  * userAgent はネイティブの通信に付ける User-Agent を返す関数（launcher.js の user-agent.js。null なら付けない）
  */
-export function createRequest(win = globalThis, { userAgent = async () => null, origin = null } = {}) {
+export function createRequest(win = globalThis, { userAgent = async () => null } = {}) {
 	const cap = win.Capacitor;
 	const http = cap?.Plugins?.CapacitorHttp;
 	if (http != null && typeof cap?.getPlatform === 'function' && cap.getPlatform() !== 'web') {
@@ -221,9 +223,9 @@ export function createRequest(win = globalThis, { userAgent = async () => null, 
 			const res = await http.request({
 				url,
 				method: 'POST',
-				// Origin はアプリの画面（WebView）の通信と同じものを付ける。CORS の応答をそれに合わせて返すサーバーでも、
-				// 画面から通るかどうかを同じ条件で見られる（lacksCorsHeader）
-				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}), ...(origin != null ? { Origin: origin } : {}) },
+				// Origin は付けない。Cloudflare などの前段が Referer と同じく Origin で拒むことがあり（2026-12-05 の misskey.io の Referer の前例）、
+				// 下見が誤って失敗する。Misskey は Origin が無くても Access-Control-Allow-Origin: * を返すので、CORS の判定（lacksCorsHeader）もこれで足りる
+				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}) },
 				data: { detail: false },
 				connectTimeout: timeoutMs,
 				readTimeout: timeoutMs,
