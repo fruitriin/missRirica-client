@@ -45,6 +45,7 @@ import {
 import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
+import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -736,7 +737,7 @@ function showVariantProgress(name) {
 // サーバーごとに「サーバーの版 | variant@版」の組が変わったときだけ出す
 function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantVersion) {
 	if (typeof serverVersion !== 'string' || serverVersion === '' || typeof variantVersion !== 'string') return;
-	const bundledBase = variantVersion.replace(/-ririca\.\d+.*$/, '');
+	const bundledBase = variantBaseVersion(variantVersion);
 	// コミットのハッシュの有無や misskey.io の io / mhq の名前の違いは同じ版とみなす
 	if (sameServerVersion(serverVersion, bundledBase)) return;
 	const shownKey = `${serverVersion}|${variantName}@${variantVersion}`;
@@ -745,11 +746,20 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 	if (shown[instanceUrl] === shownKey) return;
 	// 「同梱」とは書かない（ライブアップデートで届いた variant でも出るため。2026-12-05、同梱に戻ったと誤解された）
 	showSystemToast(`サーバー（${serverVersion}）とバージョンが一致しません。アプリの ${variantName}（${bundledBase}）で動作しています`);
-	// エラー報告がオンなら Sentry にも送る（同梱を足すべきバージョンの把握用。オフなら何もしない）
-	startErrorReporting().then((mod) => {
+	// エラー報告がオンなら Sentry にも送る（同梱を足すべきバージョンの把握用。オフなら何もしない）。
+	// 更新サーバーの catalog を確かめてから決め、OTA でサーバーの版に合う variant が取れるなら送らない
+	// （新しく入れた直後・OTA を取り込む前の端末の報告を除く。2026-12-07、MISSRIRICA-33。判定は version-mismatch.js）
+	startErrorReporting().then(async (mod) => {
+		if (mod == null) return;
+		await refreshCatalog({ timeoutMs: 5000 }).catch(() => false);
+		const covering = catalogVariantFor(serverCatalog(), serverVersion, sameServerVersion);
+		if (covering != null) {
+			console.log(`[variant] ${serverVersion} は OTA の ${covering} で取れるため、版の不一致を報告しません`);
+			return;
+		}
 		let host = instanceUrl;
 		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
-		mod?.reportVersionMismatch({ serverVersion, host, variant: variantName, variantVersion });
+		mod.reportVersionMismatch({ serverVersion, host, variant: variantName, variantVersion });
 	});
 	shown[instanceUrl] = shownKey;
 	try { localStorage.setItem(VERSION_MISMATCH_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても続ける */ }
