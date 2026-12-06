@@ -1004,3 +1004,14 @@ Sentry（別セッション経由の依頼）: 38・39・6 は 1 台の iPhone�
 **次の自分へ**: 37 を `issue resolve MISSRIRICA-37 --in missririca@2.0.3+ota.20261206.4`（版のイベントが届いてから）。
 Plan 0019 の本番確認（同梱に無い variant を初回ログインで取る実例）。そのあと「同梱を主要な variant に絞る」の Plan 起案。
 **気になっていること**: dev1（mistems-main のコンテナ）と Android エミュレータは起動したまま。シミュレータのキーボードの並びを英語先頭に変えたまま
+
+##### 2026-12-07 — Sentry チェック 33 件の整理・シェルの改善 8+1 コミット・variant 5 本の追加（作業中）
+**やったこと**: オーナー「まとめて作って！」。Sentry: 解決 41・35・34・36（--in 2.0.2+ota.20261206.5）・33・13・37（--in 2.0.3+ota.20261206.4）、
+アーカイブ 3Z・3Y・15・3Q・3R・3F・2X・3E、--until auto で 40・24・2E・6、3G を 24 に統合。31 は観察、3P・22・32・3K・3J は記録として残す。
+シェル（サブエージェント）: d74683354f（AbortError を送らない・同じエラーは 3 件まで）〜 a266b623e6（CHANGELOG の 2026-12-07 の節）、
+レビュー（Critical/High なし）を受けて c242c87904（下見に Origin を付けない・ヘッダー空なら CORS を判定しない）。test 213・lint OK。
+variant（サブエージェント実行中）: inokashiraskey・haibala・square・mewl・signalsky（`2025-9.0-Fix0` の版の読み取りも）、tempura 2.0.29 の作り直し、hanami の版の名乗り。
+**次の自分へ**: variant の報告を確かめる → CHANGELOG に対応サーバーの 1 行 → `npm run build:shell`（全 variant）→ OTA を `--native 2.0.3` と `--native 2.0.2` で
+`--promote --sentry`（版名は 2.0.x+ota.20261207.1 の見込み。CHANGELOG と合わせる）→ /check で確認 → 3S・2B・3B・3M・3N・3C・3D・3X・1Y を --in で解決（版のイベントが届いてから）。
+6a（CORS の案内）・6b（PERMISSION_DENIED のトースト）は単体テストのみ、実機で未確認。
+**気になっていること**: 作業ツリーの script/build-all-flavors.sh の変更は variant のエージェントのもの（コミットは向こう）
