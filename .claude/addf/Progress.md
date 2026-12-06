@@ -976,3 +976,11 @@ Twitch は parent=localhost（iOS は frame-ancestors で不可）。ポリシ�
 OTA 2.0.2+ota.20261206.4・2.0.3+ota.20261206.3（production、ソースマップ 24 本）。test 175・lint OK。
 **次の自分へ**: 実機で確かめてほしいこと: YouTube（iOS の capacitor:// からの中継）、Twitch（Android）、チャットの通知の表示、バッジ。io を作り直すときは a4690fd0c1 を積み直す。
 **気になっていること**: iOS のルームのチャットは送信者ごとに束ねられる（NSE の conversationIdentifier。ストアで直す）。アンテナの push は今の Misskey が送っていない
+
+##### 2026-12-06 14:30 — Riricaメニューの UI 調整（システムメッセージのタブ・報告の分離・FAQ）。OTA はオーナー確認待ち
+**やったこと**: 「バグ報告・要望を送る」と「エラーの自動収集」を別の項目に（返信先の欄・テスト送信・「Sentry 経由」の文言を外した。自動収集オフでもフィードバック専用の初期化で送れる）。
+よくある質問に「アイコンのメイドさんはリリカさんですか？」（ririca-icon.png 付き）。タブ「システムメッセージ」: showSystemToast の控えを ririca:systemMessages に 100 件まで残し（途中経過は record: false）、
+中の切り替えでチェンジログ（build-shell が CHANGELOG.md を www/changelog.json に）。アプリの更新の知らせ（live-update の version 付き）は「›」でその版の項目へ移って光らせる。
+狭い画面（360px）でもタブが 1 行に収まるよう文字の大きさを clamp。test 183・lint OK、Playwright（Chromium）で確認、build:shell は 25 variant に戻した。
+**次の自分へ**: オーナーの確認後に OTA（--native 2.0.2 / 2.0.3）。CHANGELOG.md の先頭の版名（2.0.2+ota.20261206.5 / 2.0.3+ota.20261206.4）を publish の版名と合わせる（ずれたら直して組み直す）。
+**気になっていること**: プライバシーポリシーには返信先の記述が残っている（同梱 2.0.3 の端末にはまだ欄があるので、過大な申告として残す）

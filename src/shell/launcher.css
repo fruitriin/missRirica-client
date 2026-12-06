@@ -479,7 +479,7 @@
 /* ランチャのタブ（アカウント / 通知 / ログイン） */
 .launcher-tabs {
 	display: flex;
-	gap: 6px;
+	gap: 2px;
 	margin: 12px 0 16px;
 	padding: 4px;
 	border-radius: 10px;
@@ -487,13 +487,16 @@
 }
 
 .launcher-tab {
-	flex: 1;
-	padding: 8px;
+	/* 4 つ（システムメッセージを足した 2026-12-06）でも 1 行に収まるよう、幅は文字の長さに合わせて分ける */
+	flex: 1 1 auto;
+	padding: 8px 3px;
+	white-space: nowrap;
 	border: none;
 	border-radius: 8px;
 	background: transparent;
 	color: #8a9684;
-	font-size: 0.9em;
+	/* 幅 360px 前後の Android でも 1 行に収まるよう、狭い画面では文字を少し小さくする */
+	font-size: clamp(11px, 3.6vw, 0.9em);
 	font-weight: 600;
 	cursor: pointer;
 }
@@ -1155,19 +1158,11 @@
 	max-width: 70%;
 }
 
-/* 「バグ報告・要望」のフォーム（エラー報告のパネルの中。2026-12-05） */
+/* 「バグ報告・要望を送る」のフォーム（2026-12-05。2026-12-06 にエラーの自動収集と別の項目へ分けた） */
 .feedback-form {
 	display: grid;
 	gap: 8px;
-	margin-top: 16px;
-	padding-top: 12px;
-	border-top: 1px solid #3c4a39;
-}
-
-.feedback-heading {
-	margin: 0;
-	font-weight: 600;
-	color: #b9c4b4;
+	margin-top: 12px;
 }
 
 .feedback-form input,
@@ -1188,4 +1183,161 @@
 .feedback-form .notify-note,
 .feedback-form .notify-status {
 	margin: 0;
+}
+
+/* よくある質問の「アイコンのメイドさん」の項目（2026-12-06） */
+.faq-ririca-icon {
+	display: block;
+	width: 96px;
+	height: 96px;
+	margin: 4px auto 8px;
+	border-radius: 22px;
+}
+
+/* 「システムメッセージ」のタブ（2026-12-06）。中の切り替え（メッセージ / チェンジログ） */
+.launcher-subtabs {
+	display: flex;
+	gap: 16px;
+	margin: 0 0 12px;
+	border-bottom: 1px solid #3c4a39;
+}
+
+.launcher-subtab {
+	padding: 6px 2px 8px;
+	border: none;
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+	background: transparent;
+	color: #8a9684;
+	font: inherit;
+	font-size: 0.9em;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.launcher-subtab.is-active {
+	border-bottom-color: #86b300;
+	color: #dfddcc;
+}
+
+.system-message-list {
+	display: grid;
+	gap: 8px;
+}
+
+.system-message {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	width: 100%;
+	padding: 10px 12px;
+	box-sizing: border-box;
+	border: none;
+	border-radius: 10px;
+	background: #16211a;
+	color: inherit;
+	font: inherit;
+	text-align: left;
+}
+
+.system-message.has-link {
+	cursor: pointer;
+	align-items: center;
+}
+
+.system-message img {
+	flex: none;
+	width: 32px;
+	height: 32px;
+	border-radius: 8px;
+}
+
+.system-message-text {
+	flex: 1;
+	min-width: 0;
+}
+
+.system-message-text time {
+	display: block;
+	font-size: 0.75em;
+	color: #8a9684;
+}
+
+.system-message-text p {
+	margin: 2px 0 0;
+	font-size: 0.9em;
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.system-message-chevron {
+	flex: none;
+	font-size: 1.6em;
+	line-height: 1;
+	color: #8a9684;
+}
+
+.system-message-empty {
+	margin: 8px 0;
+	font-size: 0.9em;
+	color: #8a9684;
+}
+
+.changelog-date {
+	margin: 16px 0 6px;
+	font-size: 0.85em;
+	color: #8a9684;
+}
+
+.changelog-list > .changelog-date:first-child {
+	margin-top: 0;
+}
+
+.changelog-entry {
+	margin-bottom: 8px;
+	padding: 10px 12px;
+	border-radius: 10px;
+	background: #16211a;
+	scroll-margin-top: 12px;
+}
+
+.changelog-entry h4 {
+	margin: 0 0 6px;
+	font-size: 0.95em;
+}
+
+.changelog-entry ul {
+	margin: 0;
+	padding-left: 1.2em;
+	font-size: 0.88em;
+	line-height: 1.55;
+}
+
+.changelog-entry li + li {
+	margin-top: 4px;
+}
+
+.changelog-current {
+	display: inline-block;
+	padding: 1px 8px;
+	border-radius: 999px;
+	background: #2a3a2e;
+	color: #86b300;
+	font-size: 0.75em;
+	vertical-align: 1px;
+}
+
+/* 控えの「›」から移ったときに、その版の項目を少しのあいだ光らせる */
+.changelog-entry.is-highlighted {
+	animation: changelog-highlight 1.6s ease-out;
+}
+
+@keyframes changelog-highlight {
+	0%, 30% { box-shadow: 0 0 0 2px #86b300; }
+	100% { box-shadow: 0 0 0 2px transparent; }
+}
+
+.error-reporting .notify-style-row {
+	display: block;
+	margin-top: 12px;
 }

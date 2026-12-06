@@ -31,12 +31,22 @@
 				<button type="button" class="launcher-tab" data-tab="accounts">アカウント</button>
 				<button type="button" class="launcher-tab" data-tab="notify">通知</button>
 				<button type="button" class="launcher-tab" data-tab="connect">ログイン</button>
+				<button type="button" class="launcher-tab" data-tab="messages">システムメッセージ</button>
 			</nav>
 			<section id="tab-accounts" hidden>
 				<div id="account-list" hidden></div>
 			</section>
 			<section id="tab-notify" hidden>
 				<div id="notify-list"></div>
+			</section>
+			<!-- System Message のトーストの控えと、チェンジログ（2026-12-06。launcher.js の renderSystemMessagesTab） -->
+			<section id="tab-messages" hidden>
+				<nav class="launcher-subtabs" aria-label="システムメッセージの表示の切り替え">
+					<button type="button" class="launcher-subtab" data-subtab="inbox">メッセージ</button>
+					<button type="button" class="launcher-subtab" data-subtab="changelog">チェンジログ</button>
+				</nav>
+				<div id="system-message-list" class="system-message-list"></div>
+				<div id="changelog-list" class="changelog-list" hidden></div>
 			</section>
 			<section id="tab-connect" hidden>
 				<!-- よくある質問のパネルは最初の画面の外に置く（入力画面の i マークからも開くため。最初の画面は入力画面で非表示になる） -->
@@ -76,6 +86,11 @@
 							<details class="launcher-faq-item">
 								<summary>パスワードを忘れたときは？</summary>
 								<p>サーバーの Web サイトのログイン画面にある「パスワードを忘れた」から再設定できます（確認済みのメールアドレスを登録している場合）。</p>
+							</details>
+							<details class="launcher-faq-item">
+								<summary>アイコンのメイドさんはリリカさんですか？</summary>
+								<img class="faq-ririca-icon" src="/ririca-icon.png" alt="MissRirica のアイコンのリリカさん" width="96" height="96">
+								<p>その可愛いメイドさんがリリカさんです！あっちこっちの Misskey サーバーからノートを取ってきてくれるすごいリリカさんだよ</p>
 							</details>
 						</div>
 					</div>

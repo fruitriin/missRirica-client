@@ -15,6 +15,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { parseChangelog } from '../src/shell/changelog.js';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -163,6 +164,9 @@ mkdirSync(wwwDir, { recursive: true });
 // 入れる variant のマップだけを作り直す（--variants で絞ったときに、ほかの variant のマップを消さない）
 for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
 cpSync(shellSrc, wwwDir, { recursive: true });
+
+// チェンジログ（Riricaメニューの「システムメッセージ」タブで見せる。src/shell/changelog.js）
+writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'))));
 
 // WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
 // （2026-12-02 にシミュレータで実害を確認）。参照にビルドごとのクエリを付けて無効化する

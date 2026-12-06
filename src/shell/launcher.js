@@ -41,6 +41,8 @@ import {
 	storeUpdate,
 } from './live-update.js';
 import { shouldShowStoreNotice } from './store-update.js';
+import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
+import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -183,7 +185,7 @@ assetsPromise.catch(() => null).then(() => bundleInfo())
 // 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
 if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
 	try { localStorage.setItem(ERROR_REPORTING_NOTICE_KEY, '1'); } catch { /* 保存できなければ次の起動でもう一度出る */ }
-	window.setTimeout(() => showSystemToast('不具合を直すため、アプリのエラーを開発者に送っています（投稿の本文・アカウント・トークンは送りません）。Riricaメニューの「エラー報告」でオフにできます'), 1500);
+	window.setTimeout(() => showSystemToast('不具合を直すため、アプリのエラーを開発者に送っています（投稿の本文・アカウント・トークンは送りません）。Riricaメニューの「エラーの自動収集」でオフにできます'), 1500);
 }
 // 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
 const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
@@ -209,6 +211,7 @@ const tabsEl = document.getElementById('launcher-tabs');
 const tabAccountsEl = document.getElementById('tab-accounts');
 const tabConnectEl = document.getElementById('tab-connect');
 const tabNotifyEl = document.getElementById('tab-notify');
+const tabMessagesEl = document.getElementById('tab-messages');
 const notifyListEl = document.getElementById('notify-list');
 const signupButton = document.getElementById('signup-button');
 const errorEl = document.getElementById('launcher-error');
@@ -583,7 +586,10 @@ function normalizeInstanceUrl(input) {
 // Misskey の通知ポップアップ風のシステムトースト。タイトルは固定で System Message、
 // アイコンは Ririca アイコン。アプリ本体には触れず、シェルが body 直下に描画する
 // options: { actionLabel, onAction, duration } … 操作のボタンを 1 つ付けられる（ライブアップデートの「今すぐ再読み込み」など）
+//          { record: false } … 「システムメッセージ」タブの控えに残さない（「確かめています…」のような途中経過）
+//          { version } … アプリの更新の知らせ。控えからその版のチェンジログへ移れる
 function showSystemToast(body, options = {}) {
+	if (options.record !== false) recordSystemMessage(localStorage, body, { version: options.version });
 	const el = document.createElement('div');
 	el.className = 'ririca-system-toast';
 	const icon = document.createElement('img');
@@ -2259,29 +2265,21 @@ function buildVariantPicker(instanceUrl, entries) {
 	return wrap;
 }
 
-/** エラー報告のオン/オフ（Plan 0013）。既定オンで、オフにした端末は Sentry へ送らない */
+/** エラーの自動収集のオン/オフ（Plan 0013）。既定オンで、オフにした端末は Sentry へ送らない */
 function buildErrorReportingPanel() {
 	const details = document.createElement('details');
 	details.className = 'notify-default error-reporting';
 	const summary = document.createElement('summary');
-	summary.textContent = 'エラー報告・バグ報告・要望';
+	summary.textContent = 'エラーの自動収集';
 	const row = document.createElement('label');
 	row.className = 'notify-style-row';
 	const cb = document.createElement('input');
 	cb.type = 'checkbox';
 	cb.checked = localStorage.getItem(ERROR_REPORTING_KEY) !== 'off';
-	row.append(cb, ' アプリのエラーを開発者に送る');
+	row.append(cb, ' エラー情報を自動で送る');
 	const note = document.createElement('p');
 	note.className = 'notify-note';
-	note.textContent = 'エラーの内容と発生した画面、サーバーとアプリのバージョンが合わないときはサーバー名とそのバージョンを送ります（Sentry 経由）。ノートの本文・アカウント・トークンは送りません。既定でオンです。オフにすると、それ以降は送りません。';
-	const testBtn = document.createElement('button');
-	testBtn.type = 'button';
-	testBtn.className = 'secondary';
-	testBtn.textContent = 'テスト送信';
-	testBtn.hidden = !cb.checked;
-	const status = document.createElement('p');
-	status.className = 'notify-status';
-	status.hidden = true;
+	note.textContent = 'エラー情報を自動的に収集してアプリの改善に役立てています。';
 	cb.addEventListener('change', async () => {
 		if (cb.checked) {
 			localStorage.setItem(ERROR_REPORTING_KEY, 'on');
@@ -2293,33 +2291,23 @@ function buildErrorReportingPanel() {
 			sentryModule = null;
 			sentryFeedbackOnly = false;
 		}
-		testBtn.hidden = !cb.checked;
 	});
-	testBtn.addEventListener('click', async () => {
-		const mod = await startErrorReporting();
-		status.hidden = false;
-		if (mod == null) {
-			status.textContent = 'エラー報告を初期化できませんでした';
-			return;
-		}
-		mod.captureTestError();
-		status.textContent = 'テストのエラーを送りました';
-		window.setTimeout(() => { status.hidden = true; }, 1800);
-	});
-	details.append(summary, row, note, testBtn, status, buildFeedbackForm());
+	details.append(summary, row, note);
 	return details;
 }
 
 /**
- * 「バグ報告・要望」のフォーム（2026-12-05 オーナー案。問い合わせフォームの代わり）。
- * Sentry の User Feedback で送る（entry.js の sendFeedback）。エラー報告をオフにしていても、送信ボタンを押したときだけ送る
+ * 「バグ報告・要望を送る」（2026-12-05 オーナー案。問い合わせフォームの代わり。2026-12-06 にエラーの自動収集と別の項目へ分けた）。
+ * Sentry の User Feedback で送る（entry.js の sendFeedback）。エラーの自動収集をオフにしていても、
+ * フィードバック専用で初期化して送る（sentryForFeedback）。返信先の欄は 2026-12-06 に外した（オーナー判断）
  */
-function buildFeedbackForm() {
+function buildFeedbackPanel() {
+	const details = document.createElement('details');
+	details.className = 'notify-default feedback-panel';
+	const summary = document.createElement('summary');
+	summary.textContent = 'バグ報告・要望を送る';
 	const form = document.createElement('form');
 	form.className = 'feedback-form';
-	const heading = document.createElement('p');
-	heading.className = 'feedback-heading';
-	heading.textContent = 'バグ報告・要望を送る';
 	const kindRow = document.createElement('label');
 	kindRow.className = 'notify-style-row';
 	const kind = document.createElement('select');
@@ -2339,14 +2327,9 @@ function buildFeedbackForm() {
 	body.rows = 5;
 	body.maxLength = 4000;
 	body.placeholder = '内容（起きたこと・使っているサーバーなど）';
-	const contact = document.createElement('input');
-	contact.type = 'text';
-	contact.maxLength = 200;
-	contact.autocomplete = 'off';
-	contact.placeholder = '返信先（任意。メールか @user@server）';
 	const note = document.createElement('p');
 	note.className = 'notify-note';
-	note.textContent = '書いた内容と、アプリ・サーバーのバージョン、端末の種類を送ります（Sentry 経由）。返信が要るときだけ返信先を書いてください。エラー報告をオフにしていても送れます。';
+	note.textContent = '書いた内容と、アプリ・サーバーのバージョン、端末の種類を送ります。';
 	const send = document.createElement('button');
 	send.type = 'submit';
 	send.className = 'launcher-primary';
@@ -2371,7 +2354,6 @@ function buildFeedbackForm() {
 				kind: kind.value,
 				title: title.value,
 				body: body.value,
-				contact: contact.value,
 			});
 		} catch { /* 下で失敗として出す */ }
 		send.disabled = false;
@@ -2384,8 +2366,9 @@ function buildFeedbackForm() {
 			status.textContent = '送れませんでした。通信できる状態でもう一度送ってください';
 		}
 	});
-	form.append(heading, kindRow, title, body, contact, note, send, status);
-	return form;
+	form.append(kindRow, title, body, note, send, status);
+	details.append(summary, form);
+	return details;
 }
 
 function buildNotifyDefaultPanel() {
@@ -2797,6 +2780,152 @@ function updateCenteredLayout() {
 	launcherEl.classList.toggle('is-connect-start', currentTab === 'connect' && !connectStartEl.hidden);
 }
 
+// ---- システムメッセージのタブ（2026-12-06 オーナー依頼） ----------------------
+// System Message のトーストの控え（system-messages.js）と、チェンジログ（www/changelog.json。build-shell.mjs が
+// CHANGELOG.md から作る）を、タブの中の切り替えで見せる。アプリの更新の知らせには「›」を付け、押すとその版の
+// チェンジログへ移る
+
+let changelogPromise = null;
+let currentSubtab = 'inbox';
+
+function loadChangelog() {
+	changelogPromise ??= fetch('/changelog.json')
+		.then((res) => (res.ok ? res.json() : []))
+		.then((list) => (Array.isArray(list) ? list : []))
+		.catch(() => []);
+	return changelogPromise;
+}
+
+const messageTimeFormat = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+function selectSubtab(name, scrollToId) {
+	currentSubtab = name;
+	const inbox = document.getElementById('system-message-list');
+	const changelog = document.getElementById('changelog-list');
+	inbox.hidden = name !== 'inbox';
+	changelog.hidden = name !== 'changelog';
+	for (const button of tabMessagesEl.querySelectorAll('.launcher-subtab')) {
+		button.classList.toggle('is-active', button.dataset.subtab === name);
+		button.setAttribute('aria-pressed', String(button.dataset.subtab === name));
+	}
+	if (scrollToId != null) {
+		const target = document.getElementById(scrollToId);
+		if (target != null) {
+			target.scrollIntoView({ block: 'start', behavior: 'smooth' });
+			target.classList.remove('is-highlighted');
+			// 付け直しでアニメーションをもう一度動かす
+			void target.offsetWidth;
+			target.classList.add('is-highlighted');
+		}
+	} else {
+		tabMessagesEl.scrollIntoView({ block: 'start' });
+	}
+}
+
+async function renderSystemMessagesTab() {
+	if (!tabMessagesEl.dataset.bound) {
+		tabMessagesEl.dataset.bound = '1';
+		tabMessagesEl.querySelector('.launcher-subtabs').addEventListener('click', (event) => {
+			const button = event.target.closest('.launcher-subtab');
+			if (button != null) selectSubtab(button.dataset.subtab);
+		});
+	}
+	const [entries, bundle] = await Promise.all([
+		loadChangelog(),
+		assetsPromise.catch(() => null).then(() => bundleInfo()).catch(() => ({ version: null })),
+	]);
+	const currentVersion = bundle?.version ?? null;
+	const nativeVersion = typeof currentVersion === 'string' ? currentVersion.split('+')[0] : null;
+	renderChangelogList(entries, currentVersion, nativeVersion);
+	renderSystemMessageList(entries);
+	selectSubtab(currentSubtab);
+}
+
+function renderSystemMessageList(entries) {
+	const listEl = document.getElementById('system-message-list');
+	listEl.textContent = '';
+	const messages = loadSystemMessages(localStorage);
+	if (messages.length === 0) {
+		const empty = document.createElement('p');
+		empty.className = 'system-message-empty';
+		empty.textContent = 'まだメッセージはありません。画面の上に一時的に出たお知らせ（System Message）が、ここに残ります。';
+		listEl.appendChild(empty);
+		return;
+	}
+	for (const message of messages) {
+		const entry = message.version == null ? null : findChangelogEntry(entries, message.version);
+		const item = document.createElement(entry == null ? 'div' : 'button');
+		item.className = 'system-message';
+		const icon = document.createElement('img');
+		icon.src = '/ririca-icon.png';
+		icon.alt = '';
+		const text = document.createElement('div');
+		text.className = 'system-message-text';
+		const time = document.createElement('time');
+		const at = new Date(message.at);
+		time.dateTime = at.toISOString();
+		time.textContent = messageTimeFormat.format(at);
+		const body = document.createElement('p');
+		body.textContent = message.body;
+		text.append(time, body);
+		item.append(icon, text);
+		if (entry != null) {
+			item.type = 'button';
+			item.classList.add('has-link');
+			item.setAttribute('aria-label', `${message.body}（チェンジログを見る）`);
+			const chevron = document.createElement('span');
+			chevron.className = 'system-message-chevron';
+			chevron.setAttribute('aria-hidden', 'true');
+			chevron.textContent = '›';
+			item.appendChild(chevron);
+			item.addEventListener('click', () => selectSubtab('changelog', entry.id));
+		}
+		listEl.appendChild(item);
+	}
+}
+
+function renderChangelogList(entries, currentVersion, nativeVersion) {
+	const listEl = document.getElementById('changelog-list');
+	listEl.textContent = '';
+	if (entries.length === 0) {
+		const empty = document.createElement('p');
+		empty.className = 'system-message-empty';
+		empty.textContent = 'チェンジログを読み込めませんでした。';
+		listEl.appendChild(empty);
+		return;
+	}
+	// CHANGELOG.md は新しい順に書いてあるので、そのまま並べる（日付ごとに見出しを 1 つ）
+	let lastDate = null;
+	for (const entry of entries) {
+		if (entry.date !== lastDate) {
+			lastDate = entry.date;
+			const heading = document.createElement('h3');
+			heading.className = 'changelog-date';
+			heading.textContent = entry.date ?? '';
+			listEl.appendChild(heading);
+		}
+		const card = document.createElement('section');
+		card.className = 'changelog-entry';
+		card.id = entry.id;
+		const title = document.createElement('h4');
+		title.textContent = changelogEntryTitle(entry, nativeVersion);
+		if (typeof currentVersion === 'string' && entry.versions?.includes(currentVersion)) {
+			const badge = document.createElement('span');
+			badge.className = 'changelog-current';
+			badge.textContent = 'お使いの版';
+			title.append(' ', badge);
+		}
+		const list = document.createElement('ul');
+		for (const text of entry.items ?? []) {
+			const li = document.createElement('li');
+			li.textContent = text;
+			list.appendChild(li);
+		}
+		card.append(title, list);
+		listEl.appendChild(card);
+	}
+}
+
 function selectTab(name) {
 	// 別のタブからログインのタブへ移ったときは最初の画面から見せる
 	if (name === 'connect' && currentTab !== 'connect') showConnectView('start');
@@ -2804,6 +2933,8 @@ function selectTab(name) {
 	tabAccountsEl.hidden = name !== 'accounts';
 	tabNotifyEl.hidden = name !== 'notify';
 	tabConnectEl.hidden = name !== 'connect';
+	tabMessagesEl.hidden = name !== 'messages';
+	if (name === 'messages') renderSystemMessagesTab();
 	for (const button of tabsEl.querySelectorAll('.launcher-tab')) {
 		button.classList.toggle('is-active', button.dataset.tab === name);
 	}
@@ -2978,16 +3109,19 @@ function renderAccountList() {
 	const notifyReturn = buildReturnToMisskey(accounts, activeId);
 	if (notifyReturn != null) notifyListEl.appendChild(notifyReturn);
 	// アカウントが無い（初回）ときはアカウント一覧が出ないので、エラー報告のパネルをフッターの上に置く。
-	// 既定オンの案内で「Riricaメニューの『エラー報告』でオフにできる」と伝えているため、ログイン前にも出す
-	document.querySelector('.error-reporting.standalone')?.remove();
+	// 既定オンの案内で「Riricaメニューの『エラーの自動収集』でオフにできる」と伝えているため、ログイン前にも出す（バグ報告・要望も同じ）
+	for (const old of document.querySelectorAll('.notify-default.standalone')) old.remove();
 	if (accounts.length === 0) {
-		const panel = buildErrorReportingPanel();
-		panel.classList.add('standalone');
-		document.querySelector('.launcher-footer')?.before(panel);
+		const footer = document.querySelector('.launcher-footer');
+		for (const panel of [buildFeedbackPanel(), buildErrorReportingPanel()]) {
+			panel.classList.add('standalone');
+			footer?.before(panel);
+		}
 		return;
 	}
 
 	accountsEl.appendChild(buildTransferGuide(accounts));
+	accountsEl.appendChild(buildFeedbackPanel());
 	accountsEl.appendChild(buildErrorReportingPanel());
 
 	// サーバーごとにグルーピングして表示する（必須要項5）
@@ -3455,7 +3589,7 @@ async function renderBundleVersion() {
 	if (bundleVersionEl.dataset.bound) return;
 	bundleVersionEl.dataset.bound = '1';
 	bundleVersionEl.addEventListener('click', async () => {
-		showSystemToast('更新を確かめています…');
+		showSystemToast('更新を確かめています…', { record: false });
 		const result = await checkForUpdate({ force: true });
 		const messages = {
 			downloaded: '新しい版を取得しました。アプリを閉じて開き直すと反映されます',
@@ -3821,7 +3955,7 @@ async function routeShare() {
 				const image = await maybeCompressShareVideo(original);
 				if (image == null) continue;
 				current = image;
-				showSystemToast(`添付ファイルをアップロードしています…（${images.indexOf(original) + 1}/${images.length}）`);
+				showSystemToast(`添付ファイルをアップロードしています…（${images.indexOf(original) + 1}/${images.length}）`, { record: false });
 				fileIds.push(await uploadShareImage(target, image));
 			}
 			if (fileIds.length > 0) query.set('fileIds', fileIds.join(','));

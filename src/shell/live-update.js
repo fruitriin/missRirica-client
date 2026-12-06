@@ -384,7 +384,7 @@ export async function startLiveUpdate(options) {
 			localStorage.setItem(APPLIED_KEY, current.version);
 			// next() の版はアプリが裏に回ったときに読み直されるので、この起動は画面に出ていないことが多い。
 			// 前面に出てから知らせる
-			whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${current.version}）`), 1200));
+			whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${current.version}）`, { version: current.version }), 1200));
 		}
 	} else {
 		localStorage.removeItem(APPLIED_KEY);

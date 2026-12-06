@@ -176,19 +176,6 @@ export function setRiricaTags(tags) {
 }
 
 /**
- * Riricaメニューの「テスト送信」。本物のエラーと混ざらないよう、level info・fingerprint ['test-send']・タグ kind:test にする
- * （題名は「[テスト] Error: MissRirica: Sentry のテスト送信」）。スタックはソースマップの確認に使うので例外のまま送る
- */
-export function captureTestError() {
-	Sentry.withScope((scope) => {
-		scope.setLevel('info');
-		scope.setFingerprint(['test-send']);
-		scope.setTag('kind', 'test');
-		Sentry.captureException(new Error('MissRirica: Sentry のテスト送信'));
-	});
-}
-
-/**
  * サーバーと同梱 frontend のバージョン不一致を警告として送る（Plan 0010 の収集部分の代わり）。
  * サーバーのバージョンごとに 1 つの issue にまとめ、issue 一覧を「同梱が足りない版の一覧」にする
  */
