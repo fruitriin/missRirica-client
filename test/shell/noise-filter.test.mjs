@@ -86,3 +86,15 @@ test('API のエラーのうち ALREADY_* だけを状態のぶつかりとみ�
 	assert.equal(isAlreadyStateApiError(null), false);
 	assert.equal(isAlreadyStateApiError({ message: 'ALREADY_CLIPPED' }), false);
 });
+
+test('AbortError の reject は送らず、TimeoutError やほかのエラーは対象外', async () => {
+	const { isAbortError } = await import('../../src/shell-sentry/noise-filter.js');
+	assert.equal(isAbortError(new globalThis.DOMException('signal is aborted without reason', 'AbortError')), true);
+	const named = new Error('aborted');
+	named.name = 'AbortError';
+	assert.equal(isAbortError(named), true);
+	assert.equal(isAbortError(new globalThis.DOMException('signal timed out', 'TimeoutError')), false);
+	assert.equal(isAbortError(new TypeError('Failed to fetch')), false);
+	assert.equal(isAbortError('AbortError'), false);
+	assert.equal(isAbortError(null), false);
+});

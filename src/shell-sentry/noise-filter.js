@@ -98,3 +98,13 @@ export function shouldDropNetworkFailure({ online, visibilityState, msSinceForeg
 	if (visibilityState === 'hidden') return true;
 	return typeof msSinceForeground === 'number' && msSinceForeground >= 0 && msSinceForeground < FOREGROUND_GRACE_MS;
 }
+
+/**
+ * 呼び出し側が自分で止めた通信・処理（AbortController.abort()）の reject か。2026-12-07 追加（MISSRIRICA-3Y、オーナー了承済み）。
+ * Misskey の画面は、画面を離れる・入力し直すなどで前の通信を abort し、その Promise を受け止めないことがある。
+ * 利用者の操作で意図して止めたもので、失敗ではない。name が AbortError のもの（DOMException・Error のどちらでも）を落とす。
+ * AbortSignal.timeout の時間切れ（TimeoutError）は通信の失敗として扱うので対象外（boot-network.js の isNetworkFetchError）
+ */
+export function isAbortError(reason) {
+	return reason != null && typeof reason === 'object' && reason.name === 'AbortError';
+}

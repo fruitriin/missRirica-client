@@ -136,3 +136,29 @@ test('IndexedDB の接続切れ（MISSRIRICA-2T の形）: 自動で読み直す
 	const out = shapeEvent(make(), hint, env({ idbLost: { now: 5_000, lastReloadAt: 900, pageStartedAt: 1_000 } }));
 	assert.equal(out.tags.idb_lost, 'after-reload');
 });
+
+test('AbortError の reject（MISSRIRICA-3Y の形）は送らず、TimeoutError は通信の失敗として扱う', () => {
+	const abort = rejection('AbortError', 'signal is aborted without reason', [frame('app:///vite/mistems/ja-JP/a.js', 'misskeyApi')]);
+	assert.equal(shapeEvent(abort, { originalException: new globalThis.DOMException('signal is aborted without reason', 'AbortError') }, env()), null);
+	const named = new Error('The operation was aborted.');
+	named.name = 'AbortError';
+	assert.equal(shapeEvent(rejection('AbortError', 'x', []), { originalException: named }, env()), null);
+	const timeout = rejection('TimeoutError', 'signal timed out', [frame('app:///vite/mistems/ja-JP/a.js', 'misskeyApi')]);
+	const out = shapeEvent(timeout, { originalException: new globalThis.DOMException('signal timed out', 'TimeoutError') }, env());
+	assert.equal(out.tags.kind, 'network');
+});
+
+test('同じ画面のエラーはページの読み込みごとに 3 件まで（MISSRIRICA-24 が 1 台から 115 件）', async () => {
+	const { createRepeatLimiter } = await import('../../src/shell-sentry/repeat-limit.js');
+	const e = env({ repeatLimiter: createRepeatLimiter() });
+	const make = (line = 10) => rejection('TypeError', "Cannot read properties of undefined (reading 'filter')", [
+		{ ...frame('app:///vite/mistems/ja-JP/c.js', '_e'), lineno: line, colno: 5 },
+	]);
+	const results = Array.from({ length: 5 }, () => shapeEvent(make(), { originalException: new TypeError('x') }, e));
+	assert.deepEqual(results.map((r) => r != null), [true, true, true, false, false]);
+	// 起きた場所が違えば別に数える
+	assert.notEqual(shapeEvent(make(20), { originalException: new TypeError('x') }, e), null);
+	// 起動エラーは数えない
+	const boot = () => ({ message: 'frontend の起動に失敗（その他）: io', fingerprint: ['boot-error', 'other', 'io'], tags: { kind: 'boot-error', variant: 'io' } });
+	for (let i = 0; i < 5; i++) assert.notEqual(shapeEvent(boot(), undefined, e), null);
+});

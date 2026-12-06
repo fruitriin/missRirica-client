@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
 import { bootErrorFingerprint, bootErrorTitle, normalizeBootCause } from './boot-error.js';
 import { createSeenSet } from './misskey-api-error.js';
+import { createRepeatLimiter } from './repeat-limit.js';
 import { shapeEvent } from './shape-event.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
 import { readLastIdbReload } from '../shell/idb-lost.js';
@@ -21,6 +22,9 @@ const DSN = 'https://998c86c828305928a4bf76d6be403fa7@o4507818342219776.ingest.u
 
 // Misskey の API のエラーで送った reason（listener と SDK の既定の handler の両方が拾っても 1 回だけ送る）
 const sentApiErrors = createSeenSet();
+
+// 同じエラーの報告をページの読み込みごとに数件までにする数え（repeat-limit.js。読み直すと数え直す）
+const repeatLimiter = createRepeatLimiter();
 
 // 最後に前面に戻った時刻（visibilitychange で visible・App の resume）。通信の失敗を送るかの判定に使う
 let lastForegroundAt = null;
@@ -44,6 +48,17 @@ function foregroundState() {
 	};
 }
 
+// 送らない報告（判定は noise-filter.js と repeat-limit.js。shape-event.js から呼ぶ）:
+//   - AiScript の実行時エラー（利用者のスクリプトの問題。2026-12-04、MISSRIRICA-Z）
+//   - 開発・検証の環境とシミュレータ・エミュレータ（2026-12-04 / 12-06）
+//   - IndexedDB の接続切れで、シェルが読み直すもの（2026-12-06、MISSRIRICA-2T。idb-lost.js）
+//   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）
+//   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）
+//   - name が AbortError の reject（2026-12-07、MISSRIRICA-3Y）。画面を離れる・入力し直すなどで、Misskey の画面が
+//     自分で止めた通信の Promise を受け止めずに残したもの。失敗ではないので送らない。時間切れ（TimeoutError）は
+//     通信の失敗として扱い、上の「端末の状態による通信の失敗」の判定に任せる
+//   - 同じエラー（例外の型＋文言＋例外の起きた側の in-app のフレーム）の 4 件目以降を、ページの読み込みごとに
+//     （2026-12-07、MISSRIRICA-24 が 1 台から 5 分で 115 件。起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 function beforeSend(event, hint) {
 	// 種類分け・まとめ方・題名・タグ（送らない判定を含む）は shape-event.js
 	const shaped = shapeEvent(event, hint, {
@@ -53,6 +68,7 @@ function beforeSend(event, hint) {
 		pathname: globalThis.location?.pathname,
 		capacitorException: globalThis.Capacitor?.Exception,
 		idbLost: { now: Date.now(), lastReloadAt: readLastIdbReload(globalThis.sessionStorage), pageStartedAt: globalThis.performance?.timeOrigin ?? 0 },
+		repeatLimiter,
 	});
 	if (shaped == null) return null;
 	// 利用者を特定できる情報は送らない。ip_address を明示的に null にすると、

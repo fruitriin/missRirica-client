@@ -12,7 +12,7 @@
 import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
 import { isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
-import { isAiScriptError, isAlreadyStateApiError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
+import { isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
 import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
 
@@ -26,12 +26,14 @@ import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
  * @param {string} [env.pathname] 今のパス（タグ screen の元）
  * @param {Function} [env.capacitorException] window.Capacitor.Exception
  * @param {{ now: number, lastReloadAt: number|null, pageStartedAt: number }} [env.idbLost] IndexedDB の接続切れで読み直したかの記録（idb-lost.js）
+ * @param {{ allow(event: object): boolean }} [env.repeatLimiter] 同じエラーをページの読み込みごとに数件までにする数え（repeat-limit.js）
  * @returns {object|null} 送るイベント。送らないなら null
  */
 export function shapeEvent(event, hint, env) {
 	const reason = hint?.originalException;
 	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
 	if (isAiScriptError(reason)) return null;
+	if (isAbortError(reason)) return null;
 	if (isDevEvent(event, { optIn: env.devOptIn === true })) return null;
 	// IndexedDB の接続切れ（WebKit）は、シェルが自動で読み直すので送らない。読み直した直後にまた出て、
 	// 読み直しをあきらめたものだけ、タグ idb_lost: after-reload を付けて送る（launcher.js の installIdbLostReload）
@@ -64,5 +66,7 @@ export function shapeEvent(event, hint, env) {
 	kind ??= classifyKind(event, reason, { capacitorException: env.capacitorException });
 	if (retitled === 'non-error' || retitled === 'minified-type' || hasExplicitFingerprint(event)) prefixTitle(event, kind);
 	event.tags = { ...event.tags, kind, screen: routeShape(env.pathname) };
+	// 同じエラーはページの読み込みごとに数件まで（起動エラー・版の不一致・テスト送信・フィードバックは数えない）
+	if (env.repeatLimiter != null && !env.repeatLimiter.allow(event)) return null;
 	return event;
 }
