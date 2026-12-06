@@ -127,6 +127,21 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
       報告を減らしたいなら端末側、記録は残して通知だけ止めたいなら Sentry 側を選ぶ
     - フィルタは原因を隠す。MissRirica の不具合の可能性がある報告（シェル・ブリッジ・variant の同梱の問題）は落とさない。
       追加・変更はオーナーに提案してから行い、何を落としたかと理由を `entry.js` のコメントに残す
+  - **Sentry チェックの進め方**（2026-12-06 時点の運用をまとめたもの）:
+    - 報告では、issue 番号ごとに「何のエラーか」を一言添える（番号だけではオーナーが中身を思い出せない）
+    - 各イベントの release を必ず見る。同梱（`missririca@2.0.x`）か OTA（`+ota.…`）か、修正の前か後かで扱いが変わる。
+      タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`screen` で切り分ける
+    - 扱いは 4 つ。直したら次の版で解決（`issue resolve <ID> --in missririca@<版>`。その版のイベントが届いて release ができるまでは失敗する）、
+      MissRirica で直せない・直さないものはアーカイブ、原因が一過性（オフライン・裏での起動）なら解決、判断がつかないものは観察として残す
+    - Misskey 本体の画面の不具合は、本家への Issue の下書きを `docs/upstream/` に置く（起票はオーナー）
+    - **版の不一致（`[版の不一致] 同梱されていないサーバーのバージョン`）を見かけたら、variant を積極的に足す**（2026-12-06 オーナー方針）。
+      必要な端末にしか配らない（OTA で使う variant だけを取りに行く）ので、作らない理由はない
+      - fork（版の文字列に独自の接尾辞がある、`/api/meta` の repositoryUrl が本家以外）は、**1 サーバーしか見えなくても** variant を作る。
+        手順は add-frontend-variant スキル。判定の規則（`script/variant-rules.json`）とテスト（`test/shell/variant-select.test.mjs`）も足す
+      - fork の新しい版（例: io の `-io.3r` と同梱の `-mhq.3q`）なら、その variant を作り直す
+      - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで
+        壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
+      - Misskey 以外の実装（Sharkey・Cluckey〔Plan 0018〕など）は対象外。版の文字列で区別できない fork（本家と同じ版を名乗るもの）も作らない
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 
