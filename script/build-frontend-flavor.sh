@@ -34,6 +34,9 @@ env CI=true pnpm install --frozen-lockfile; or begin
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
     env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end
+# 前の flavor の成果物を消してから組む（vite は emptyOutDir: false なので、残った言語のディレクトリや
+# loader/ が次の flavor の成果物に混ざる。2026-12-06 に旧い版の nijimiss で別の版の loader を拾った）
+rm -rf built/_frontend_vite_
 # FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（fork ririca/standalone-frontend の vite 設定。Plan 0013 項目 4）
 env FRONTEND_SOURCEMAP=hidden pnpm build; or begin
     rm -f .npmrc
@@ -42,6 +45,11 @@ env FRONTEND_SOURCEMAP=hidden pnpm build; or begin
 end
 rm -f .npmrc
 cd $root
+# 旧い版（loader/ と locale inliner が無い）は、起動の手前の素材を variant に置く
+node script/legacy-frontend-loader.mjs misskey; or begin
+    echo "[$flavor] 旧い版の loader の用意に失敗しました。" >&2
+    exit 1
+end
 fish script/collect-sourcemaps-step.fish $flavor
 
 echo "==== [$flavor] frontends/$flavor へ退避 ===="

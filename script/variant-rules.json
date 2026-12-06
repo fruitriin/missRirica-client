@@ -7,7 +7,8 @@
 		{ "match": "-vrtl", "variant": "anatawa12", "note": "anatawa12/misskey（vmimi relay timeline。例: 2026.11.1-vrtl.1）" },
 		{ "match": "-yami-", "variant": "yami", "note": "yamisskey-dev/yamisskey（やみすきー yami.ski。例: 2026.11.1-yami-1.9.41）" },
 		{ "match": "[.-]sh[.-]\\d", "variant": "shrimpia", "note": "shrimpia/misskey（シュリンピア帝国 mk.shrimpia.network。例: 2026.11.1.sh-1、旧 2026.7.0-sh.1）" },
-		{ "match": "-MA([.\\d-]|$)", "variant": "maniakey", "note": "Otaku-Social/maniakey（Maniakey Homes maniakey.homes。例: 2026.9.1-MA）" }
+		{ "match": "-MA([.\\d-]|$)", "variant": "maniakey", "note": "Otaku-Social/maniakey（Maniakey Homes maniakey.homes。例: 2026.9.1-MA）" },
+		{ "match": "-nijimiss\\.", "variant": "nijimiss", "note": "TeamNijimiss/misskey（にじみす nijimiss.moe。2025.4.1 ベースの旧い版で、起動の手前は script/legacy-frontend-loader.mjs が用意する。例: 2025.4.1-nijimiss.7-13fa15e96a）" }
 	],
 	"quirks": {
 		"tempura": ["dom-content-loaded"]

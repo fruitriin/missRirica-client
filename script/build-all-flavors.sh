@@ -14,6 +14,7 @@ set -l targets \
     "yami:yami/master" \
     "shrimpia:shrimpia/empire" \
     "maniakey:maniakey/main" \
+    "nijimiss:nijimiss/nijimiss" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \
     "2026.9.1:2026.9.1" \
