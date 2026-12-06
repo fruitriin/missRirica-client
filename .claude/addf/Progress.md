@@ -931,3 +931,11 @@ Sentry の見やすさの案（通信失敗のまとめ・culprit・短い題名
 シェルで XHR を包み、別オリジン宛ての withCredentials を外す。オーナーの「配っていいよ」で 2.0.2+ota.20261206.1 / 2.0.3+ota.20261206.1 を production に（ソースマップ 15 variant）。
 **次の自分へ**: オーナーの実機（iOS・misskey.io）でアップロードが終わるか確かめてもらう。iOS 2.0.3 承認後に hold（ios:27・28）を外す。updater のデプロイはオーナー確認待ち。
 **気になっていること**: WebKit での確認はまだ（Chromium のみ）
+
+##### 2026-12-06 09:50 — iOS 2.0.3 の公開で hold を外す・Sentry 新規 6 件の調査
+**やったこと**: iOS 2.0.3 が App Store で公開（評価件数 0＝リセットが効いた）。`--unhold ios:27`・`ios:28`、/check で両方 2.0.3+ota.20261206.1。
+Sentry 6 件をサブエージェントで調べた（読むだけ、生データは scratchpad/sentry6/）。31 は MiAuth の権限の表に write:clip-favorite などが無い、
+30・2S は自動で選んだ variant をログイン時にしか選ばず起動時に選び直さない（30 は Sharkey 2025.4.7）、2S は 2024.11.0 に notes/show-partial-bulk が無い、
+2X は本家の promiseDialog の catch 漏れ（ALREADY_CLIPPED）、2T は WebKit の IDB 切断（2.0.0 のストア版）、2Q はオフラインのエミュレータ。
+**次の自分へ**: オーナー判断待ち: (1) MiAuth の権限を補う (2) 起動時に variant を選び直す (3) 2025.4.x の variant (4) IDB 切断で読み直し (5) フィルタ（ALREADY_*・エミュレータ） (6) Sentry の整理。
+**気になっていること**: updater の deploy（ストアの欄）と --store の設定がまだ（iOS・Android とも 2.0.3 が公開済みになった）
