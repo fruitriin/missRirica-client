@@ -68,3 +68,15 @@ test('通信の失敗の診断: Cloudflare のチャレンジと CORS の有無�
 	);
 	assert.equal(describeProbeResponse('a.example', null), '診断 a.example（ネイティブ）→ ? server=- cf-mitigated=- acao=- type=-');
 });
+
+test('asFetchNetworkError: ネイティブの失敗を fetch と同じ通信失敗（TypeError: Load failed (host)）にする', async () => {
+	const { asFetchNetworkError } = await import('../../src/shell/native-http.js');
+	const { isNetworkFetchError } = await import('../../src/shell/boot-network.js');
+	const native = new Error('The Internet connection appears to be offline.');
+	const wrapped = asFetchNetworkError(native, 'https://misskey.io/notes/abc.json');
+	assert.equal(wrapped.name, 'TypeError');
+	assert.equal(wrapped.message, 'Load failed (misskey.io)');
+	assert.equal(wrapped.cause, native);
+	assert.equal(isNetworkFetchError(wrapped), true);
+	assert.equal(asFetchNetworkError(native, 'not a url').message, 'Load failed');
+});

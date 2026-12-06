@@ -111,3 +111,23 @@ export function describeProbeResponse(host, res) {
 	}
 	return `診断 ${host}（ネイティブ）→ ${res?.status ?? '?'} ${parts.join(' ')}${body}`;
 }
+
+/**
+ * ネイティブ（CapacitorHttp）の GET の失敗を、WebView の fetch と同じ「通信そのものの失敗」
+ * （`TypeError: Load failed (<ホスト>)`）に包み直す（2026-12-06、MISSRIRICA-37）。
+ * シェルが fetch の代わりにネイティブで取る通信（/url・io の /notes/<id>.json）は、失敗がネイティブのエラー
+ * （iOS の「The Internet connection appears to be offline.」など）のまま返り、通信失敗の判定
+ * （boot-network.js の isNetworkFetchError）に当たらなかった。そのためオフラインの報告を落とすフィルタも
+ * [通信] のまとめ方も効かず、未処理の例外として Sentry に届いていた。元のエラーは cause に残す
+ * @param {unknown} error
+ * @param {string} url
+ */
+export function asFetchNetworkError(error, url) {
+	let host = '';
+	try {
+		host = new URL(url).host;
+	} catch { /* 無ければ省く */ }
+	const wrapped = new TypeError(host === '' ? 'Load failed' : `Load failed (${host})`);
+	/** @type {any} */ (wrapped).cause = error;
+	return wrapped;
+}

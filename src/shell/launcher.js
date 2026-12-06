@@ -24,7 +24,7 @@ import { reselectAutoVariants } from './variant-reselect.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
-import { describeProbeResponse, postJson } from './native-http.js';
+import { asFetchNetworkError, describeProbeResponse, postJson } from './native-http.js';
 import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
@@ -1718,7 +1718,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				headers: { Accept: 'application/json', ...headers },
 				connectTimeout: 15_000,
 				readTimeout: 15_000,
-			})).then((res) => {
+			})).catch((error) => {
+				// ネイティブの失敗を fetch と同じ「通信そのものの失敗」にする（オフラインの判定と [通信] のまとめ方を効かせる）
+				throw asFetchNetworkError(error, target);
+			}).then((res) => {
 				// 204・304 などは本文を持てない（Response が例外を投げる）
 				const nullBody = res.status === 204 || res.status === 205 || res.status === 304;
 				const body = nullBody ? null : (typeof res.data === 'string' ? res.data : JSON.stringify(res.data ?? null));
