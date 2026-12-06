@@ -45,3 +45,10 @@ test('sessionStorage の記録を読む（無い・壊れている値は null）
 	assert.equal(readLastIdbReload({ getItem() { throw new Error('denied'); } }), null);
 	assert.equal(readLastIdbReload(undefined), null);
 });
+
+test('「in-progress transaction」の UnknownError（MISSRIRICA-3S・2B）も読み直しの対象', () => {
+	const text = 'Attempt to get a record from database without an in-progress transaction';
+	assert.equal(isIdbConnectionLost(new globalThis.DOMException(text, 'UnknownError')), true);
+	assert.equal(isIdbConnectionLost(`UnknownError: ${text}`), true);
+	assert.equal(isIdbConnectionLost(new globalThis.DOMException('Failed to read large IndexedDB value', 'UnknownError')), false);
+});

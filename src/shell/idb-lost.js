@@ -18,7 +18,10 @@ export const IDB_LOST_RELOAD_KEY = 'ririca:idbLostReload';
 /** 読み直してからこの時間のうちに同じエラーが出たら、もう読み直さない */
 export const IDB_LOST_RELOAD_WINDOW_MS = 5 * 60_000;
 
-const IDB_LOST_RE = /Connection to Indexed Database server lost/i;
+// 2 つ目は、接続が切れたあとの WebKit で、IndexedDB の読み出しが
+// `UnknownError: Attempt to get a record from database without an in-progress transaction` になるもの
+// （2026-12-07、MISSRIRICA-3S・2B。iOS で長く裏に回ったあと。読み直すと直る）。同じ「一度だけ読み直す」に乗せる
+const IDB_LOST_RE = /Connection to Indexed Database server lost|Attempt to get a record from database without an in-progress transaction/i;
 
 /**
  * IndexedDB のサーバーとの接続が切れたエラーか。WebKit は DOMException（name: 'UnknownError'）で reject する。
