@@ -18,6 +18,7 @@ import { instanceRewrite } from './instance-path.js';
 import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
 import { accountForBoot, accountForLedger } from './account-snapshot.js';
+import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, parseServerInput, probeServer } from './server-preview.js';
@@ -1576,6 +1577,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			pushDiag('rejection', e.reason?.stack ?? e.reason);
 		});
 		installBootErrorRescue(instanceUrl, variantName, variant.version);
+		// YouTube・Twitch の埋め込みを MissRirica で再生できる形に書き換える（embed-relay.js）
+		installEmbedRewrite();
 		// エラー報告がオンなら、以後のすべてのイベントに variant と接続先のタグを付ける
 		{
 			let host = instanceUrl;
