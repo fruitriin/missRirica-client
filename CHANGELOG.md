@@ -8,6 +8,7 @@ OTA の版名は `<ストアの版>+ota.<日付>.<連番>` で、同じ中身を
 
 ### OTA 2.0.2+ota.20261207.1 / 2.0.3+ota.20261207.1
 
+- 新しく対応したサーバー: inokashiraskey.jp・msky.haibala.com・misskey-square.net・virtualkemomimi.net・signalskey.signal-st.com。misskey.vip（tempura 2.0.29）とはなみすきーの画面を更新した
 - アプリからの接続を受け付けないサーバー（Misskey 以外のサーバーなど）を、サーバーの欄と開けなかったときの画面で案内するようにした
 - MiAuth でログインしたアカウントで権限が足りない操作をしたとき、ログインし直すと権限が付くことを一度だけ案内するようにした
 - 2023.12 より前の版のサーバーでは、MiAuth よりパスワードでのログインをすすめる注記を出すようにした
