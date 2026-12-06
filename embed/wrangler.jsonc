@@ -1,0 +1,9 @@
+{
+	// MissRirica の埋め込みの中継ページ（YouTube の Referer 対策。src/index.js の冒頭を参照）。
+	// デプロイ: embed/ で `npm run deploy`。依存なし（テストは node --test）
+	"name": "missririca-embed",
+	"main": "src/index.js",
+	"compatibility_date": "2026-11-01",
+	// 動画 ID と接続元をログに残さない
+	"observability": { "enabled": false }
+}
