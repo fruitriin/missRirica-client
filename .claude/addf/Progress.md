@@ -956,3 +956,14 @@ variant: nijimiss・juice・ikaskey・mashiro・hanami・kakurega・kinel・pie�
 `git -C misskey` の決まりを CLAUDE.repo.md に（226b51aa22）。OTA: 2.0.2+ota.20261206.3（.2 は 409 で中途、/check は .3）・2.0.3+ota.20261206.2 を production に。
 **次の自分へ**: 31 を --in で解決（イベントが来て release ができてから）。新 variant の起動確認・nijimiss のソースマップ・www 886MB の同梱の絞り込みは未着手。updater の --store 設定も残り。
 **気になっていること**: 2.0.2+ota.20261206.2 が 409（version already exists）で失敗した理由は未確認（前のセッションで登録済みだった可能性）
+
+##### 2026-12-06 14:00 — げむすきの利用者のフィードバック 3 件の調査・Sentry の進め方の文書化
+**やったこと**: 調査はサブエージェント（読むだけ）。(1) チャットの通知: 本家 PWA は送信者・本文・アバターで出す。relay が newChatMessage を知らず既定文面
+（fcm.ts:98、extractSender・resolveNotificationImage・filter も notification 限定）。relay だけで直せる（アンテナ unreadAntennaNote も同様）。
+(2) 幻の ❶: シェルの bootApp（launcher.js:1507）が起動ごとに台帳の entry.account（ログイン時の /api/i のまま）で localStorage の account を上書き。
+Playwright で再現。直し方は「今の account が同じ id ならそれを土台に token だけ台帳の値」＋台帳へ書き戻し（OTA）。
+(3) YouTube 153: Referer 無し。12-05 の meta no-referrer で Android も 153。iOS は capacitor:// から Referer が出ず以前から 153 の見込み。
+案は iframe に referrerpolicy（Android）＋https の中継ページ（両 OS、Workers）。CLAUDE.repo.md に Sentry の進め方と variant 積極追加の方針（7273bac2ef）。
+io の MiAuth でのメール未設定の警告はサブエージェントが修正中。
+**次の自分へ**: オーナーの判断待ち: チャット通知の relay 修正とデプロイ、バッジの修正、YouTube の方式。
+**気になっていること**: 別セッションが同時に ota-publish を動かした（12-06 昼）。配信は 1 セッションに寄せる
