@@ -136,3 +136,24 @@ test('Sentry の起動エラー: 原因の種類と variant で issue を分け�
 	assert.equal(normalizeBootCause('toString'), 'other');
 	assert.deepEqual(bootErrorFingerprint(undefined, 'io'), ['boot-error', 'other', 'io']);
 });
+
+test('CORS のヘッダーが無いサーバー（ネイティブでは 2xx・acao なし）は起動エラーの原因を cors にする', async () => {
+	const { classifyBootError, isCorsMissingProbeText } = await import('../../src/shell/boot-network.js');
+	const { normalizeBootCause, bootErrorTitle } = await import('../../src/shell-sentry/boot-error.js');
+	const noAcao = '診断 seiran.example（ネイティブ）→ 200 server=nginx cf-mitigated=- acao=- type=application/json';
+	const withAcao = '診断 misskey.io（ネイティブ）→ 200 server=cloudflare cf-mitigated=- acao=* type=application/json';
+	const challenge = '診断 misskey.io（ネイティブ）→ 403 server=cloudflare cf-mitigated=challenge acao=- type=text/html 本文=<!DOCTYPE html>';
+	assert.equal(isCorsMissingProbeText(noAcao), true);
+	assert.equal(isCorsMissingProbeText(withAcao), false);
+	assert.equal(isCorsMissingProbeText(challenge), false);
+	assert.equal(isCorsMissingProbeText('診断 a.example（ネイティブ）→ 失敗 timeout'), false);
+	const apiRecords = [{ origin: 'https://seiran.example', path: '/api/meta', outcome: 'network' }];
+	const base = { apiRecords, shellOrigin: 'capacitor://localhost', screenText: '' };
+	assert.equal(classifyBootError({ ...base, probeTexts: [noAcao] }), 'cors');
+	assert.equal(classifyBootError({ ...base, probeTexts: [challenge] }), 'network');
+	assert.equal(classifyBootError(base), 'network');
+	// API に応答があるときは cors にしない
+	assert.equal(classifyBootError({ ...base, apiRecords: [{ ...apiRecords[0], outcome: 'response' }], probeTexts: [noAcao] }), 'other');
+	assert.equal(normalizeBootCause('cors'), 'cors');
+	assert.match(bootErrorTitle('cors', 'mistems'), /CORS なし/);
+});

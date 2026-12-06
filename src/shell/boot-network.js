@@ -49,6 +49,15 @@ export function allApiFailedByNetwork(records, shellOrigin) {
 	return api.length > 0 && api.every((r) => r.outcome === 'network');
 }
 
+/**
+ * ネイティブの診断の結果（native-http.js の describeProbeResponse の 1 行）が、「サーバーは 2xx で応えるのに
+ * Access-Control-Allow-Origin が無い」を示しているか（2026-12-07）。このときアプリの画面（WebView の fetch）からは
+ * CORS で全部失敗する（Misskey 以外の実装など。Misskey の API は常に ACAO: * を返す）
+ */
+export function isCorsMissingProbeText(text) {
+	return typeof text === 'string' && /（ネイティブ）→ 2\d\d /.test(text) && /\bacao=- /.test(text);
+}
+
 /** boot.js の表示（#errors の中の文字）から ERROR CODE を順に取り出す */
 export function parseBootErrorCodes(screenText) {
 	if (typeof screenText !== 'string') return [];
@@ -57,13 +66,17 @@ export function parseBootErrorCodes(screenText) {
 
 /**
  * 起動エラーの原因の種類（Sentry の issue を分ける単位）。
- *   'network'    — 接続先の API が全部通信の失敗（端末の通信・CORS・前段での拒否など、サーバーに届いていない）
+ *   'cors'       — 接続先の API が全部通信の失敗で、ネイティブの診断ではサーバーが 2xx を返すのに
+ *                  Access-Control-Allow-Origin が無い（アプリからの接続を受け付けないサーバー。isCorsMissingProbeText）
+ *   'network'    — 接続先の API が全部通信の失敗（端末の通信・前段での拒否など、サーバーに届いていない）
  *   'app-import' — boot.js の APP_IMPORT（frontend のスクリプトの読み込み・初期化の失敗。`reading 'accounts'` など）
  *   'other'      — それ以外（API のエラー応答・JSON の解析の失敗など）
  * API が全部届いていないときの APP_IMPORT は、通信の失敗の結果（meta・i が無くて初期化で落ちる）なので 'network' にする
  */
-export function classifyBootError({ apiRecords, shellOrigin, screenText }) {
-	if (allApiFailedByNetwork(apiRecords, shellOrigin)) return 'network';
+export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [] }) {
+	if (allApiFailedByNetwork(apiRecords, shellOrigin)) {
+		return (probeTexts ?? []).some(isCorsMissingProbeText) ? 'cors' : 'network';
+	}
 	if (parseBootErrorCodes(screenText).includes('APP_IMPORT')) return 'app-import';
 	return 'other';
 }

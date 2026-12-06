@@ -25,7 +25,7 @@ import { createRequest as createServerProbeRequest, displayHost as previewHost, 
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
-import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
+import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
 	availableVariants,
@@ -1346,6 +1346,9 @@ function installIdbLostReload() {
 // 読み直したあとの起動で読み取って消し、その起動でも失敗したら待たずに救済画面と報告を出す（無限の読み直しにしない）
 const BOOT_NETWORK_RETRY_KEY = 'ririca:bootNetworkRetry';
 
+// サーバーが CORS のヘッダーを返さないときの案内（救済画面とサーバーの欄の下見で使う。2026-12-07）
+const CORS_BLOCKED_MESSAGE = 'このサーバーはアプリからの接続を受け付けていません（Misskey 以外のサーバーの可能性があります）';
+
 /** 救済画面・待ちの表示に使う、画面の下に重ねる枠とボタン */
 function rescueBarElement(id) {
 	const bar = document.createElement('div');
@@ -1474,6 +1477,8 @@ function showNetworkWait(instanceUrl, reasons) {
 /** 起動エラーの救済画面を重ね、エラー報告がオンなら内容を Sentry に送る */
 function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditions, retried, wasHidden }) {
 	const detailBox = document.createElement('pre');
+	const text = document.createElement('div');
+	text.textContent = 'MissRirica: このサーバーの画面を開けませんでした。下のボタンで抜け出せます。';
 	// 続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
 	(async () => {
 		await waitOriginProbes();
@@ -1481,18 +1486,19 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 			.map((el) => el.textContent ?? '').join('\n');
 		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
-			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
+			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
+			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
 		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
-		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText });
+		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults });
+		// サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない）。保存データを消しても直らないので、そう案内する
+		if (cause === 'cors') text.textContent = `MissRirica: ${CORS_BLOCKED_MESSAGE}。下のボタンで Riricaメニューに戻れます。`;
 		let host = instanceUrl;
 		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
 		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried }));
 	})();
 
 	const bar = rescueBarElement('ririca-rescue');
-	const text = document.createElement('div');
-	text.textContent = 'MissRirica: このサーバーの画面を開けませんでした。下のボタンで抜け出せます。';
 	// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
 	const detail = document.createElement('details');
 	const summary = document.createElement('summary');
@@ -2695,6 +2701,12 @@ function renderServerPreview(result, parsed) {
 		row('is-muted').append(text('server-preview-text', `${fromHost} につながりませんでした`));
 	}
 
+	// アプリの画面からの接続（CORS）を受け付けないサーバー（server-preview.js の lacksCorsHeader）。
+	// ログインはネイティブの通信なので通るが、画面の API が全部失敗するので先に知らせる
+	if ((result.state === 'ok' || result.state === 'moved') && result.noCors === true) {
+		row('is-warn').append(text('server-preview-text', CORS_BLOCKED_MESSAGE));
+	}
+
 	// captcha が有効なサーバー: 2 段階認証を設定していないとパスワードでのログインが通らないことを
 	// 控えめに添える（ログインは止めない。設定済みの人は普通に通る）
 	if ((result.state === 'ok' || result.state === 'moved') && result.server?.captcha === true) {
@@ -2750,7 +2762,7 @@ async function runServerPreview() {
 	let result = serverPreviewCache.get(origin);
 	if (result == null) {
 		renderServerPreview({ state: 'loading', from: origin }, parsed);
-		result = await probeServer(origin, createServerProbeRequest(window, { userAgent: shellUserAgent }), {
+		result = await probeServer(origin, createServerProbeRequest(window, { userAgent: shellUserAgent, origin: location.origin }), {
 			isLocalOrigin: (o) => isLocalHostname(new URL(o).hostname),
 		});
 		if (!['timeout', 'unreachable', 'blocked'].includes(result.state)) serverPreviewCache.set(origin, result);

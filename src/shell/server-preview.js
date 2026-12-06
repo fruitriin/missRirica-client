@@ -84,11 +84,42 @@ async function fetchMeta(origin, request, timeoutMs) {
 		return { error: error?.webBlocked === true ? 'blocked' : 'unreachable' };
 	}
 	const finalOrigin = originOf(res?.url) ?? origin;
+	const meta = (res?.status ?? 200) < 400 ? asMeta(res?.body) : null;
 	return {
 		finalOrigin,
 		redirected: res?.redirected === true || finalOrigin !== origin,
-		meta: (res?.status ?? 200) < 400 ? asMeta(res?.body) : null,
+		meta,
+		noCors: meta != null && lacksCorsHeader(res),
 	};
+}
+
+/**
+ * 応答に Access-Control-Allow-Origin が無いか（2026-12-07）。ネイティブの問い合わせ（応答のヘッダーが読める）でだけ判定する。
+ * Misskey の API は Origin の有無によらず `Access-Control-Allow-Origin: *` を返す（ApiServerService の @fastify/cors）。
+ * 無いサーバーは、/api/meta がネイティブでは 2xx でも、アプリの画面（WebView の fetch）からは CORS で全部失敗する
+ * （Misskey 以外の実装・前段で CORS を外している構成。例: seiran.org）。headers が無ければ（Web の fetch）判定しない
+ */
+export function lacksCorsHeader(res) {
+	const headers = res?.headers;
+	if (headers == null || typeof headers !== 'object') return false;
+	const status = res?.status ?? 200;
+	if (status < 200 || status >= 300) return false;
+	return !Object.keys(headers).some((key) => key.toLowerCase() === 'access-control-allow-origin');
+}
+
+/**
+ * MiAuth の権限の一覧が今の形になる前の版か（2026-12-07）。Misskey 13 系など 2023.12 より前のサーバーでは、
+ * MissRirica が求める権限（チャット・クリップのお気に入りなど）の多くが無く、MiAuth のトークンでは使えない機能が増える。
+ * 版を読めなければ false（案内しない）
+ */
+export function isOldMiauthServer(version) {
+	if (typeof version !== 'string') return false;
+	const m = /^(\d+)\.(\d+)\./.exec(version.trim());
+	if (m == null) return false;
+	const major = Number(m[1]);
+	const minor = Number(m[2]);
+	if (major < 2000) return true; // 12.x・13.x（年月の版の前）
+	return major < 2023 || (major === 2023 && minor < 12);
 }
 
 /**
@@ -117,12 +148,14 @@ export function summarizeMeta(meta, origin) {
 		fallbackIconUrl: `${origin}/favicon.ico`,
 		// captcha が有効なサーバーでは、2 段階認証なしのパスワードログインが captcha で止まる
 		captcha: metaRequiresCaptcha(meta),
+		version: typeof meta.version === 'string' ? meta.version : null,
 	};
 }
 
 /**
  * サーバーを下見する。戻り値の state:
- *   'ok'          … そのまま使える。server に名前・アイコン
+ *   'ok'          … そのまま使える。server に名前・アイコン・版
+ *                   （noCors: true なら、アプリの画面からの接続〔CORS〕を受け付けないサーバー。lacksCorsHeader）
  *   'moved'       … 別の URL が正式。to・via（'redirect' | 'uri'）・
  *                   server（行き先の名前・アイコン。取れなければ null）
  *   'not-misskey' … 応答はあるが Misskey の meta ではない
@@ -154,17 +187,24 @@ export async function probeServer(origin, request, { timeoutMs = 8000, isLocalOr
 
 	if (to == null) {
 		if (first.meta == null) return { state: 'not-misskey', from: origin };
-		return { state: 'ok', from: origin, server: summarizeMeta(first.meta, origin) };
+		return { state: 'ok', from: origin, server: summarizeMeta(first.meta, origin), ...(first.noCors ? { noCors: true } : {}) };
 	}
 
 	// 行き先の meta（名前・アイコン）。最初の応答がそのまま行き先の meta なら使い回す
 	let targetMeta = null;
-	if (first.meta != null && first.finalOrigin === to) targetMeta = first.meta;
+	let noCors = false;
+	if (first.meta != null && first.finalOrigin === to) {
+		targetMeta = first.meta;
+		noCors = first.noCors;
+	}
 	if (targetMeta == null) {
 		const second = await fetchMeta(to, request, timeoutMs);
-		if (second.error == null && second.finalOrigin === to) targetMeta = second.meta;
+		if (second.error == null && second.finalOrigin === to) {
+			targetMeta = second.meta;
+			noCors = second.noCors;
+		}
 	}
-	return { state: 'moved', from: origin, to, via, server: summarizeMeta(targetMeta, to) };
+	return { state: 'moved', from: origin, to, via, server: summarizeMeta(targetMeta, to), ...(noCors ? { noCors: true } : {}) };
 }
 
 /**
@@ -172,7 +212,7 @@ export async function probeServer(origin, request, { timeoutMs = 8000, isLocalOr
  * 転送を辿ったあとの url を得る。Web（開発プレビュー）は fetch を使う。
  * userAgent はネイティブの通信に付ける User-Agent を返す関数（launcher.js の user-agent.js。null なら付けない）
  */
-export function createRequest(win = globalThis, { userAgent = async () => null } = {}) {
+export function createRequest(win = globalThis, { userAgent = async () => null, origin = null } = {}) {
 	const cap = win.Capacitor;
 	const http = cap?.Plugins?.CapacitorHttp;
 	if (http != null && typeof cap?.getPlatform === 'function' && cap.getPlatform() !== 'web') {
@@ -181,13 +221,15 @@ export function createRequest(win = globalThis, { userAgent = async () => null }
 			const res = await http.request({
 				url,
 				method: 'POST',
-				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}) },
+				// Origin はアプリの画面（WebView）の通信と同じものを付ける。CORS の応答をそれに合わせて返すサーバーでも、
+				// 画面から通るかどうかを同じ条件で見られる（lacksCorsHeader）
+				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}), ...(origin != null ? { Origin: origin } : {}) },
 				data: { detail: false },
 				connectTimeout: timeoutMs,
 				readTimeout: timeoutMs,
 			});
 			const finalUrl = typeof res.url === 'string' && res.url !== '' ? res.url : url;
-			return { status: res.status, url: finalUrl, redirected: finalUrl !== url, body: res.data ?? null };
+			return { status: res.status, url: finalUrl, redirected: finalUrl !== url, body: res.data ?? null, headers: res.headers ?? {} };
 		};
 	}
 	return async ({ url, timeoutMs }) => {

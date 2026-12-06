@@ -122,3 +122,52 @@ test('下見の結果に captcha の有無が載る（ok と moved の行き先�
 	assert.equal((await probeServer('https://example.social', request)).server.captcha, true);
 	assert.equal((await probeServer('https://plain.example', request)).server.captcha, false);
 });
+
+test('ネイティブの応答に Access-Control-Allow-Origin が無いサーバーは noCors（アプリの画面からは使えない）', async () => {
+	const { request } = fakeRequest({
+		'https://seiran.example/api/meta': { body: JSON.stringify(META({ uri: 'https://seiran.example' })), headers: { 'content-type': 'application/json' } },
+		'https://misskey.example/api/meta': { body: JSON.stringify(META({ uri: 'https://misskey.example' })), headers: { 'Access-Control-Allow-Origin': '*' } },
+		// Web の fetch（ヘッダーを渡さない）では判定しない
+		'https://web.example/api/meta': { body: JSON.stringify(META({ uri: 'https://web.example' })) },
+	});
+	const blocked = await probeServer('https://seiran.example', request);
+	assert.equal(blocked.state, 'ok');
+	assert.equal(blocked.noCors, true);
+	assert.equal((await probeServer('https://misskey.example', request)).noCors, undefined);
+	assert.equal((await probeServer('https://web.example', request)).noCors, undefined);
+});
+
+test('lacksCorsHeader: 2xx でヘッダーが読めて ACAO が無いときだけ true', async () => {
+	const { lacksCorsHeader } = await import('../../src/shell/server-preview.js');
+	assert.equal(lacksCorsHeader({ status: 200, headers: { Server: 'nginx' } }), true);
+	assert.equal(lacksCorsHeader({ status: 200, headers: { 'access-control-allow-origin': '*' } }), false);
+	assert.equal(lacksCorsHeader({ status: 403, headers: {} }), false);
+	assert.equal(lacksCorsHeader({ status: 200 }), false);
+});
+
+test('isOldMiauthServer: 2023.12 より前（Misskey 13 系など）を見分け、版の下見に入れる', async () => {
+	const { isOldMiauthServer, summarizeMeta } = await import('../../src/shell/server-preview.js');
+	assert.equal(isOldMiauthServer('13.14.2'), true);
+	assert.equal(isOldMiauthServer('12.119.2'), true);
+	assert.equal(isOldMiauthServer('2023.11.1'), true);
+	assert.equal(isOldMiauthServer('2023.12.0'), false);
+	assert.equal(isOldMiauthServer('2026.11.1-io.3r'), false);
+	assert.equal(isOldMiauthServer('2024.11.0'), false);
+	assert.equal(isOldMiauthServer('unknown'), false);
+	assert.equal(isOldMiauthServer(null), false);
+	assert.equal(summarizeMeta(META({ version: '13.14.2' }), 'https://x.example').version, '13.14.2');
+});
+
+test('ネイティブの下見は Origin（アプリの画面のもの）を付けて問い合わせ、ヘッダーを返す', async () => {
+	const { createRequest } = await import('../../src/shell/server-preview.js');
+	const calls = [];
+	const win = {
+		Capacitor: {
+			getPlatform: () => 'ios',
+			Plugins: { CapacitorHttp: { request: async (req) => { calls.push(req); return { status: 200, url: req.url, data: '{}', headers: { 'Access-Control-Allow-Origin': '*' } }; } } },
+		},
+	};
+	const res = await createRequest(win, { origin: 'capacitor://localhost' })({ url: 'https://a.example/api/meta', timeoutMs: 1000 });
+	assert.equal(calls[0].headers.Origin, 'capacitor://localhost');
+	assert.deepEqual(res.headers, { 'Access-Control-Allow-Origin': '*' });
+});

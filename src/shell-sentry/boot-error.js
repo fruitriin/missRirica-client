@@ -5,6 +5,8 @@
 
 const CAUSE_LABELS = {
 	network: '通信できない・API が全部失敗',
+	// 2026-12-07: サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない。Misskey 以外の実装など）
+	cors: 'CORS なし・アプリからの接続を受け付けないサーバー',
 	'app-import': 'APP_IMPORT・スクリプトの読み込みか初期化の失敗',
 	other: 'その他',
 };
