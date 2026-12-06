@@ -112,3 +112,17 @@ test('開発の環境・AiScript のエラーは従来どおり送らない', ()
 	aiscript.name = 'Runtime';
 	assert.equal(shapeEvent(rejection('Runtime', 'x', []), { originalException: aiscript }, env()), null);
 });
+
+test('Misskey の API のエラーのうち ALREADY_* は送らず、PERMISSION_DENIED は送る', () => {
+	const make = () => rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message', [], { synthetic: true });
+	const already = { code: 'ALREADY_CLIPPED', id: '734806c4-542c-463a-9311-15c512803965', kind: 'client', message: 'The note has already been clipped.' };
+	assert.equal(shapeEvent(make(), { originalException: already }, env()), null);
+	const denied = { code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838', kind: 'permission', message: 'Your app does not have the necessary permissions to use this endpoint.' };
+	const out = shapeEvent(make(), { originalException: denied }, env());
+	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'PERMISSION_DENIED']);
+});
+
+test('シミュレータ・エミュレータからの報告は送らない', () => {
+	const event = { ...rejection('TypeError', 'x', []), contexts: { device: { simulator: true } } };
+	assert.equal(shapeEvent(event, { originalException: new TypeError('x') }, env()), null);
+});

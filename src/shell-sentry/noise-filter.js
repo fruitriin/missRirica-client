@@ -19,8 +19,51 @@ const DEV_HOST = /^(localhost|127\.0\.0\.1|\[::1\])$|\.(localhost|orb\.local|tes
 export function isDevEvent(event, { optIn = false } = {}) {
 	if (optIn) return false;
 	if (event?.environment === 'web') return true;
+	if (isSimulatorEvent(event)) return true;
 	const host = event?.tags?.server_host;
 	return typeof host === 'string' && DEV_HOST.test(host.replace(/:\d+$/, ''));
+}
+
+// Android エミュレータの WebView の UA に入る機種名（sdk_gphone64_arm64・sdk_gphone_x86_64 など。
+// 古いイメージは「Android SDK built for x86」）
+const ANDROID_EMULATOR_UA = /\bsdk_gphone|Android SDK built for /;
+
+/**
+ * iOS シミュレータ・Android エミュレータからの報告か。2026-12-06 追加（オーナー了承済み）。
+ * 開発中の動作確認（シミュレータでの撮影・エミュレータでの検証）の報告が、本番のサーバーにつないでいると
+ * 接続先では見分けられずに送られていた。シミュレータ・エミュレータは開発の環境とみなして送らない。
+ * 判定（依存を増やさず、イベントに載っている情報だけで見る）:
+ *   1. contexts.device.simulator === true — @sentry/capacitor の DeviceContext の integration が、ネイティブの SDK の
+ *      端末情報（iOS は sentry-cocoa、Android は sentry-java の DeviceInfoUtil の isEmulator）を beforeSend より前に
+ *      JS のイベントに合わせる。実機の iOS・Android のイベントには simulator: false が載っていることを確かめた（MISSRIRICA-2T・15）
+ *   2. 1 が無いとき（ネイティブの SDK が未初期化・enableNative がオフ）は、Android エミュレータだけ UA の機種名で見る。
+ *      iOS シミュレータの WKWebView の UA は実機と同じで、UA では見分けられない
+ */
+export function isSimulatorEvent(event) {
+	if (event?.contexts?.device?.simulator === true) return true;
+	const ua = userAgentOf(event);
+	return typeof ua === 'string' && ANDROID_EMULATOR_UA.test(ua);
+}
+
+function userAgentOf(event) {
+	const headers = event?.request?.headers;
+	if (headers == null || typeof headers !== 'object') return null;
+	for (const [key, value] of Object.entries(headers)) {
+		if (key.toLowerCase() === 'user-agent') return value;
+	}
+	return null;
+}
+
+/**
+ * Misskey の API のエラーのうち、利用者の操作がサーバー側の状態とぶつかっただけのもの（code が ALREADY_ で始まる）か。
+ * 2026-12-06 追加（オーナー了承済み）。例: ALREADY_CLIPPED（クリップ済みのノートをもう一度クリップ）・ALREADY_FAVORITED・
+ * ALREADY_REACTED・ALREADY_FOLLOWING・ALREADY_EXPIRED（締め切ったアンケートへの投票）など。
+ * 二重押し・別の端末での操作・画面の表示が古いことで起きる、サーバーが正しく断った結果で、MissRirica の不具合ではない。
+ * PERMISSION_DENIED・INVALID_PARAM・NO_SUCH_* などは、権限の不足や画面の作りの不具合の手がかりなので落とさない
+ * @param {unknown} reason isMisskeyApiError（misskey-api-error.js）を満たす値
+ */
+export function isAlreadyStateApiError(reason) {
+	return reason != null && typeof reason === 'object' && typeof reason.code === 'string' && reason.code.startsWith('ALREADY_');
 }
 
 /**

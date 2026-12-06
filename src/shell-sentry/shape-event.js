@@ -12,7 +12,7 @@
 import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
 import { isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
-import { isAiScriptError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
+import { isAiScriptError, isAlreadyStateApiError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
 
 /**
@@ -36,7 +36,9 @@ export function shapeEvent(event, hint, env) {
 	let retitled = null;
 	if (kind == null) {
 		if (isMisskeyApiError(reason)) {
-			// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる
+			// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる。
+			// ALREADY_* は利用者の操作とサーバーの状態がぶつかっただけなので送らない（noise-filter.js）
+			if (isAlreadyStateApiError(reason)) return null;
 			if (!env.seenApiErrors.first(reason)) return null;
 			rewriteMisskeyApiErrorEvent(event, reason);
 			kind = 'api';

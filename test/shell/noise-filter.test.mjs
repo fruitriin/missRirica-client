@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAiScriptError, isDevEvent } from '../../src/shell-sentry/noise-filter.js';
+import { isAiScriptError, isAlreadyStateApiError, isDevEvent, isSimulatorEvent } from '../../src/shell-sentry/noise-filter.js';
 
 test('開発・検証の環境からの報告は送らない', () => {
 	assert.equal(isDevEvent({ environment: 'web' }), true);
@@ -53,4 +53,36 @@ test('素のエラーや Misskey の API のエラーは送る', () => {
 	assert.equal(isAiScriptError({ name: 'Runtime', info: {} }), false);
 	assert.equal(isAiScriptError(null), false);
 	assert.equal(isAiScriptError('Runtime'), false);
+});
+
+test('シミュレータ・エミュレータからの報告は開発の環境とみなして送らない', () => {
+	// @sentry/capacitor の DeviceContext がネイティブの端末情報を合わせたイベント
+	assert.equal(isDevEvent({ environment: 'ios', contexts: { device: { simulator: true } }, tags: { server_host: 'misskey.io' } }), true);
+	assert.equal(isDevEvent({ environment: 'android', contexts: { device: { simulator: true } } }), true);
+	// ネイティブの端末情報が無いときの Android エミュレータの UA
+	const emulatorUa = 'Mozilla/5.0 (Linux; Android 16; sdk_gphone64_arm64 Build/BP22.250325.006; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
+	assert.equal(isDevEvent({ environment: 'android', request: { headers: { 'User-Agent': emulatorUa } } }), true);
+	assert.equal(isSimulatorEvent({ request: { headers: { 'user-agent': 'Mozilla/5.0 (Linux; Android 10; Android SDK built for x86 Build/QSR1; wv)' } } }), true);
+	// 送りたいときは従来どおり ririca:sentryDevReports で送れる
+	assert.equal(isDevEvent({ environment: 'ios', contexts: { device: { simulator: true } } }, { optIn: true }), false);
+});
+
+test('実機からの報告は送る（simulator: false・実機の UA）', () => {
+	assert.equal(isDevEvent({ environment: 'ios', contexts: { device: { simulator: false, model: 'iPhone15,2' } }, tags: { server_host: 'misskey.gamelore.fun' } }), false);
+	const deviceUa = 'Mozilla/5.0 (Linux; Android 16; XQ-ES44 Build/70.2.A.4.203; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36';
+	assert.equal(isDevEvent({ environment: 'android', contexts: { device: { simulator: false } }, request: { headers: { 'User-Agent': deviceUa } } }), false);
+	assert.equal(isSimulatorEvent({}), false);
+	assert.equal(isSimulatorEvent(null), false);
+});
+
+test('API のエラーのうち ALREADY_* だけを状態のぶつかりとみなす', () => {
+	const apiError = (code) => ({ code, id: 'x', kind: 'client', message: 'm' });
+	for (const code of ['ALREADY_CLIPPED', 'ALREADY_FAVORITED', 'ALREADY_REACTED', 'ALREADY_FOLLOWING', 'ALREADY_EXPIRED']) {
+		assert.equal(isAlreadyStateApiError(apiError(code)), true, code);
+	}
+	for (const code of ['PERMISSION_DENIED', 'INVALID_PARAM', 'NO_SUCH_NOTE', 'RATE_LIMIT_EXCEEDED', 'NOT_ALREADY', 'already_clipped']) {
+		assert.equal(isAlreadyStateApiError(apiError(code)), false, code);
+	}
+	assert.equal(isAlreadyStateApiError(null), false);
+	assert.equal(isAlreadyStateApiError({ message: 'ALREADY_CLIPPED' }), false);
 });
