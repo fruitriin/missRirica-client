@@ -7,15 +7,27 @@
 # juice も同じく、起動ログ（#tty）を消す手直しのコミットを積んでいる。
 # io も同じく、io 独自のメール登録必須のバナー（ui/_common_/announcements.vue）を MiAuth・手動トークンでは
 # 出さない手直しのコミットを積んでいる（/api/i に email が含まれず、常に未登録に見えるため）。
+# hanami はさらに、版を hanami の名乗り（<本家の版>-hanami.<git rev-list --count HEAD>。hanami の docker.yml の
+# Stamp package version と同じ数え方）に合わせるコミットも積んでいる（統合の版のままだと毎回版の不一致になる。MISSRIRICA-1Y）。
+# ベースを新しくしたら `git -C misskey rev-list --count hanami/hanami` で数え直して版を書き直す。
 # 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice・ririca-main-io から cherry-pick し直すこと（統合はこのコミットを作らない）。
 # pie は .tool-versions が古い node（22.11.0）を指すので、`MISE_NODE_VERSION=26.13.1` を付けてビルドする
 # （mise が .node-version より .tool-versions を優先し、pnpm の engines で止まる）。
+# signalsky は、二重に連結されて壊れている locales/index.d.ts を generateDTS で作り直すコミットを統合のあとに積んでいる
+# （`node -e "import('./locales/generateDTS.js').then(m=>m.default())"`。frontend-shared の tsc が通らないため）。
+# mewl は vendor/misskey-dev-emoji-assets-<版>.tgz（m-hayabusa/misskey-emojis の emoji-assets を pack したもの。git 管理外）を
+# 要する。pnpm-compat-fixups.sh から呼ぶ stub-vendor-emoji-assets.mjs が本家の素材（frontends/emoji-assets/）で代わりを作り、
+# pnpm-lock.yaml の integrity を合わせる（ビルドのあとで消す）。
+# mewl（pnpm 12.14）を pnpm 10 系の flavor（signalsky・haibala など）の直後に組むと、packages/*/node_modules/.bin/tsc が
+# 前の flavor のまま残り「Cannot find module …/node_modules/typescript/bin/tsc」で止まる。そのときは
+# `rm -rf misskey/node_modules misskey/packages/*/node_modules` のあとで build-flavor-only.sh mewl をやり直す。
+# square は frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので、legacy-frontend-loader.mjs が差し替える。
 # upstream の月次 latest（2026 年の安定タグ）+ io latest + MISTEMS latest。
 
 set -l targets \
     "mistems:mistems/mistems-main" \
     "io:io/main" \
-    "tempura:tempura/develop" \
+    "tempura:tempura/master" \
     "taiyme:taiyme/develop" \
     "anatawa12:anatawa12/vmimi-relay-timeline/releases" \
     "yami:yami/master" \
@@ -31,6 +43,11 @@ set -l targets \
     "pie:pie/master" \
     "voskey:voskey/main" \
     "design:design/main" \
+    "inokashiraskey:inokashiraskey/main" \
+    "haibala:haibala/master" \
+    "square:square/yuriha-master" \
+    "mewl:mewl/vmimi_nasubi" \
+    "signalsky:signalsky/develop" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \
     "2026.9.1:2026.9.1" \

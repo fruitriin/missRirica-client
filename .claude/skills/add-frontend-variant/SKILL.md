@@ -57,6 +57,10 @@ fish script/build-flavor-only.sh <flavor>
 | `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` | pnpm 版切替で modules 再作成の確認が出ている。`pnpm install --force`（ただし全ビルドスクリプトが走り re2 で死ぬことがある → 上の対処とセット） |
 | `Could not load ../../fluent-emojis/dist/*.png` | 旧タグ（〜2026.3）は fluent-emojis サブモジュールが必要: `git submodule update --init fluent-emojis` |
 | `Identifier 'openRiricaLauncher' has already been declared` | resolver と cherry-pick で import が二重。片方を削って fixup |
+| `ERR_PNPM_TARBALL_READ_LOCAL_TARBALL`（`vendor/*.tgz`） | fork が git 管理外の tgz を要求している（mewl の emoji-assets）。`script/stub-vendor-emoji-assets.mjs` が本家の素材で代わりを作り lock の integrity を合わせる（pnpm-compat-fixups.sh から自動で呼ぶ） |
+| `Cannot find module …/packages/<pkg>/node_modules/typescript/bin/tsc` | pnpm の版が違う flavor の直後で、パッケージの `.bin/tsc` が前のまま残っている。`rm -rf misskey/node_modules misskey/packages/*/node_modules` してやり直す |
+| `locales/index.d.ts` の `Cannot redeclare` / `Duplicate identifier` | fork がコミットした index.d.ts が二重に連結されている（signalsky）。`node -e "import('./locales/generateDTS.js').then(m=>m.default())"` で作り直して統合ブランチにコミット |
+| 起動すると `LOCALE_FETCH` / `/assets/locales/…json` が 404 | 翻訳をサーバーから取る形の frontend（square・2025.11 以前）。`legacy-frontend-loader.mjs` が loader と本体の取得先を `/vite/<言語>/locale.json` に差し替える。新しい形なら同スクリプトに足す |
 
 - `.npmrc` の `verify-deps-before-run=false` / `strict-dep-builds=false` はスクリプトが面倒を見る
 - pnpm 11 系なら `--dangerously-allow-all-builds` が使えるが、**10 系では設定衝突で死ぬ**ので使わない

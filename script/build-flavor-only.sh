@@ -12,6 +12,8 @@ for flavor in $argv
     cd $root/misskey
     # pnpm が pnpm-workspace.yaml 等を書き換えることがあるため、切替前に綺麗にする
     git reset --hard >/dev/null
+    # 前の flavor のビルドが失敗して vendor/*.tgz（stub-vendor-emoji-assets.mjs）が残っていたら消す
+    test -d vendor; and git clean -fdXq vendor
     git switch ririca-main-$flavor; or begin
         set -a failed $flavor
         continue
@@ -35,6 +37,8 @@ for flavor in $argv
         continue
     end
     rm -f .npmrc
+    # stub-vendor-emoji-assets.mjs が置いた vendor/*.tgz を消す（vendor/.gitignore が無視しているものだけ）
+    test -d vendor; and git clean -fdXq vendor
     cd $root
     # 旧い版（loader/ と locale inliner が無い）は、起動の手前の素材を variant に置く
     node script/legacy-frontend-loader.mjs misskey; or begin

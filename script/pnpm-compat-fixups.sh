@@ -16,3 +16,8 @@ if test -f package.json; and test -f pnpm-workspace.yaml
         echo "pnpm-compat-fixups: ignoredBuiltDependencies を外した（onlyBuiltDependencies と衝突）"
     end
 end
+
+# fork が git 管理外の vendor/*.tgz を @misskey-dev/emoji-assets として要求するとき（mewl）、ビルド用の代わりを置く。
+# 置いた tgz はビルドのあとで build-*-flavor*.sh が `git clean -fdXq vendor` で消す
+set -l root (path dirname (status dirname))
+node $root/script/stub-vendor-emoji-assets.mjs .; or echo "pnpm-compat-fixups: vendor の emoji-assets の代わりを置けなかった（続行して install で判定）"

@@ -44,6 +44,8 @@ env FRONTEND_SOURCEMAP=hidden pnpm build; or begin
     exit 1
 end
 rm -f .npmrc
+# stub-vendor-emoji-assets.mjs が置いた vendor/*.tgz を消す（vendor/.gitignore が無視しているものだけ）
+test -d vendor; and git clean -fdXq vendor
 cd $root
 # 旧い版（loader/ と locale inliner が無い）は、起動の手前の素材を variant に置く
 node script/legacy-frontend-loader.mjs misskey; or begin
