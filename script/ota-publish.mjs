@@ -34,6 +34,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir } from './lib/ota-keys.mjs';
+import { signRules } from './lib/rules-signing.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PRODUCTION_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
@@ -254,6 +255,8 @@ async function publish() {
 		catalog: {
 			default: assets.default,
 			variantRules: assets.variantRules,
+			// 規則の署名（Plan 0019）。/check の応答は署名されないので、シェルはこの署名が通ったときだけ同梱より新しい規則として使う
+			...(keys.privateKey == null ? {} : { signedRules: signRules(assets.variantRules, keys.privateKey, keys.keyId) }),
 			variants: Object.fromEntries(variantNames.map((name) => [name, assets.variants[name].version])),
 		},
 	};

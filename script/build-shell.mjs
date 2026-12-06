@@ -16,6 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { parseChangelog } from '../src/shell/changelog.js';
+import { spkiBase64FromPem } from './lib/rules-signing.mjs';
 import { join, dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -314,6 +315,12 @@ for (const flavor of flavorNames) {
 	console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
 }
 
+// OTA の公開鍵（capacitor.config.json の plugins.CapacitorUpdater.publicKey）。無ければ新しい規則は使わない
+const rulesPublicKey = (() => {
+	const pem = JSON.parse(readFileSync(join(repoRoot, 'capacitor.config.json'), 'utf-8')).plugins?.CapacitorUpdater?.publicKey;
+	return typeof pem === 'string' && pem !== '' ? spkiBase64FromPem(pem) : null;
+})();
+
 // 既定 variant: upstream 系（数字始まりの flavor）の最新版。無ければ名前順の先頭
 const upstreamFlavors = flavorNames
 	.filter((n) => /^\d{4}\./.test(n))
@@ -326,6 +333,8 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	updater: { url: UPDATER_URL },
 	default: defaultFlavor,
 	variantRules: variantRules.rules.map(({ match, variant }) => ({ match, variant })),
+	// /check で届く新しい規則の署名を確かめる公開鍵（Plan 0019。OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
+	...(rulesPublicKey != null ? { rulesPublicKey } : {}),
 	variants,
 }, null, '\t'));
 

@@ -984,3 +984,13 @@ OTA 2.0.2+ota.20261206.4・2.0.3+ota.20261206.3（production、ソースマッ�
 狭い画面（360px）でもタブが 1 行に収まるよう文字の大きさを clamp。test 183・lint OK、Playwright（Chromium）で確認、build:shell は 25 variant に戻した。
 **次の自分へ**: オーナーの確認後に OTA（--native 2.0.2 / 2.0.3）。CHANGELOG.md の先頭の版名（2.0.2+ota.20261206.5 / 2.0.3+ota.20261206.4）を publish の版名と合わせる（ずれたら直して組み直す）。
 **気になっていること**: プライバシーポリシーには返信先の記述が残っている（同梱 2.0.3 の端末にはまだ欄があるので、過大な申告として残す）
+
+##### 2026-12-06 17:50 — Plan 0019（同梱に無い fork を初回ログインで選んで OTA で取る）を実装
+**やったこと**: 規則の署名（ota-publish → catalog.signedRules、シェルは WebCrypto で確認）・Riricaメニューとログイン前の /check・取得の順番待ち・
+「準備・取得 NN%・開く」の表示。iOS シミュレータ（同梱 2026.11.1 だけ）で dev1 に初回ログイン → mistems を本番の更新サーバーから取って開いた。
+その確認で、プラグイン 9.x のイベントが `updaterEvent` 1 本（{ type, data }）なのに `addListener('download')` で待っていて % が出ないと判明 → 直した
+（src/shell/updater-event.js、knowhow capacitor-updater-self-hosted.md に追記）。test 190・lint OK。
+**今の見立て**: OTA の前の UI 調整（システムメッセージのタブ等、04d190f3f8）と一緒に配る。CHANGELOG の先頭の項目に 1 行足した。
+**次の自分へ**: 直した % 表示をシミュレータで撮る → www を全 variant に戻す（npm run build:shell）→ dev サーバー（4780）と dev1 を止めるか確認 → コミット → オーナーに OTA の可否。
+シミュレータのキーボードの並びを英語先頭に変えた（AppleKeyboards。日本語 IME が URL を変換してしまうため）。
+**気になっていること**: シミュレータでサーバー欄に日本語 IME が効いたのは、ハードウェアキーボードとして文字を送ったため（欄は inputmode="url" で、画面のキーボードは英字になる）。実害なし

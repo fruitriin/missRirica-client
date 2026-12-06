@@ -298,6 +298,12 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 端末の動き: 起動時と前面に戻ったときに確認（応答を得てから 1 時間は確かめない）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
   取得した版はアプリが裏に回ったときに切り替わる（Misskey の画面では「今すぐ再読み込み」も出す）。
   端末が使う variant（台帳のアカウント・30 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
+- **同梱に無い fork を初回ログインで選ぶ**（Plan 0019）: variant の判定の規則は、`ota-publish.mjs` が OTA の署名鍵で署名して
+  catalog の `signedRules`（`{ keyId, body, sig }`。RSASSA-PKCS1-v1_5 / SHA-256）に載せる。シェルは ririca-assets.json の
+  `rulesPublicKey`（build-shell が capacitor.config.json の publicKey を SPKI にしたもの）で確かめ、通ったときだけ今の版より新しい規則として使う
+  （`src/shell/rules-signature.js`。確かめられなければ今の版の規則）。Riricaメニューを出したときと、ログインの判定の前（最大 5 秒待つ）に
+  `/check` で catalog と規則を取り直す（10 分以内に取っていれば省く）。手元に無い variant は起動時に「準備・取得 NN%・開く」の表示を出して取る。
+  OTA の取得は 1 本ずつ（裏での更新と重ならない）。**同梱を減らすのは、署名付きの規則を載せた OTA を配ってから**
 - 手元での確認: `cd updater && npm run dev -- --persist-to <scratchpad> --var ADMIN_TOKEN:<トークン>` →
   `RIRICA_UPDATER_URL=http://localhost:8787 node script/build-shell.mjs --variants 2026.11.1`（ストアの版に見立てて variant を絞る）→
   `npx cap sync && node script/fix-capapp-spm.mjs`。capacitor.config.json に一時的に `"httpsOnly": false` を足す（http の localhost のため。

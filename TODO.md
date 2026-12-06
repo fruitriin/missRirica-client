@@ -17,7 +17,8 @@
 | 中 | - | [0012-share-link-and-action-sheet.md](.claude/addf/plans/0012-share-link-and-action-sheet.md) | Phase A+B+画像+動画+配布対応まで実装済み（2026-12-03。iOS・Android とも実機の共有シートで確認。動画はネイティブでアップロードし、上限超えは予想サイズを見せて圧縮。残: Phase C） |
 | 中 | - | [0009-multi-frontend-variants.md](.claude/addf/plans/0009-multi-frontend-variants.md) | 大部分実装済み（2026-12-02。12 variant の統合・ビルド・同梱と /api/meta による自動判定まで稼働。残: variant の手動上書き UI、variant ごとの起動確認マトリクス） |
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 要書き直し（2026-12-03。不一致報告の収集は Sentry（Plan 0013、server_version ごとの issue）で置き換え済み。残る「同梱更新チケットの週次自動起票」だけに計画を書き直す） |
-| 高 | - | （Plan 未起案） | 次のストア版で同梱の variant を主要なものに絞り、残りは OTA で取りに行く（2026-12-06 オーナー方針。www 25 variant・886MB） |
+| 高 | - | [0019-first-login-fork-via-ota.md](.claude/addf/plans/0019-first-login-fork-via-ota.md) | 実装済み・OTA 待ち（2026-12-06。署名付きの規則・早めの /check・取得の順番待ち・進み具合の表示。iOS シミュレータで確認。残: OTA で配ったあとの本番での確認） |
+| 高 | - | （Plan 未起案。前提の Plan 0019 は実装済み） | 次のストア版で同梱の variant を主要なものに絞り、残りは OTA で取りに行く（2026-12-06 オーナー方針。www 25 variant・886MB） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工。ソースマップ着手時に合わせて行う） |
 | 低 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 保留（2026-12-04 起案。Cluckey〔mkkey.net、Calckey 系・Misskey 13 相当〕への対応。オーナー判断で対応しない。Sentry に Cluckey 由来の失敗が溜まってきたら見直す） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |

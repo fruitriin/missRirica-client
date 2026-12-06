@@ -35,10 +35,12 @@ import {
 	fetchMissingVariant,
 	isVariantAvailable,
 	markVariantUsed,
+	refreshCatalog,
 	resetToBuiltin,
 	serverCatalog,
 	startLiveUpdate,
 	storeUpdate,
+	variantRules,
 } from './live-update.js';
 import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
@@ -652,12 +654,16 @@ function showSystemToast(body, options = {}) {
 // インスタンスの version 文字列から推奨 variant を決める。判定の表はコードに持たず、
 // ririca-assets.json の variantRules（元は script/variant-rules.json）を使う（Plan 0017 項目 7）
 // 更新サーバーが知っている variant（最後の /check の結果）も候補に入れる。手元に無い variant は起動時に取得する
-// （Plan 0017 項目 8）。判定の表（正規表現）は署名済みのバンドルの ririca-assets.json のものだけを使う
-// （/check の応答は署名されていないため。新しい fork の判定は、表を含む版が届いてから効く）
+// （Plan 0017 項目 8）。判定の表（正規表現）は、/check で届いた署名付きの規則を確かめられればそれを、
+// 無ければ今の版の ririca-assets.json のものを使う（Plan 0019。/check の応答そのものは署名されていない）
+function effectiveVariantRules(assets) {
+	return variantRules() ?? assets?.variantRules;
+}
+
 function recommendVariant(versionString, assets) {
 	const catalog = serverCatalog();
 	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
-	return selectVariantByRules(versionString, assets?.variantRules, names);
+	return selectVariantByRules(versionString, effectiveVariantRules(assets), names);
 }
 
 /**
@@ -672,12 +678,12 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion) {
 		// 取得は appReadyTimeout（10 秒）を超えることがある。シェル自体は動いているので先に「成功」にする
 		confirmAppReady();
 		const overlay = showVariantProgress(wanted);
-		const fetched = await fetchMissingVariant(wanted, (percent) => overlay.update(percent));
+		const fetched = await fetchMissingVariant(wanted, (state) => overlay.update(state));
 		overlay.remove();
 		if (fetched) return null; // set() で読み直している
 	}
 	const local = await availableVariants();
-	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, assets.variantRules, local)
+	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, effectiveVariantRules(assets), local)
 		?? (local.includes(assets.default) ? assets.default : local[0]);
 	if (fallback == null) throw new Error('起動できる画面（frontend variant）がありません');
 	if (preferredVariant != null) {
@@ -686,19 +692,40 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion) {
 	return fallback;
 }
 
-// 手元に無い variant を取得している間の表示
+// 手元に無い variant を取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019）。
+// 取得の前の /check・/manifest や、ほかの取得の順番待ちのあいだは「準備しています」にして、0% で止まって見えないようにする
 function showVariantProgress(name) {
 	const el = document.createElement('div');
 	el.id = 'ririca-ota-progress';
+	el.setAttribute('role', 'status');
 	const text = document.createElement('p');
-	text.textContent = `このサーバー用の画面（${name}）を取得しています…`;
+	text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
 	const bar = document.createElement('progress');
 	bar.max = 100;
-	bar.value = 0;
-	el.append(text, bar);
+	// value を付けないと、端から端へ動く「待ち」の棒になる（準備中）
+	bar.removeAttribute('value');
+	const percentEl = document.createElement('p');
+	percentEl.className = 'ota-progress-percent';
+	percentEl.textContent = '';
+	el.append(text, bar, percentEl);
 	document.body.appendChild(el);
 	return {
-		update(percent) { bar.value = Math.max(0, Math.min(100, Number(percent) || 0)); },
+		update(state) {
+			if (state?.phase === 'download') {
+				const percent = Math.max(0, Math.min(100, Math.round(Number(state.percent) || 0)));
+				text.textContent = `このサーバー用の画面（${name}）を取得しています…`;
+				bar.value = percent;
+				percentEl.textContent = `${percent}%`;
+			} else if (state?.phase === 'open') {
+				text.textContent = `このサーバー用の画面（${name}）を開いています…`;
+				bar.value = 100;
+				percentEl.textContent = '100%';
+			} else {
+				text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
+				bar.removeAttribute('value');
+				percentEl.textContent = '';
+			}
+		},
 		remove() { el.remove(); },
 	};
 }
@@ -730,6 +757,9 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
 async function detectVariant(instanceUrl, assets) {
+	// 初回ログインでも同梱に無い fork を選べるよう、OTA で取れる variant の一覧と最新の規則を先に取り直す
+	// （10 分以内に取っていれば省く。通信できなければ最大 5 秒で諦め、手元の情報で選ぶ。Plan 0019）
+	await refreshCatalog({ timeoutMs: 5000 }).catch(() => false);
 	try {
 		const { status, json: meta } = await shellPost({
 			url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
@@ -3603,6 +3633,8 @@ async function renderBundleVersion() {
 
 // options.failed: 起動に失敗して戻ってきたとき。この版を「成功」にしない（ライブアップデートの版なら約 10 秒で前の版へ戻る）
 function showLauncher(options = {}) {
+	// ログインの前に、OTA で取れる variant の一覧と最新の判定の規則を取っておく（取得はしない。Plan 0019）
+	assetsPromise.then(() => refreshCatalog()).catch(() => {});
 	renderAccountList();
 	updateLauncherTabs();
 	renderBundleVersion();

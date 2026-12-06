@@ -14,6 +14,8 @@
 // 版の情報やタイミングの記録はすべて ririca: 接頭辞の localStorage に置く（サーバー別プロファイルの対象外）
 
 import { parseStoreInfo, storeUpdateFor } from './store-update.js';
+import { verifySignedRules } from './rules-signature.js';
+import { downloadPercentOf } from './updater-event.js';
 
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
 const CATALOG_KEY = 'ririca:otaCatalog'; // { version, native, catalog } … 最後の /check の結果
@@ -25,6 +27,8 @@ const CHANNEL_KEY = 'ririca:otaChannel'; // 'beta' にすると beta の版も�
 const PENDING_RESET_KEY = 'ririca:otaPendingReset'; // 取り下げで戻す先が無いとき、裏に回ったら同梱へ戻す
 const FAILED_KEY = 'ririca:otaFailed'; // 起動に失敗して前の版へ戻された版名（同じ版を取り直さない）
 const STORE_KEY = 'ririca:storeLatest'; // { platform, version, url } … 最後の /check の store（無ければ消す）
+const CATALOG_AT_KEY = 'ririca:otaCatalogAt'; // 最後に /check の応答を得た時刻（ms。catalog の新しさの目安。Plan 0019）
+const RULES_KEY = 'ririca:otaVerifiedRules'; // { version, rules } … 署名を確かめた最新の判定の規則（Plan 0019）
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
 const VARIANT_GRACE_MS = 30 * 24 * 60 * 60 * 1000; // 使わなくなってから 30 日は手元に残す
@@ -47,6 +51,9 @@ function writeJson(key, value) {
 
 let deps = null; // { assets, toast, isMisskeyScreen, loadAccounts, onStoreInfo }
 let checking = null;
+let checkCall = null; // 問い合わせ中の /check（同時に 2 本出さない）
+// OTA の取得（download）を 1 本ずつに並べる（起動時の裏での更新と、起動を止めての variant の取得が重ならないように。Plan 0019）
+let downloadQueue = Promise.resolve();
 // 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
 const protectedIds = new Set();
 let appReadyConfirmed = false;
@@ -126,6 +133,51 @@ export function serverCatalog() {
 	return readJson(CATALOG_KEY, null)?.catalog ?? null;
 }
 
+/**
+ * /check の catalog.signedRules の署名を確かめ、通れば保存する（Plan 0019）。確かめられなければ前に保存したものを残す
+ * （署名の無い版・crypto.subtle の無い環境では、同梱の規則のまま動く）
+ */
+async function saveVerifiedRules(version, signed) {
+	if (signed == null) return;
+	const rules = await verifySignedRules(signed, deps?.assets?.rulesPublicKey);
+	if (rules == null) {
+		console.log('[ota] 判定の規則の署名を確かめられませんでした（手元の規則を使います）');
+		return;
+	}
+	writeJson(RULES_KEY, { version, rules });
+}
+
+/**
+ * variant の判定に使う規則。署名を確かめた最新の規則があればそれ、無ければ同梱（今の版）の規則（Plan 0019）。
+ * 署名済みの規則は今の版より新しい版のものなので、ストア版を出したあとに足した fork も、その版を取る前に見分けられる
+ */
+export function variantRules() {
+	const saved = readJson(RULES_KEY, null);
+	if (Array.isArray(saved?.rules)) return saved.rules;
+	return deps?.assets?.variantRules;
+}
+
+/**
+ * catalog（OTA で取れる variant の一覧）と判定の規則を取り直す（取得はしない）。Riricaメニューを出したときと、ログインの判定の前に呼ぶ。
+ * maxAgeMs 以内に取っていれば問い合わせない。timeoutMs を過ぎたら待つのをやめる（問い合わせ自体は続き、届けば保存される）。
+ * @returns {Promise<boolean>} 取り直せたか（新しいと判断して省いたときも true）
+ */
+export async function refreshCatalog({ maxAgeMs = 10 * 60 * 1000, timeoutMs = 5000 } = {}) {
+	if (!isNative()) return false;
+	const at = Number(localStorage.getItem(CATALOG_AT_KEY) ?? '0');
+	if (Date.now() - at < maxAgeMs && serverCatalog() != null) return true;
+	const call = callCheck().then((result) => result != null).catch(() => false);
+	const timeout = new Promise((resolve) => window.setTimeout(() => resolve(false), timeoutMs));
+	return Promise.race([call, timeout]);
+}
+
+/** OTA の取得を 1 本ずつ行う。前の取得が終わる（成否は問わない）のを待ってから task を実行する */
+function withDownloadLock(task) {
+	const run = downloadQueue.then(task, task);
+	downloadQueue = run.catch(() => {});
+	return run;
+}
+
 async function nativeInfo() {
 	const info = await appPlugin()?.getInfo?.();
 	return { native: info?.version ?? null, build: String(info?.build ?? '') };
@@ -147,7 +199,12 @@ async function deviceParams() {
 	};
 }
 
-async function callCheck() {
+function callCheck() {
+	checkCall ??= callCheckOnce().finally(() => { checkCall = null; });
+	return checkCall;
+}
+
+async function callCheckOnce() {
 	const base = serverUrl();
 	const device = await deviceParams();
 	if (base == null || device == null) return null;
@@ -156,7 +213,11 @@ async function callCheck() {
 	const res = await fetch(`${base}/check?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
 	if (!res.ok) return null;
 	const body = await res.json();
-	if (body.version != null && body.catalog != null) writeJson(CATALOG_KEY, { version: body.version, native: device.native, catalog: body.catalog });
+	if (body.version != null && body.catalog != null) {
+		writeJson(CATALOG_KEY, { version: body.version, native: device.native, catalog: body.catalog });
+		await saveVerifiedRules(body.version, body.catalog.signedRules);
+	}
+	try { localStorage.setItem(CATALOG_AT_KEY, String(Date.now())); } catch { /* 記録できなくても続ける */ }
 	// ストアの最新版（設定が外されたら消す）。知らせるかどうかは launcher.js が storeUpdate() で決める
 	const store = parseStoreInfo(body.store, device.platform);
 	if (store != null) writeJson(STORE_KEY, { platform: device.platform, ...store });
@@ -181,7 +242,16 @@ export async function storeUpdate() {
 }
 
 /** 版を取得する（シェル＋variants）。成功したら BundleInfo を返す */
-async function downloadRelease(version, variants, onProgress) {
+/**
+ * 版を取得する（/manifest → download()）。取得は 1 本ずつ（withDownloadLock）。
+ * onProgress には { phase: 'prepare' } → { phase: 'download', percent } を渡す（取得中の表示用。Plan 0019）
+ */
+function downloadRelease(version, variants, onProgress) {
+	onProgress?.({ phase: 'prepare' });
+	return withDownloadLock(() => downloadReleaseNow(version, variants, onProgress));
+}
+
+async function downloadReleaseNow(version, variants, onProgress) {
 	const U = updater();
 	const base = serverUrl();
 	const device = await deviceParams();
@@ -196,9 +266,13 @@ async function downloadRelease(version, variants, onProgress) {
 	const manifest = await res.json();
 	let listener = null;
 	if (onProgress != null) {
+		// プラグイン 9.x はすべてのイベントを 'updaterEvent'（{ type, data }）1 本で送る（'download' などの個別の名前は 9.0.0 で廃止。iOS・Android とも）。
 		// addListener の戻り値は Promise と PluginListenerHandle を兼ねるが .catch を持たない版があるので await で受ける
 		try {
-			listener = await U.addListener('download', (event) => onProgress(event?.percent ?? 0));
+			listener = await U.addListener('updaterEvent', (event) => {
+				const percent = downloadPercentOf(event);
+				if (percent != null) onProgress({ phase: 'download', percent });
+			});
 		} catch {
 			listener = null;
 		}
@@ -321,11 +395,13 @@ function announce(bundle) {
 
 /**
  * 手元にない variant を、その variant を足した版を取得して開き直す（新しいサーバーの追加など）。
- * 取得できれば set() で読み直すので戻らない。取得できなければ false
+ * 取得できれば set() で読み直すので戻らない。取得できなければ false。
+ * onProgress には { phase: 'prepare' | 'download' | 'open', percent? } を渡す（取得中の表示。Plan 0019）
  */
 export async function fetchMissingVariant(name, onProgress) {
 	if (!isNative()) return false;
 	try {
+		onProgress?.({ phase: 'prepare' });
 		// 保存済みのカタログの版は使わず、今の /check の結果に従う（緊急停止中・審査中のビルド・取り下げなら取得しない）
 		const result = await callCheck();
 		if (result?.version == null || result.catalog?.variants?.[name] == null) return false;
@@ -334,6 +410,7 @@ export async function fetchMissingVariant(name, onProgress) {
 		if (!variants.includes(name)) return false;
 		protectedIds.add(bundle.id);
 		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		onProgress?.({ phase: 'open' });
 		await updater().set({ id: bundle.id });
 		return true;
 	} catch (error) {

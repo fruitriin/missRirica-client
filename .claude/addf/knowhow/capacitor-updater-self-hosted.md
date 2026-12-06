@@ -1,7 +1,7 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-04
+last_verified: 2026-12-06
 depends_on:
   - file: .claude/addf/plans/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
@@ -110,6 +110,12 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
   Misskey の画面で取得し終えたら「今すぐ再読み込み」も出す形にした）
 - サーバーの応答の manifest が大きく、プラグインはそれを JS ブリッジ経由で受け渡す。ファイル数が増えるほど重い
 - アプリを入れ直す前に取った版が「next」のまま残り、delete() が拒否し続けたことが 1 回あった（原因未解明。片付けの処理で拾えるか確かめる）
+- **9.x ではイベントは `updaterEvent` 1 本だけ**（2026-12-06、Plan 0019 で発覚）。9.0.0 で `download`・`appReady` などの個別の名前は廃止され、
+  ネイティブ（iOS・Android とも）は `updaterEvent` に `{ type, data }` を載せて送る。`addListener('download', ...)` はエラーにならず、
+  ただ何も届かない（進み具合が 0 のまま止まって見えた）。`addListener('updaterEvent', (e) => e.type === 'download' && e.data.percent)` で受ける
+  （シェルは src/shell/updater-event.js の downloadPercentOf）。manifest の取得の percent は 10〜70 がファイル単位、終わりに 100
+- manifest の取得では、手元の同梱（builtin）・キャッシュと中身のハッシュが同じファイルはコピーで済ませる（ログの `using builtin file` / `copy from cache`）。
+  絵文字などの共有アセットが多いので、同梱に無い variant でも実際に通信するのは一部だけ。シミュレータで約 1 万ファイルの版が 8 秒ほどで揃った
 - 試験用のエミュレータを選ぶときは `adb emu avd name` で AVD 名を確かめる（ほかのプロジェクトの AVD が動いていることがある）
 
 ## 参照

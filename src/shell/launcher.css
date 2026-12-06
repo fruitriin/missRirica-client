@@ -118,6 +118,16 @@
 #ririca-ota-progress progress {
 	width: min(280px, 80vw);
 }
+#ririca-ota-progress p {
+	margin: 0;
+}
+/* 取得の進み具合（Plan 0019）。数字が変わっても幅が揺れないよう等幅の数字にする */
+#ririca-ota-progress .ota-progress-percent {
+	min-height: 1.4em;
+	font-size: 1.1em;
+	font-weight: 600;
+	font-variant-numeric: tabular-nums;
+}
 
 #launcher {
 	position: fixed;
