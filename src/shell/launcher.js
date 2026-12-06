@@ -1576,10 +1576,16 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		{
 			let host = instanceUrl;
 			try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
+			// ログインの方式（'native' パスワード / 'miauth' / 'manual' 手入力 / 'visitor' 未ログイン）。
+			// MiAuth と手入力のトークンは権限が限られるので、PERMISSION_DENIED の切り分けに使う
+			const tokenKind = account == null
+				? 'visitor'
+				: (loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.account?.id === account.id)?.tokenKind ?? 'unknown');
 			startErrorReporting().then((mod) => mod?.setRiricaTags({
 				variant: variantName,
 				variant_version: variant.version,
 				server_host: host,
+				token_kind: tokenKind,
 			}));
 		}
 		// 入力イベントのトレース: click 合成が止まる不具合の切り分け用。
@@ -3299,8 +3305,10 @@ async function handlePasswordSignin() {
 
 // ---- MiAuth ----------------------------------------------------------------
 
-// クライアントが使う標準の権限（misskey-js の permissions から admin:* と
-// deprecated の messaging を除いたもの）。本家 Web クライアント相当の操作ができる
+// クライアントが使う標準の権限（misskey-js の permissions から admin:*、deprecated の messaging、
+// 実体の無い user-groups を除いたもの）。本家 Web クライアント相当の操作ができる。
+// kind の無い secure な API（2FA・パスワード変更・エクスポート・sw/register など）は MiAuth では使えない。
+// 足した権限は、すでに MiAuth でログインしたアカウントにはログインし直すまで付かない（Sentry MISSRIRICA-31）
 const MIAUTH_PERMISSIONS = [
 	'read:account', 'write:account',
 	'read:blocks', 'write:blocks',
@@ -3319,6 +3327,11 @@ const MIAUTH_PERMISSIONS = [
 	'read:gallery-likes', 'write:gallery-likes',
 	'read:flash', 'write:flash',
 	'read:flash-likes', 'write:flash-likes',
+	'read:clip-favorite', 'write:clip-favorite',
+	'read:chat', 'write:chat',
+	'read:invite-codes', 'write:invite-codes',
+	'read:federation',
+	'write:report-abuse',
 ];
 
 let miauthCancelled = false;
