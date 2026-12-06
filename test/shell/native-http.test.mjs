@@ -80,3 +80,16 @@ test('asFetchNetworkError: ネイティブの失敗を fetch と同じ通信失�
 	assert.equal(isNetworkFetchError(wrapped), true);
 	assert.equal(asFetchNetworkError(native, 'not a url').message, 'Load failed');
 });
+
+test('nativeGetFailure: URL プレビューの失敗は 504 の応答、io の /notes/<id>.json は通信の失敗を投げる', async () => {
+	const { nativeGetFailure } = await import('../../src/shell/native-http.js');
+	const native = new Error('The Internet connection appears to be offline.');
+	const res = nativeGetFailure('summaly', native, 'https://misskey.io/url?url=https%3A%2F%2Fexample.com');
+	assert.equal(res.status, 504);
+	assert.equal(res.ok, false);
+	assert.throws(() => nativeGetFailure('note-json', native, 'https://misskey.io/notes/abc.json'), (error) => {
+		assert.equal(error.name, 'TypeError');
+		assert.equal(error.message, 'Load failed (misskey.io)');
+		return true;
+	});
+});

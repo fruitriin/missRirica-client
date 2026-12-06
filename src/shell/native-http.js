@@ -131,3 +131,18 @@ export function asFetchNetworkError(error, url) {
 	/** @type {any} */ (wrapped).cause = error;
 	return wrapped;
 }
+
+/**
+ * シェルがネイティブで取る GET（launcher.js の nativeGetJson）が失敗したときの扱い（2026-12-07、MISSRIRICA-41・36）。
+ *   'summaly'（URL プレビュー /url）… 例外にせず 504 の空の応答を返す。Misskey の MkUrlPreview は応答が !ok なら
+ *     「プレビューなし」で静かに終わるので、通信の失敗が未処理の例外として Sentry に届かなくなる
+ *   それ以外（io の /notes/<id>.json など）… これまでどおり fetch と同じ通信の失敗（asFetchNetworkError）を投げる
+ * @param {string} kind instance-path.js の instanceRewrite の kind
+ * @param {unknown} error
+ * @param {string} url
+ * @returns {Response}
+ */
+export function nativeGetFailure(kind, error, url) {
+	if (kind === 'summaly') return new Response(null, { status: 504 });
+	throw asFetchNetworkError(error, url);
+}
