@@ -3,6 +3,11 @@
 # スキップして続行し、最後に結果を一覧する。
 # 使い方: fish script/build-all-flavors.sh
 # 対象の定義（flavor:base）はこのファイルで管理する。
+# hanami は統合のあとに手直しのコミット（standalone では独自の LP と登録ポップアップを出さない）を積んでいる。
+# juice も同じく、起動ログ（#tty）を消す手直しのコミットを積んでいる。
+# 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice から cherry-pick し直すこと（統合はこのコミットを作らない）。
+# pie は .tool-versions が古い node（22.11.0）を指すので、`MISE_NODE_VERSION=26.13.1` を付けてビルドする
+# （mise が .node-version より .tool-versions を優先し、pnpm の engines で止まる）。
 # upstream の月次 latest（2026 年の安定タグ）+ io latest + MISTEMS latest。
 
 set -l targets \
@@ -15,6 +20,15 @@ set -l targets \
     "shrimpia:shrimpia/empire" \
     "maniakey:maniakey/main" \
     "nijimiss:nijimiss/nijimiss" \
+    "ikaskey:ikaskey/ikaskey" \
+    "mashiro:mashiro/main_mashiro-site" \
+    "hanami:hanami/hanami" \
+    "juice:juice/juice/main" \
+    "kakurega:kakurega/dev-kakurega" \
+    "kinel:kinel/develop" \
+    "pie:pie/master" \
+    "voskey:voskey/main" \
+    "design:design/main" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \
     "2026.9.1:2026.9.1" \
