@@ -967,3 +967,12 @@ Playwright で再現。直し方は「今の account が同じ id ならそれ�
 io の MiAuth でのメール未設定の警告はサブエージェントが修正中。
 **次の自分へ**: オーナーの判断待ち: チャット通知の relay 修正とデプロイ、バッジの修正、YouTube の方式。
 **気になっていること**: 別セッションが同時に ota-publish を動かした（12-06 昼）。配信は 1 セッションに寄せる
+
+##### 2026-12-06 16:00 — げむすきのフィードバック 3 件と io のメール警告を直して OTA
+**やったこと**: (サブエージェント) 幻の ❶: account-snapshot.js（起動時は今の account を土台に token だけ台帳、台帳へ書き戻し。f99b051914）。
+YouTube 153: Worker missririca-embed（embed/、https://missririca-embed.riinsworkspace.workers.dev、4149046857）で中継＋シェルの embed-relay.js（9380428498）、
+Twitch は parent=localhost（iOS は frame-ancestors で不可）。ポリシー（08606a5f52・fruitriin 75f1216 push 済み）。
+チャット・アンテナの通知を relay に（c331f6a28b、Version 63490d45）。io の MiAuth でのメール未設定バナーを ririca-main-io の手直し a4690fd0c1（a90337b87a に注記）。
+OTA 2.0.2+ota.20261206.4・2.0.3+ota.20261206.3（production、ソースマップ 24 本）。test 175・lint OK。
+**次の自分へ**: 実機で確かめてほしいこと: YouTube（iOS の capacitor:// からの中継）、Twitch（Android）、チャットの通知の表示、バッジ。io を作り直すときは a4690fd0c1 を積み直す。
+**気になっていること**: iOS のルームのチャットは送信者ごとに束ねられる（NSE の conversationIdentifier。ストアで直す）。アンテナの push は今の Misskey が送っていない
