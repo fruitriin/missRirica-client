@@ -6,6 +6,10 @@ OTA の版名は `<ストアの版>+ota.<日付>.<連番>` で、同じ中身を
 
 ## 2026-12-07
 
+### OTA 2.0.2+ota.20261207.2 / 2.0.3+ota.20261207.2
+
+- mewl.me・virtualkemomimi.net の画面を、サーバーと同じ版（2026.11.1-mewl.4）で作り直した
+
 ### OTA 2.0.2+ota.20261207.1 / 2.0.3+ota.20261207.1
 
 - 新しく対応したサーバー: inokashiraskey.jp・msky.haibala.com・misskey-square.net・virtualkemomimi.net・signalskey.signal-st.com。misskey.vip（tempura 2.0.29）とはなみすきーの画面を更新した
