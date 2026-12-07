@@ -1039,3 +1039,6 @@ Sentry 4B・4A・49・48・47 をサブエージェントが調査中（読む�
 **次の自分へ**: オーナー了承済み「修正できたらシェルの修正と一緒に OTA していい」。調査結果でシェルを直す → test・lint・build:shell → CHANGELOG の .20261207.3 の節 →
 `node script/ota-publish.mjs publish --remote --native 2.0.3 --promote --sentry`、続けて `--native 2.0.2`（同時に動かさない）→ /check で確認。
 **気になっていること**: 「2 段階認証にも対応しています／パスキー認証は不可能です」の行はオーナーが触れなかったので残している
+**追記（OTA .20261207.3）**: Sentry 4B の調査で、起動失敗の cors 分類も iOS では acao が見えず誤りうると分かった → 診断で画面の fetch で /api/meta を取り直し web=ok|blocked|timeout で決める（f300076097）。
+オーナーの了承で `2.0.3+ota.20261207.3`・`2.0.2+ota.20261207.3` を production に（/check で 4 ビルドとも新版、ソースマップ送信済み）。
+Sentry の整理（4B アーカイブ・49 を 4A へ統合してアーカイブ・48 を --in 2.0.3+ota.20261207.1 で解決・47 アーカイブ）と、本家への Issue の下書き（MkPullToRefresh・MkCondensedLine）はオーナーの判断待ち。
