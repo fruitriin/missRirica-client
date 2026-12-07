@@ -12,7 +12,8 @@
     "ios": "cap open ios",
     "android": "cap open android",
     "postinstall": "patch-package",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "update:server-list": "node script/fetch-server-list.mjs"
   },
   "dependencies": {
     "@capacitor-firebase/messaging": "^8.7.0",
