@@ -14,6 +14,8 @@ Misskey 本体への差分は別リポジトリ [misskey4ririca](https://github.
 - [README.md](README.md) — アーキテクチャと設計原則3箇条
 - [docs/ririca-diff-spec.md](docs/ririca-diff-spec.md) — 本家 Misskey に対する差分の仕様書（U1〜U6）。機能ブランチ実装の正
 - [docs/branch-history.md](docs/branch-history.md) — 1.x 系の教訓。設計判断に迷ったらここに戻る
+- [docs/design.md](docs/design.md) — MissRirica が出す画面と文言の方針（知らなくてよいことに踏み込まない・当然のことは省く・驚き最小）。
+  Riricaメニュー・通知・案内の文言を足したり変えたりするときに読む
 
 # 2つのリポジトリの役割分担（最重要規約）
 
