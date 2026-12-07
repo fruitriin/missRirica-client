@@ -1048,3 +1048,13 @@ Sentry の整理（4B アーカイブ・49 を 4A へ統合してアーカイブ
 2.0.3 への更新で出なくなったと、オーナーが確かめた。通知アイコン（○）の試作は scratchpad/notif-icon/ にあり、採用するかはオーナーの判断待ち。
 **次の自分へ**: OTA を取り込めずに同梱のまま動く端末への対策（取得済みの版を next() にする・otaFailed に期限・OTA のパンくず・updater の observability）は 2.0.4 の候補。オーナーに説明した。
 **気になっていること**: 同梱 2.0.2 のまま動く端末には、ストアの更新のお知らせも届かない
+
+##### 2026-12-07 21:40 — 2.0.4 の同梱を 3 本に絞る（51e5fc93a2）・投稿フォームのはみ出しの依頼
+**やったこと**: repositoryUrl による判定（taiyme・resonite.love、76b2cef8e4）を OTA .20261207.4 で配信。2.0.4 からストアのビルドは
+`npm run sync:store`（script/bundled-variants.json: 2026.11.1・io・mistems、www 984MB → 182MB）。fastlane の ios beta も sync:store。
+iOS シミュレータで同梱に無い 2026.10.1 を OTA から取って開くことを確認。2.0.4 のストア文面の案はオーナーに提示済み（確定待ち）。
+脇のセッションから依頼（オーナー了承済み）: 投稿フォームの「ノート」ボタンが 390pt 幅で切れる（fork 592f617bdc の
+MkStandaloneServerIcon が .headerLeft の幅を増やした）→ アバターのバッジとして重ねる案 2 をサブエージェントで実装中。
+**次の自分へ**: サブエージェントの報告を確かめる（avatarDecorations との重なり・390pt の撮影・全 variant の統合し直しと rerere）。
+OTA はオーナーの了承後。2.0.4 に OTA を取り込めない件の対策と Android の通知アイコンを入れるかはオーナーの回答待ち。
+**気になっていること**: www は今 store の 3 本だけで組まれている（サブエージェントが build:shell で全 variant に戻す）
