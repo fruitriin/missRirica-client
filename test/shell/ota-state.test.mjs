@@ -9,6 +9,7 @@ import {
 	clearFailure,
 	completeDownloadRecord,
 	DOWNLOAD_STALE_MS,
+	DOWNLOAD_TOUCH_INTERVAL_MS,
 	dropPendingRecord,
 	FAILURE_GIVE_UP_COUNT,
 	failureState,
@@ -25,6 +26,7 @@ import {
 	shouldSendOtaFailure,
 	sizeBucket,
 	takeReportSlot,
+	touchDownloadRecord,
 } from '../../src/shell/ota-state.js';
 
 const HOUR = 60 * 60 * 1000;
@@ -68,14 +70,14 @@ test('一覧に無い版は取ってよい・起動できた版は外す・最�
 
 test('取得の記録: 始めたときに id なし、終わったら id を入れる、失敗したら外す', () => {
 	let r = addDownloadRecord([], { version: 'v2', variants: ['io', 'mistems'] }, NOW);
-	assert.deepEqual(r, [{ version: 'v2', variants: ['io', 'mistems'], id: null, at: NOW }]);
+	assert.deepEqual(r, [{ version: 'v2', variants: ['io', 'mistems'], id: null, at: NOW, seen: NOW }]);
 	assert.equal(completeDownloadRecord(r, 'v2', 'b1')[0].id, 'b1');
 	assert.equal(r[0].id, null, '元の配列は書き換えない');
 	assert.deepEqual(dropPendingRecord(r, 'v2'), []);
 	assert.deepEqual(dropPendingRecord(completeDownloadRecord(r, 'v2', 'b1'), 'v2').length, 1, 'id のある記録は外さない');
 	// 7 日より古い記録・壊れた記録は捨てる
 	r = normalizeDownloadRecords([{ version: 'old', variants: [], id: 'x', at: NOW - 8 * DAY }, { version: 'v', variants: ['a', 1], at: NOW }, null], NOW);
-	assert.deepEqual(r, [{ version: 'v', variants: ['a'], id: null, at: NOW }]);
+	assert.deepEqual(r, [{ version: 'v', variants: ['a'], id: null, at: NOW, seen: NOW }]);
 });
 
 test('取得の途中で読み直された版（id の記録が無い）を、同じ版の記録の variant で拾い直す', () => {
@@ -241,4 +243,62 @@ test('大きさの区分・題名・控え', () => {
 	assert.equal(log[0].msg, 'm5');
 	assert.equal(formatOtaLogEntry({ t: NOW, msg: 'download start', data: { version: 'v2', variants: ['io', 'mistems'], files: 3 } }),
 		'2026-12-08T12:00:00.000Z download start version=v2 variants=io,mistems files=3');
+});
+
+// ---- コードレビューの指摘（2026-12-08） ----
+
+test('M1: 取得の開始から 15 分を超えても、取得中（最後の便りから 60 分以内）の版は消さず、2 本目も始めない', () => {
+	const bundles = [{ id: 'dl', version: 'v2', status: 'downloading' }];
+	const started = [{ version: 'v2', variants: ['io'], id: null, at: NOW - 40 * 60 * 1000 }];
+	assert.ok(DOWNLOAD_STALE_MS >= 60 * 60 * 1000);
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: started, now: NOW }), []);
+	assert.equal(pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], currentId: null, records: started, now: NOW }).waiting, true);
+	// 開始が 2 時間前でも、進み具合の便り（seen）が新しければ取得中
+	const slow = [{ version: 'v2', variants: ['io'], id: 'dl', at: NOW - 2 * HOUR, seen: NOW - 5 * 60 * 1000 }];
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: slow, now: NOW }), []);
+	assert.equal(pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], currentId: null, records: slow, now: NOW }).waiting, true);
+	// 便りが 60 分を超えて途絶えたら止まったとみなす
+	const dead = [{ version: 'v2', variants: ['io'], id: 'dl', at: NOW - 3 * HOUR, seen: NOW - DOWNLOAD_STALE_MS - 1 }];
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: dead, now: NOW }), ['dl']);
+});
+
+test('M1: 進み具合のイベントで、id の無い記録に id を入れ、seen は 1 分ごとに進める', () => {
+	let records = addDownloadRecord([], { version: 'v2', variants: ['io'] }, NOW);
+	records = touchDownloadRecord(records, { id: 'b2', version: 'v2' }, NOW + 1000);
+	assert.equal(records[0].id, 'b2');
+	assert.equal(records[0].seen, NOW + 1000);
+	assert.equal(touchDownloadRecord(records, { id: 'b2', version: 'v2' }, NOW + 30 * 1000), null, '1 分以内は書かない');
+	const later = touchDownloadRecord(records, { id: 'b2', version: 'v2' }, NOW + 1000 + DOWNLOAD_TOUCH_INTERVAL_MS);
+	assert.equal(later[0].seen, NOW + 1000 + DOWNLOAD_TOUCH_INTERVAL_MS);
+	assert.equal(later[0].at, NOW, 'at（開始）は変えない');
+	assert.equal(touchDownloadRecord(records, { id: 'other', version: 'v9' }, NOW), null, '記録の無い取得は書かない');
+	assert.equal(touchDownloadRecord(records, { id: undefined, version: 'v2' }, NOW), null);
+	// 進み具合で id が入ったあとの完了は、古い id の無い記録を取り違えない
+	const withOld = [{ version: 'v2', variants: ['x'], id: null, at: NOW - DAY, seen: NOW - DAY }, ...later];
+	assert.deepEqual(completeDownloadRecord(withOld, 'v2', 'b2').map((r) => r.id), [null, 'b2']);
+});
+
+test('L2: 除外中・打ち切りの版の取得済みの版は、拾い直す候補として残さない', () => {
+	const bundles = [{ id: 'cur', version: 'v1' }, { id: 'cand', version: 'v2', status: 'pending' }];
+	const records = [{ version: 'v2', variants: ['io'], id: 'cand', at: NOW }];
+	const base = { keepIds: ['cur'], latestVersion: 'v2', currentVersion: 'v1', nextVersion: null, records, now: NOW };
+	assert.deepEqual(bundlesToDelete(bundles, base), []);
+	assert.deepEqual(bundlesToDelete(bundles, { ...base, latestBlocked: true }), ['cand']);
+});
+
+test('L4: id の無い記録は、取得を始める前からあったバンドルに当てない', () => {
+	const records = [{ version: 'v2', variants: ['io'], id: null, at: NOW }];
+	const older = { id: 'old', version: 'v2', status: 'pending', downloaded: new Date(NOW - HOUR).toISOString() };
+	const newer = { id: 'new', version: 'v2', status: 'pending', downloaded: new Date(NOW + 5 * 60 * 1000).toISOString() };
+	assert.equal(pickAdoptableBundle([older], { version: 'v2', needed: ['io'], currentId: null, records, now: NOW }).adopt, null);
+	assert.equal(pickAdoptableBundle([older, newer], { version: 'v2', needed: ['io'], currentId: null, records, now: NOW }).adopt.id, 'new');
+	// 時刻の分からないバンドル（形式が違う）は従来どおり当てる
+	assert.equal(pickAdoptableBundle([{ id: 'x', version: 'v2', status: 'pending', downloaded: '' }], { version: 'v2', needed: ['io'], currentId: null, records, now: NOW }).adopt.id, 'x');
+});
+
+test('L5: OOM は大文字の単語だけ（room・zoom に当たらない）', () => {
+	assert.equal(classifyOtaError(new Error('java.lang.OutOfMemoryError')), 'memory');
+	assert.equal(classifyOtaError(new Error('killed by OOM')), 'memory');
+	assert.equal(classifyOtaError(new Error('no room left in the zoom view')), 'other');
+	assert.equal(classifyOtaError(new Error('broom')), 'other');
 });

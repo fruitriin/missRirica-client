@@ -40,6 +40,7 @@ import {
 	shouldSendOtaFailure,
 	sizeBucket,
 	takeReportSlot,
+	touchDownloadRecord,
 } from './ota-state.js';
 
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
@@ -469,8 +470,17 @@ async function adoptDownloaded(version, needed, currentId) {
 	}
 	if (adopt == null) return null;
 	protectedIds.add(adopt.id);
-	await setNext(adopt, 'adopt');
-	if (!records.some((r) => r.id === adopt.id)) updateRecords((list) => completeDownloadRecord(list, version, adopt.id));
+	try {
+		await setNext(adopt, 'adopt');
+	} catch (error) {
+		// 拾い直せなかった版は消して、ふつうの取得に進む（残すと確認のたびに同じ版の拾い直しで失敗し続ける）
+		protectedIds.delete(adopt.id);
+		reportFailure('next', error, { version }).catch(() => {});
+		try { await updater().delete({ id: adopt.id }); } catch { /* 消せなければ片付けに任せる */ }
+		updateRecords((list) => list.filter((r) => r.id !== adopt.id && !(r.id == null && r.version === version)));
+		return null;
+	}
+	updateRecords((list) => completeDownloadRecord(list, version, adopt.id));
 	return adopt;
 }
 
@@ -479,15 +489,21 @@ async function adoptDownloaded(version, needed, currentId) {
  * あれば 1 時間の確認の間隔を待たずに /check する（拾い直すのは /check が今もその版を返すときだけ）
  */
 async function hasAdoptionCandidate() {
-	const latest = readJson(CATALOG_KEY, null)?.version;
+	const saved = readJson(CATALOG_KEY, null);
+	const latest = saved?.version;
 	if (latest == null) return false;
+	// 除外中・打ち切りの版は拾い直さない（間隔を無視して確かめる理由にならない）
+	if (failureState(loadFailures(), latest, Date.now()).blocked) return false;
 	try {
 		const current = await bundleInfo();
 		if (current.version === latest) return false;
 		const next = await updater().getNextBundle().catch(() => null);
 		if (next?.version === latest) return false;
 		const { bundles } = await updater().list();
-		return (bundles ?? []).some((b) => b.version === latest && b.id !== current.id && (b.status === 'pending' || b.status === 'success'));
+		// 拾い直しと同じ条件（中身の variant が分かり、使う variant を含む）で見る。採用されない候補で毎回確かめ直さないため
+		const needed = neededVariants().filter((v) => saved.catalog?.variants?.[v] != null);
+		const { adopt } = pickAdoptableBundle(bundles, { version: latest, needed, currentId: current.id, records: loadRecords(), now: Date.now() });
+		return adopt != null;
 	} catch {
 		return false;
 	}
@@ -516,9 +532,11 @@ async function cleanupBundles() {
 		const { bundles } = await U.list();
 		const now = Date.now();
 		const records = loadRecords();
+		const latestVersion = readJson(CATALOG_KEY, null)?.version ?? null;
 		const remove = new Set(bundlesToDelete(bundles, {
 			keepIds: ['builtin', current.id, kept.previous, next?.id, ...protectedIds],
-			latestVersion: readJson(CATALOG_KEY, null)?.version ?? null,
+			latestVersion,
+			latestBlocked: latestVersion != null && failureState(loadFailures(), latestVersion, now).blocked,
 			currentVersion: current.version,
 			nextVersion: next?.version ?? null,
 			records,
@@ -732,6 +750,16 @@ export async function startLiveUpdate(options) {
 	} else {
 		localStorage.removeItem(APPLIED_KEY);
 	}
+	// 取得の進み具合のイベントで記録を更新する（どのバンドルの取得か・まだ取得中か）。取得を始めた画面が読み直されたあとも、
+	// ネイティブが取得を続けていればこの画面で受けるので、片付けが取得中の版を消さない（ota-state.js の touchDownloadRecord）
+	try {
+		await U.addListener('updaterEvent', (event) => {
+			if (event?.type !== 'download') return;
+			const bundle = event.data?.bundle;
+			const updated = touchDownloadRecord(loadRecords(), { id: bundle?.id, version: bundle?.version }, Date.now());
+			if (updated != null) writeJson(DOWNLOADS_KEY, updated);
+		});
+	} catch { /* 受けられなくても、取得中の判定は取得の開始から DOWNLOAD_STALE_MS で行う */ }
 	cleanupBundles();
 	window.setTimeout(() => checkForUpdate(), 3000);
 	appPlugin()?.addListener?.('appStateChange', ({ isActive }) => {

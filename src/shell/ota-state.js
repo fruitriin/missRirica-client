@@ -73,14 +73,21 @@ export function failureState(list, version, now) {
 
 // ---- 取得の記録と、取得済みの版の拾い直し（ririca:otaDownloads） -----------------------------------
 
-/** 取得中とみなす長さ。これより古い「取得中」の版は、途中で止まったとみなす */
-export const DOWNLOAD_STALE_MS = 15 * 60 * 1000;
+/**
+ * 取得中とみなす長さ。取得の記録の最後の便り（seen: 取得の開始か、進み具合のイベントを受けた時刻）からこれより経った
+ * 「取得中」の版は、途中で止まったとみなす。低速の回線や Android の数百 MB の取得は 15 分を超えることがあり、
+ * 取得の途中で画面が読み直されると、次の画面がイベントを受けるまで seen が進まないので、長めに 60 分とする
+ */
+export const DOWNLOAD_STALE_MS = 60 * 60 * 1000;
+/** 進み具合で記録の seen を書き直す間隔（localStorage への書き込みを間引く） */
+export const DOWNLOAD_TOUCH_INTERVAL_MS = 60 * 1000;
 const RECORD_KEEP_MS = 7 * DAY;
 const RECORD_KEEP = 20;
 
 /**
- * 取得の記録（{ version, variants, id, at }）を整える。id は取得が終わってから入る（終わる前に画面が読み直されると null のまま）
- * @returns {{ version: string, variants: string[], id: string | null, at: number }[]}
+ * 取得の記録（{ version, variants, id, at, seen }）を整える。at は取得を始めた時刻、seen は最後の便り（取得中かの判定に使う）。
+ * id は進み具合のイベントか取得の完了で入る（どちらも受ける前に画面が読み直されると null のまま）
+ * @returns {{ version: string, variants: string[], id: string | null, at: number, seen: number }[]}
  */
 export function normalizeDownloadRecords(saved, now) {
 	if (!Array.isArray(saved)) return [];
@@ -92,18 +99,20 @@ export function normalizeDownloadRecords(saved, now) {
 			variants: r.variants.filter((v) => typeof v === 'string'),
 			id: typeof r.id === 'string' && r.id !== '' ? r.id : null,
 			at: r.at,
+			seen: Number.isFinite(r.seen) ? Math.max(r.seen, r.at) : r.at,
 		}))
 		.slice(-RECORD_KEEP);
 }
 
 /** 取得を始めた記録を足す（id はまだ無い） */
 export function addDownloadRecord(records, { version, variants }, now) {
-	return [...records, { version, variants: [...variants], id: null, at: now }].slice(-RECORD_KEEP);
+	return [...records, { version, variants: [...variants], id: null, at: now, seen: now }].slice(-RECORD_KEEP);
 }
 
-/** 取得が終わった記録に id を入れる（同じ版の、id の無い最新の記録） */
+/** 取得が終わった記録に id を入れる（同じ版の、id の無い最新の記録）。その id の記録がすでにあれば何もしない */
 export function completeDownloadRecord(records, version, id) {
 	const out = records.map((r) => ({ ...r }));
+	if (out.some((r) => r.id === id)) return out;
 	for (let i = out.length - 1; i >= 0; i--) {
 		if (out[i].version === version && out[i].id == null) {
 			out[i].id = id;
@@ -111,6 +120,31 @@ export function completeDownloadRecord(records, version, id) {
 		}
 	}
 	return out;
+}
+
+/**
+ * 取得の進み具合のイベント（data.bundle の id・version）で記録を更新する。id の記録があれば seen を進め、
+ * 無ければ同じ版の id の無い最新の記録に id を入れる（取得中に読み直されても、どのバンドルの記録かがはっきりする）。
+ * 前回の書き込みから DOWNLOAD_TOUCH_INTERVAL_MS 経っていなければ null（書き込まない）。id を新しく入れるときは間引かない
+ * @returns {object[] | null}
+ */
+export function touchDownloadRecord(records, { id, version }, now) {
+	if (typeof id !== 'string' || id === '' || typeof version !== 'string') return null;
+	const out = records.map((r) => ({ ...r }));
+	const byId = out.find((r) => r.id === id);
+	if (byId != null) {
+		if (now - seenOf(byId) < DOWNLOAD_TOUCH_INTERVAL_MS) return null;
+		byId.seen = now;
+		return out;
+	}
+	for (let i = out.length - 1; i >= 0; i--) {
+		if (out[i].version === version && out[i].id == null) {
+			out[i].id = id;
+			out[i].seen = now;
+			return out;
+		}
+	}
+	return null;
 }
 
 /** 取得に失敗した記録を外す（同じ版の、id の無い最新の記録） */
@@ -121,17 +155,50 @@ export function dropPendingRecord(records, version) {
 	return records;
 }
 
+/** id の無い記録を、取得を始める前からあったバンドルに当てないための猶予（端末の時計とバンドルの時刻のずれ） */
+const RECORD_MATCH_SLACK_MS = 60 * 1000;
+
+function parseTime(value) {
+	const t = Date.parse(String(value ?? ''));
+	return Number.isFinite(t) ? t : null;
+}
+
 /**
- * バンドルの中身の variant（取得の記録から引く）。id の記録が無ければ、同じ版の id の無い最新の記録
- * （取得の途中で画面が読み直され、id を書けなかったもの）を使う。分からなければ null
+ * id の無い記録のうち、このバンドルに当ててよいもの（同じ版で、バンドルの取得の時刻が記録の取得の開始より後。最新のもの）。
+ * 進み具合のイベントを一度も受けずに読み直された取得だけがここに来る。同じ版で記録の無いバンドルが 2 つ以上あると
+ * 区別しきれないが、取得は 1 本ずつで、記録の無いバンドルは片付けで消える（variant が分からないものは残さない）ので、まず起きない。
+ * 当て違えても、足りない variant は開くときの isVariantAvailable で見つかり、その variant を足した版を取り直す
+ */
+function pendingRecordFor(bundle, records) {
+	const downloadedAt = parseTime(bundle.downloaded);
+	for (let i = records.length - 1; i >= 0; i--) {
+		const r = records[i];
+		if (r.version !== bundle.version || r.id != null) continue;
+		if (downloadedAt != null && downloadedAt < r.at - RECORD_MATCH_SLACK_MS) continue;
+		return r;
+	}
+	return null;
+}
+
+/**
+ * バンドルの中身の variant（取得の記録から引く）。id の記録が無ければ、同じ版の id の無い記録
+ * （取得の途中で画面が読み直され、id を書けなかったもの。pendingRecordFor）を使う。分からなければ null
  */
 export function variantsOfBundle(bundle, records) {
 	const byId = records.find((r) => r.id === bundle.id);
 	if (byId != null) return byId.variants;
-	for (let i = records.length - 1; i >= 0; i--) {
-		if (records[i].version === bundle.version && records[i].id == null) return records[i].variants;
-	}
-	return null;
+	return pendingRecordFor(bundle, records)?.variants ?? null;
+}
+
+/** 記録の最後の便り（seen が無い古い形・手で作った記録は at） */
+function seenOf(record) {
+	return Number.isFinite(record.seen) ? record.seen : record.at;
+}
+
+/** 取得中（最後の便りから DOWNLOAD_STALE_MS 以内）の記録があるバンドルか */
+function isLiveDownload(bundle, records, now) {
+	const rec = records.find((r) => r.id === bundle.id) ?? pendingRecordFor(bundle, records);
+	return rec != null && now - seenOf(rec) <= DOWNLOAD_STALE_MS;
 }
 
 const READY_STATUSES = new Set(['pending', 'success']);
@@ -149,8 +216,7 @@ export function pickAdoptableBundle(bundles, { version, needed, currentId, recor
 	for (const b of bundles ?? []) {
 		if (b == null || b.id === 'builtin' || b.id === currentId || b.version !== version) continue;
 		if (b.status === 'downloading') {
-			const rec = records.find((r) => r.version === version && (r.id === b.id || r.id == null));
-			if (rec != null && now - rec.at <= DOWNLOAD_STALE_MS) waiting = true;
+			if (isLiveDownload(b, records, now)) waiting = true;
 			continue;
 		}
 		if (b.status != null && !READY_STATUSES.has(b.status)) continue;
@@ -168,19 +234,18 @@ export function pickAdoptableBundle(bundles, { version, needed, currentId, recor
  *   - keepIds（同梱・今の版・ひとつ前の版・次の版・取得して切り替える途中の版）
  *   - 最後の /check の版（latestVersion）の取得済みの版で、中身の variant が記録から分かるもの。
  *     ただし今の版か次の版がすでにその版なら、拾い直す必要がないので消す
- *   - 取得中（記録が DOWNLOAD_STALE_MS 以内）の版
+ *   - 取得中（記録の最後の便りが DOWNLOAD_STALE_MS 以内）の版
+ * latestBlocked が true（最後の /check の版が、起動に失敗して除外中・打ち切り）なら、その版の取得済みの版は残さない
+ * （拾い直さないので、残すと容量を使うだけ。Android は 1 版約 410MB）
  * @returns {string[]}
  */
-export function bundlesToDelete(bundles, { keepIds, latestVersion, currentVersion, nextVersion, records, now }) {
+export function bundlesToDelete(bundles, { keepIds, latestVersion, latestBlocked = false, currentVersion, nextVersion, records, now }) {
 	const keep = new Set(keepIds.filter((v) => v != null));
-	const adoptionNeeded = latestVersion != null && currentVersion !== latestVersion && nextVersion !== latestVersion;
+	const adoptionNeeded = latestVersion != null && !latestBlocked && currentVersion !== latestVersion && nextVersion !== latestVersion;
 	const out = [];
 	for (const b of bundles ?? []) {
 		if (b == null || keep.has(b.id)) continue;
-		if (b.status === 'downloading') {
-			const rec = records.find((r) => r.version === b.version && (r.id === b.id || r.id == null));
-			if (rec != null && now - rec.at <= DOWNLOAD_STALE_MS) continue;
-		}
+		if (b.status === 'downloading' && isLiveDownload(b, records, now)) continue;
 		// 拾い直す候補（中身の variant が記録から分かるものだけ。分からないものは拾い直せないので、残すと容量を使うだけ）
 		if (adoptionNeeded && b.version === latestVersion && b.status !== 'error' && variantsOfBundle(b, records) != null) continue;
 		out.push(b.id);
@@ -189,7 +254,7 @@ export function bundlesToDelete(bundles, { keepIds, latestVersion, currentVersio
 }
 
 /**
- * 記録のうち、残すもの: 端末に残っているバンドルの記録、取得中（DOWNLOAD_STALE_MS 以内）の id の無い記録、
+ * 記録のうち、残すもの: 端末に残っているバンドルの記録、取得中（最後の便りから DOWNLOAD_STALE_MS 以内）の id の無い記録、
  * id の無い記録のうち同じ版のバンドルで記録の無いもの（取得の途中で読み直され、あとで取得し終えた版。拾い直しに使う）が端末にあるもの
  */
 export function pruneDownloadRecords(records, bundles, now) {
@@ -198,7 +263,7 @@ export function pruneDownloadRecords(records, bundles, now) {
 	const recorded = new Set(records.filter((r) => r.id != null).map((r) => r.id));
 	return records.filter((r) => {
 		if (r.id != null) return ids.has(r.id);
-		if (now - r.at <= DOWNLOAD_STALE_MS) return true;
+		if (now - seenOf(r) <= DOWNLOAD_STALE_MS) return true;
 		return list.some((b) => b.version === r.version && !recorded.has(b.id));
 	});
 }
@@ -212,7 +277,8 @@ export function pruneDownloadRecords(records, bundles, now) {
 export function classifyOtaError(error) {
 	const text = String(error?.message ?? error ?? '');
 	if (/insufficient.?(disk|storage|space)|disk.?space|no space|ENOSPC|not enough (free )?(space|storage)/i.test(text)) return 'disk';
-	if (/out.?of.?memory|low.?memory|memory error|OutOfMemory|OOM/i.test(text)) return 'memory';
+	// OOM は大文字の単語だけ（i を付けると "room"・"zoom" に当たる）
+	if (/out.?of.?memory|low.?memory|memory error|OutOfMemory/i.test(text) || /\bOOM\b/.test(text)) return 'memory';
 	if (/manifest を取得できませんでした（(\d+)）/.test(text)) return `manifest-${/（(\d+)）/.exec(text)[1]}`;
 	if (/checksum|decrypt|signature|Decoding|public key|session key|verify/i.test(text)) return 'integrity';
 	if (/timed? ?out|TimeoutError|timeout/i.test(text)) return 'timeout';
