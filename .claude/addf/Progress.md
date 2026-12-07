@@ -1095,3 +1095,12 @@ OTA 取得失敗の対策をサブエージェントが実装（afda8755ff シ�
 **次の自分へ**: 修正の報告を確かめる → 実機（iOS シミュレータ・Android エミュレータ）で拾い直しを確認 → updater のデプロイはオーナー了承後。
 2.0.4 のリリース手順は CLAUDE.repo.md「同梱を絞る」（--native 2.0.4 の OTA を先に production、hold、公開直前に unhold）。release/2.0.4 は 2.0 にマージしてから組む。
 **気になっていること**: worktree の node_modules・updater/node_modules は共有チェックアウトへのシンボリックリンク（コミットしない）
+
+##### 2026-12-08 02:30 — サーバーアイコン 8px 重ねの反映が完了・OTA 取得失敗の対策のレビュー修正も完了
+**やったこと**: fork 06aeb5ec87（stacked: アバターの左にサーバーアイコン、中心線をそろえて 8px 重ね）を 30 本に cherry-pick・ビルド・force push、
+build:shell（30 variant）まで。手で解いたのは io・signalsky・tempura・nijimiss（rerere 記録済み）。390 幅で shrimpia・io・mistems の送信ボタンの右端 366 ≤ フォーム 374、
+nijimiss はボタンが 50px 固定のため × との間が 3px。撮影は .playwright-mcp/stack-*-390-full-top-x3.png。dev1 の台帳は自動に戻し、dev-server は停止済み。
+release/2.0.4 は 063bc57926（レビューの M1・L1〜L5）と 76d1ce4d8e（knowhow）まで。test 258・lint・updater 49 件 OK。
+**次の自分へ**: OTA .20261207.5 は保留（明日 Sentry を見て、修正が多ければ一緒に出す）。updater の Workers Logs のデプロイはオーナーの了承待ち。
+OTA 取得失敗の対策は実機（シミュレータ・エミュレータ）で未確認: 取得中のリロードで `[ota] next {"how":"adopt"}`、Android の容量不足で kind:ota のイベント。
+**気になっていること**: なし
