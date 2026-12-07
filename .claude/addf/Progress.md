@@ -1058,3 +1058,11 @@ MkStandaloneServerIcon が .headerLeft の幅を増やした）→ アバター�
 **次の自分へ**: サブエージェントの報告を確かめる（avatarDecorations との重なり・390pt の撮影・全 variant の統合し直しと rerere）。
 OTA はオーナーの了承後。2.0.4 に OTA を取り込めない件の対策と Android の通知アイコンを入れるかはオーナーの回答待ち。
 **気になっていること**: www は今 store の 3 本だけで組まれている（サブエージェントが build:shell で全 variant に戻す）
+
+##### 2026-12-07 23:50 — 投稿フォームのサーバーアイコン: バッジ（bd81e40be3）→ オーナー判断で C 案に作り直し中
+**やったこと**: サブエージェントが 14px のバッジ案（fork bd81e40be3）を 30 本に cherry-pick・ビルド・force push・build:shell 済み（手で解いたのは io・tempura・nijimiss・haibala・signalsky、rerere 記録済み。装飾が出るのは io・nijimiss・signalsky）。
+オーナーが「大きさは前のまま、アバターの裏」を希望 → Playwright で 3 案（右下・真横・左上）を CSS だけで試し、**C 案（24px・アバターの裏・left -8px top -4px）**に決定。
+CHANGELOG に OTA .20261207.5 の行（5fd…ではなく直前のコミット）を追加済み。
+**次の自分へ**: C 案のサブエージェント（fork に新コミット → 30 本 cherry-pick → ビルド → push → build:shell → 装飾あり・なしの 390 撮影）の報告を確かめる。
+OTA（--native 2.0.3 / 2.0.2、版 .20261207.5）はオーナーの了承後。2.0.4 の範囲（OTA 取り込み対策・通知アイコン）はオーナー未回答。
+**気になっていること**: dev-server（4780）を起動したまま（サブエージェントが止める予定）
