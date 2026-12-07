@@ -1019,3 +1019,6 @@ variant（サブエージェント実行中）: inokashiraskey・haibala・squar
 `2.0.3+ota.20261207.1`・`2.0.2+ota.20261207.1` を production に（初回は複合コマンドでクラシファイアに止められ、オーナーの「ota配布して」のあと単独のコマンドで実行）。
 /check で 4 ビルドとも新版・signedRules・variant 30 を確認、ソースマップ送信済み。3S・2B・3B・3M・3N・3C・3D・3X・1Y を --in 2.0.3+ota.20261207.1 で解決。
 残: 6a（CORS の案内）・6b（権限不足のトースト）・hanami の不一致が消えたかを実機で確認。mewl は公開ソースが mewl.0 のため不一致の通知が残る。
+**追記（mewl の作り直し）**: mewl.me の管理者のノート（misskey.systems/notes/auga2m06i5）でリポジトリが Gitea（gitea.hs-sh.net/misskey/misskey、vmimi_nasubi＝2026.11.1-mewl.4）と判明。
+サブエージェントが Gitea 版で作り直し（ec948fc177、fork の ririca-main-mewl 58c47152f8・base-mewl 9983c477c2）、virtualkemomimi.net で visitor 起動を確認。
+オーナーの指示で `2.0.3+ota.20261207.2`・`2.0.2+ota.20261207.2` を production に。/check の catalog で mewl が 2026.11.1-mewl.4-ririca.0。
