@@ -31,6 +31,7 @@ const frontendsDir = join(repoRoot, 'frontends');
 //   --out <dir>              組み立て先（既定 www/）
 //   --variants <a,b,...>     入れる variant を絞る（既定は frontends/ の全部。環境変数 RIRICA_BUNDLE_VARIANTS でも指定できる。
 //                            ストアの版に入れる variant を減らすときに使う）
+//   --store                  ストアのビルド用に、script/bundled-variants.json の variant だけを入れる（2.0.4 から。--variants が優先）
 //   --shell-version <name>   ririca-assets.json の shellVersion（既定 package.json の version。ライブアップデートの版では版名）
 //   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
 function argValue(name) {
@@ -38,7 +39,11 @@ function argValue(name) {
 	return i >= 0 ? process.argv[i + 1] : undefined;
 }
 const wwwDir = argValue('--out') != null ? resolve(argValue('--out')) : join(repoRoot, 'www');
-const onlyVariants = (argValue('--variants') ?? process.env.RIRICA_BUNDLE_VARIANTS ?? '')
+const storeBundle = process.argv.includes('--store');
+const storeVariants = storeBundle
+	? JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).variants.join(',')
+	: undefined;
+const onlyVariants = (argValue('--variants') ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
 const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://missririca-updater.riinsworkspace.workers.dev';
 // Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）

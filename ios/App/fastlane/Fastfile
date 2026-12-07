@@ -35,12 +35,13 @@ platform :ios do
     ) + 1
 
     # cap sync 相当の反映。素の `npx cap sync` は使わない（CLAUDE.repo.md —
-    # CapApp-SPM の tools version 修正が当たらず SPM 解決が壊れる）
+    # CapApp-SPM の tools version 修正が当たらず SPM 解決が壊れる）。
+    # ストアのビルドは script/bundled-variants.json の variant だけを同梱する（2.0.4 から。ほかは OTA で取りに行く）
     begin
-      sh("cd #{REPO_ROOT.shellescape} && npm run sync")
+      sh("cd #{REPO_ROOT.shellescape} && npm run sync:store")
     rescue StandardError => e
       UI.user_error!(
-        "npm run sync に失敗しました。リポジトリルートで `npm run sync` を単独実行して切り分けてください（mise の PATH 問題の可能性もある）: #{e.message}",
+        "npm run sync:store に失敗しました。リポジトリルートで `npm run sync:store` を単独実行して切り分けてください（mise の PATH 問題の可能性もある）: #{e.message}",
       )
     end
 

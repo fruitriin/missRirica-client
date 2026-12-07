@@ -46,6 +46,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
+- `npm run sync:store` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
+  fastlane の `ios beta` はこれを使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前もこれを実行する**（`npm run sync` のままだと全 variant が入り、アプリが大きくなる）。
+  ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
 - frontend variant（Plan 0009）: `fish script/build-all-flavors.sh` が upstream 月次タグ /
@@ -242,7 +245,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   制約では配置できない）、Android は SystemBars の insetsHandling を disable にして MainActivity で
   セーフエリアを処理、`npx cap migrate` の Gradle wrapper 更新は JAVA_HOME が無いと失敗するので手で
   `./gradlew wrapper --gradle-version <版>`。リリース版は R8（コード圧縮）が既定で有効。versionCode は 20000 から 2.0 系を開始
-- APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）
+- APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）。2.0.4 からは 3 variant だけを同梱する（www 984MB → 182MB、2026-12-07）
 
 ## ライブアップデート（Plan 0017。@capgo/capacitor-updater 9.0.1 の自前運用）
 
@@ -306,6 +309,13 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   （`src/shell/rules-signature.js`。確かめられなければ今の版の規則）。Riricaメニューを出したときと、ログインの判定の前（最大 5 秒待つ）に
   `/check` で catalog と規則を取り直す（10 分以内に取っていれば省く）。手元に無い variant は起動時に「準備・取得 NN%・開く」の表示を出して取る。
   OTA の取得は 1 本ずつ（裏での更新と重ならない）。**同梱を減らすのは、署名付きの規則を載せた OTA を配ってから**
+- **同梱を絞る**（2.0.4 から。`script/bundled-variants.json`）: ストアのビルドには 2026.11.1（既定・取れないときの代わり）・io・mistems（審査用アカウント）だけを入れる。
+  ほかの variant は、端末が初回ログイン・起動のとき（と「動作バージョン」で選んだとき）に OTA の版から取りに行く。取れなければ手元の近い版で開いて知らせ、次の起動でまた取りに行く。
+  **そのストアの版向けの OTA（`--native <版>`）が /check で返らないと、同梱に無い variant を使う人は近い版で開くことになる**。ストアの更新ではプラグインが同梱の版に戻すので、既に使っていた人も同じ。
+  そのため、ストアの版を出すときは次の順にする:
+  1. 審査に出す前に `publish --remote --native <新しい版> --promote` で、その版向けの OTA（全 variant）を production に出す
+  2. 審査に出したら `config --hold ios:<ビルド番号> --remote`（Android も）。審査の端末は同梱の 3 本だけで動く（審査用アカウントは mistems）
+  3. 公開の操作の直前に hold を外す（App Store は「手動でリリース」、Play は管理対象の公開をオンにしておき、hold を外してから公開する）
 - 手元での確認: `cd updater && npm run dev -- --persist-to <scratchpad> --var ADMIN_TOKEN:<トークン>` →
   `RIRICA_UPDATER_URL=http://localhost:8787 node script/build-shell.mjs --variants 2026.11.1`（ストアの版に見立てて variant を絞る）→
   `npx cap sync && node script/fix-capapp-spm.mjs`。capacitor.config.json に一時的に `"httpsOnly": false` を足す（http の localhost のため。
