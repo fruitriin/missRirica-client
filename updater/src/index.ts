@@ -40,6 +40,7 @@ import {
 	validateRelease,
 	type DeviceQuery,
 } from './release';
+import { logLine, logPath } from './log';
 import type { Env, Release, UpdaterConfig } from './types';
 
 const CORS_HEADERS = {
@@ -101,6 +102,13 @@ async function handleCheck(url: URL, env: Env): Promise<Response> {
 	const current = q.get('current') || null;
 	const [config, releases] = await Promise.all([loadConfig(env), loadReleases(env, device.native, RECENT_RELEASES, current)]);
 	const result = decideCheck({ ...device, current }, config, releases);
+	console.log(logLine('check', {
+		...device,
+		current,
+		result: result.version ?? 'none',
+		reason: result.reason,
+		status: result.currentWithdrawn ? 'current-withdrawn' : undefined,
+	}));
 	return json(200, result);
 }
 
@@ -123,9 +131,13 @@ async function handleManifest(request: Request, env: Env): Promise<Response> {
 	}
 	// /check と同じ判定（緊急停止・審査中のビルド・channel・取り下げ・ストアの版）
 	const delivery = decideDelivery(device, await loadConfig(env));
-	if (!delivery.allowed) return json(403, { error: delivery.reason, version: null });
+	if (!delivery.allowed) {
+		console.log(logLine('manifest', { ...device, version: body.version, status: 403, reason: delivery.reason }));
+		return json(403, { error: delivery.reason, version: null });
+	}
 	const release = await loadRelease(env, body.version);
 	if (release == null || !releaseVisibleTo(release, device.native, delivery.beta)) {
+		console.log(logLine('manifest', { ...device, version: body.version, status: 404, reason: release == null ? 'unknown-version' : 'not-visible' }));
 		return json(404, { error: 'not_found', message: 'no such version for this device' });
 	}
 	const variants = selectVariants(release, body.variants);
@@ -133,11 +145,12 @@ async function handleManifest(request: Request, env: Env): Promise<Response> {
 	const objects = await Promise.all(refs.map((ref) => env.BUCKET.get(`parts/${ref.part}.json`)));
 	if (objects.some((o) => o == null)) {
 		for (const o of objects) await o?.body.cancel();
+		console.error(logLine('manifest', { ...device, version: release.version, status: 500, reason: 'part-missing' }));
 		return json(500, { error: 'server_error', message: 'manifest part is missing' });
 	}
 	const files = refs.reduce((n, r) => n + r.files, 0);
 	const bytes = refs.reduce((n, r) => n + r.bytes, 0);
-	console.log(`manifest version=${release.version} variants=${variants.join(',')} files=${files} bytes=${bytes}`);
+	console.log(logLine('manifest', { ...device, version: release.version, status: 200, variants, files, bytes }));
 	const head = JSON.stringify({ version: release.version, session_key: release.sessionKey ?? '', variants, files, bytes })
 		.slice(0, -1) + ',"manifest":[';
 	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
@@ -157,6 +170,7 @@ async function handleManifest(request: Request, env: Env): Promise<Response> {
 			await writer.write(encoder.encode(']}'));
 			await writer.close();
 		} catch (error) {
+			console.error(logLine('manifest-stream', { version: release.version, error: String(error) }));
 			await writer.abort(error);
 		}
 	};
@@ -171,7 +185,11 @@ async function handleFile(sha: string, url: URL, env: Env): Promise<Response> {
 	const keyId = url.searchParams.get('k') ?? 'plain';
 	if (!isSha256(sha) || !isKeyId(keyId)) return json(400, { error: 'bad_request' });
 	const object = await env.BUCKET.get(`files/${keyId}/${sha}`);
-	if (object == null) return json(404, { error: 'not_found' });
+	// 取得は 1 回の更新で数千件あるので、見つからなかったときだけ出す（ハッシュは配る中身の sha256 で、端末に結び付かない）
+	if (object == null) {
+		console.warn(logLine('file', { status: 404, kind: keyId, sha }));
+		return json(404, { error: 'not_found' });
+	}
 	return new Response(object.body, {
 		status: 200,
 		headers: {
@@ -221,7 +239,22 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 	}
 }
 
+/** 管理 API の結果を 1 行に出す（トークン・本文は出さない） */
 async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]): Promise<Response> {
+	const res = await handleAdminInner(request, url, env, parts);
+	const level = res.status >= 400 ? 'warn' : 'log';
+	// 版の操作（登録・promote・withdraw・restore）は版名も出す（運用の記録。版名は公開物の名前）
+	let version: string | undefined;
+	try {
+		version = parts[1] === 'releases' && parts[2] != null ? decodeURIComponent(parts[2]) : undefined;
+	} catch {
+		version = undefined;
+	}
+	console[level](logLine('admin', { method: request.method, path: logPath(url.pathname), version, status: res.status }));
+	return res;
+}
+
+async function handleAdminInner(request: Request, url: URL, env: Env, parts: string[]): Promise<Response> {
 	if (!isAdmin(request, env)) return json(401, { error: 'unauthorized' });
 	const [, kind, a, b] = parts; // parts[0] === 'admin'
 
@@ -308,7 +341,7 @@ export default {
 			}
 			return json(404, { error: 'not_found' });
 		} catch (error) {
-			console.error(`error ${request.method} ${url.pathname}: ${String(error)}`);
+			console.error(logLine('error', { method: request.method, path: logPath(url.pathname), error: String(error) }));
 			return json(500, { error: 'server_error' });
 		}
 	},
