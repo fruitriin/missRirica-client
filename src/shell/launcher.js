@@ -2644,7 +2644,7 @@ function hideServerPreview() {
 // captcha が有効なサーバー（下見の /api/meta で分かる）では、確認コードの欄を最初から出す。
 // Misskey の signin-flow は、2 段階認証を設定したアカウントだけ captcha を確かめず、パスワードと
 // 確認コード（token）を同じリクエストで受け付ける（SigninApiService）。設定していないアカウントは
-// token があっても captcha で止まる（そのときは showCaptchaHelp の案内を出す）
+// token があっても captcha で止まるので、この状態では確認コードを必須にし、空なら送らずに showCaptchaHelp の案内を出す
 let captchaOtpMode = false;
 
 function setCaptchaOtpMode(on) {
@@ -3675,6 +3675,14 @@ async function handlePasswordSignin() {
 		if (username === '' || password === '') throw new Error('ユーザー名とパスワードを入力してください。');
 		const body = { username, password };
 		const otp = signinOtpInput.value.trim();
+		// captcha のサーバーでは確認コードを必須にする（2026-12-07 オーナー判断）。2 段階認証なしのパスワードログインは
+		// captcha で必ず止まるので送らない。2024.10 より前の版は captcha なしで通ることがあるが、実装漏れの類なので頼らない
+		if (captchaOtpMode && otp === '') {
+			signinOtpRow.hidden = false;
+			signinOtpInput.focus();
+			showCaptchaHelp(instanceUrl);
+			return;
+		}
 		if (otp !== '') body.token = otp;
 
 		const { status, json } = await signinFlowRequest(instanceUrl, body);
