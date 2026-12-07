@@ -334,7 +334,12 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	// 更新サーバー（Plan 0017）。シェルはここに問い合わせる
 	updater: { url: UPDATER_URL },
 	default: defaultFlavor,
-	variantRules: variantRules.rules.map(({ match, variant }) => ({ match, variant })),
+	// 版の規則（match）の後ろに、リポジトリの規則（repository・version。match を持たない行）を足す。
+	// 古いシェルは match の無い行を読み飛ばすので、署名付きの規則に混ぜて OTA で配っても害がない
+	variantRules: [
+		...variantRules.rules.map(({ match, variant }) => ({ match, variant })),
+		...(variantRules.repositoryRules ?? []).map(({ repository, version, variant }) => ({ repository, ...(version != null ? { version } : {}), variant })),
+	],
 	// /check で届く新しい規則の署名を確かめる公開鍵（Plan 0019。OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
 	...(rulesPublicKey != null ? { rulesPublicKey } : {}),
 	variants,

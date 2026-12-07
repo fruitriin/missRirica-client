@@ -225,3 +225,42 @@ test('版の不一致の判定: hanami はハッシュを外した -hanami.<コ�
 	assert.equal(sameServerVersion('2025-9.0-Fix0', '2025-9.0-Fix0'), true);
 	assert.equal(sameServerVersion('2025.12.2-haibala', '2025.12.2-haibala'), true);
 });
+
+// build-shell が ririca-assets.json に書く形（版の規則の後ろに、match の無いリポジトリの規則）
+const shipped = [
+	...table.rules.map(({ match, variant }) => ({ match, variant })),
+	...table.repositoryRules.map(({ repository, version, variant }) => ({ repository, ...(version != null ? { version } : {}), variant })),
+];
+const TAIYME_REPO = 'https://github.com/taiyme/misskey';
+const VRTL_REPO = 'https://github.com/anatawa12/misskey/tree/vmimi-relay-timeline-releases?tab=readme-ov-file#vmimi-relay-timeline';
+
+test('2026-12-07: 版で見分けられない fork を repositoryUrl で選ぶ（submarin.online の taiyme・resonite.love の vrtl）', () => {
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL, TAIYME_REPO), 'taiyme');
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL, 'https://GitHub.com/taiyme/misskey.git'), 'taiyme');
+	assert.equal(recommendVariant('2026.11.1-resonite-love.16', shipped, ALL, VRTL_REPO), 'anatawa12');
+	// repositoryUrl が無い・本家のままなら、今までどおり近い本家の版
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL), '2026.3.2');
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL, 'https://github.com/misskey-dev/misskey'), '2026.3.2');
+	// 名前が前方一致するだけの別リポジトリには当てない
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL, 'https://github.com/taiyme/misskey-fork'), '2026.3.2');
+});
+
+test('2026-12-07: リポジトリの規則は版の条件に合うときだけ当て、版の規則を先に見る', () => {
+	// taiyme の古い版（2024.10.1-taiyme.3）に 2026.3.2 の taiyme を当てない
+	assert.equal(recommendVariant('2024.10.1-taiyme.3', shipped, ALL, TAIYME_REPO), '2026.3.2');
+	assert.equal(recommendVariant('2026.11.1', shipped, ALL, TAIYME_REPO), '2026.11.1');
+	// 版の規則が当たれば、repositoryUrl が何でも版の規則が勝つ（MISTEMS がリポジトリを taiyme と書いていても mistems）
+	assert.equal(recommendVariant('2026.12.0-alpha.2-MISTEMS.125', shipped, ALL, TAIYME_REPO), 'mistems');
+	// 選べる variant に無ければ次へ進む（本家の最新ではなく近い本家の版）
+	assert.equal(recommendVariant('2026.3.2', shipped, ALL.filter((n) => n !== 'taiyme'), TAIYME_REPO), '2026.3.2');
+	// 壊れた正規表現の行は飛ばす
+	assert.equal(recommendVariant('2026.3.2', [{ repository: '(', variant: 'taiyme' }], ALL, TAIYME_REPO), '2026.3.2');
+});
+
+test('2026-12-07: 古いシェルの判定（match の行だけを見る）は、リポジトリの規則の行を読み飛ばす', () => {
+	// 2.0.2・2.0.3 の同梱シェルの recommendVariant は match の無い行を ruleRegExp で null にして飛ばす。
+	// repositoryUrl を渡さない呼び方（古いシェルと同じ）では結果が変わらないことを確かめる
+	for (const v of ['2026.3.2', '2026.11.1', '2024.10.1-taiyme.3', '2026.11.1-resonite-love.16']) {
+		assert.equal(recommendVariant(v, shipped, ALL), recommendVariant(v, table.rules, ALL), v);
+	}
+});

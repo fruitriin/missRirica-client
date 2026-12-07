@@ -13,35 +13,65 @@ export function upstreamVariants(names) {
 /** 表の 1 行の正規表現。壊れた行は null（その行を飛ばす） */
 function ruleRegExp(rule) {
 	if (rule == null || typeof rule.match !== 'string' || typeof rule.variant !== 'string') return null;
+	return safeRegExp(rule.match);
+}
+
+/** 文字列を正規表現にする。壊れていれば null */
+function safeRegExp(source, flags) {
+	if (typeof source !== 'string') return null;
 	try {
-		return new RegExp(rule.match);
+		return new RegExp(source, flags);
 	} catch {
 		return null;
 	}
 }
 
 /**
- * インスタンスの version 文字列から variant を選ぶ。
+ * リポジトリの規則の行（match が無く repository がある行。2026-12-07）なら、その行が当たるかを返す。そうでなければ null。
+ * repository は /api/meta の repositoryUrl（nodeinfo の software.homepage と同じ値）に、大文字小文字を区別せずに当てる。
+ * version があれば、サーバーの版にも当たるときだけ選ぶ（fork の古い版に新しい版の variant を当てないため）
+ */
+function repositoryRuleHits(rule, repositoryUrl, versionString) {
+	if (rule == null || typeof rule.match === 'string' || typeof rule.variant !== 'string') return null;
+	const repo = safeRegExp(rule.repository, 'i');
+	if (repo == null) return null;
+	if (typeof repositoryUrl !== 'string' || !repo.test(repositoryUrl)) return false;
+	if (rule.version == null) return true;
+	const version = safeRegExp(rule.version);
+	return version != null && version.test(versionString);
+}
+
+/**
+ * インスタンスの version 文字列（と repositoryUrl）から variant を選ぶ。
  * @param {string | null | undefined} versionString 接続先の /api/meta の version
- * @param {Array<{ match: string, variant: string }> | undefined} rules 判定の表（上から順に見る）
+ * @param {Array<{ match?: string, repository?: string, version?: string, variant: string }> | undefined} rules
+ *   判定の表。match の行（版の規則）を上から見て、当たらなければ repository の行（リポジトリの規則）を上から見る
  * @param {string[]} names 選べる variant の名前
+ * @param {string | null | undefined} [repositoryUrl] 接続先の /api/meta の repositoryUrl（管理者が設定する値）
  * @returns {string | null}
- * - 表の行の match が当たれば、その variant（names に無ければ本家系の最新）
+ * - 版の規則の match が当たれば、その variant（names に無ければ本家系の最新）
+ * - リポジトリの規則が当たり、その variant が names にあれば、その variant（無ければ次へ）
  * - どれにも当たらなければ、本家系から版の月が一番近いもの（同点なら古い方）
  * - version が無ければ本家系の最新
  */
-export function recommendVariant(versionString, rules, names) {
+export function recommendVariant(versionString, rules, names, repositoryUrl = null) {
 	const upstream = upstreamVariants(names);
 	const latestUpstream = upstream.at(-1) ?? null;
 	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
-	for (const rule of Array.isArray(rules) ? rules : []) {
+	const table = Array.isArray(rules) ? rules : [];
+	for (const rule of table) {
 		const re = ruleRegExp(rule);
 		if (re != null && re.test(versionString)) {
 			return names.includes(rule.variant) ? rule.variant : latestUpstream;
 		}
 	}
-	// NOTE: taiyme/misskey は素の本家の版の文字列（例: 2026.3.2）を名乗るため version からは判別できない。
-	// 近い本家の版へ倒れる（taiyme は Riricaメニューのサーバーごとの手動選択で選ぶ）
+	// 版の文字列で見分けられない fork（taiyme/misskey は素の本家の版〔例: 2026.3.2〕を名乗る）は、
+	// 管理者が設定した repositoryUrl で見分ける。版の文字列はコードが決める値なので、版の規則を先に見る。
+	// repositoryUrl は本家のままの fork も多い（2026-12 の非公式リストで 68 件）ので、本家の URL からは何も決めない。
+	// 古いシェルは match の無い行を読み飛ばす（ruleRegExp が null）ので、署名付きの規則に混ぜて配っても害がない
+	for (const rule of table) {
+		if (repositoryRuleHits(rule, repositoryUrl, versionString) === true && names.includes(rule.variant)) return rule.variant;
+	}
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	// サーバーの版は「年-月.パッチ」の形（Signalsky の 2025-9.0-Fix0）も年.月.パッチとして読む。
 	// variant の名前（本家のタグ）は常に「年.月.パッチ」なので、こちらの読み方は広げない

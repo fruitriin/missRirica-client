@@ -667,10 +667,11 @@ function effectiveVariantRules(assets) {
 	return variantRules() ?? assets?.variantRules;
 }
 
-function recommendVariant(versionString, assets) {
+// repositoryUrl（/api/meta の値）は、版の文字列で見分けられない fork（taiyme など）を見分けるのに使う（2026-12-07）
+function recommendVariant(versionString, assets, repositoryUrl = null) {
 	const catalog = serverCatalog();
 	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
-	return selectVariantByRules(versionString, effectiveVariantRules(assets), names);
+	return selectVariantByRules(versionString, effectiveVariantRules(assets), names, repositoryUrl);
 }
 
 /**
@@ -781,7 +782,7 @@ async function detectVariant(instanceUrl, assets) {
 			url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
 		});
 		if (status < 200 || status >= 300) return null;
-		return recommendVariant(meta?.version, assets);
+		return recommendVariant(meta?.version, assets, meta?.repositoryUrl);
 	} catch {
 		return null;
 	}
@@ -1978,7 +1979,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				signal: AbortSignal.timeout(10_000),
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
-				const recommended = recommendVariant(meta.version, assets);
+				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl);
 				const reselected = reselectAutoVariants(loadAccounts(), instanceUrl, recommended);
 				for (const entry of reselected) upsertAccount(entry);
 				if (reselected.length > 0) console.log(`[variant] ${instanceUrl} の動作バージョンを ${recommended} に選び直しました（次の起動から）`);
