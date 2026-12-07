@@ -4,6 +4,7 @@
 //
 // 種類（タグ kind）と題名の先頭:
 //   boot-error [起動] / version-mismatch [版の不一致] / test [テスト] … 送る側（entry.js の withScope）でタグを付けてある
+//   ota [OTA] … ライブアップデートの取得の失敗・ロールバック（entry.js の reportOtaFailure。2.0.4）
 //   api [API] … Misskey の API のエラー（misskey-api-error.js）
 //   network [通信] … 通信そのものの失敗（network-failure.js。端末の状態によるものは送らない）
 //   screen [画面のエラー] / shell / native … それ以外（event-kind.js の classifyKind）

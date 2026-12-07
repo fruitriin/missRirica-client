@@ -22,6 +22,7 @@ export const KIND_LABELS = {
 	screen: '画面のエラー',
 	shell: 'シェル',
 	native: 'ネイティブ',
+	ota: 'OTA',
 };
 
 /** fingerprint を明示しているか（既定のまとめ方なら false） */

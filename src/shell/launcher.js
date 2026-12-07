@@ -91,15 +91,20 @@ async function loadSentry({ feedbackOnly }) {
 	}
 	return sentryModule;
 }
+// 読み込み中の startErrorReporting（同時に呼ばれても SDK を 2 回初期化しない。2.0.4、OTA のパンくずが起動直後から呼ぶため）
+let sentryStarting = null;
 async function startErrorReporting() {
 	if (localStorage.getItem(ERROR_REPORTING_KEY) === 'off') return null;
 	if (sentryModule != null && !sentryFeedbackOnly) return sentryModule;
-	if (sentryModule != null) {
-		// フィードバック専用で初期化したあとにエラー報告をオンにした: 初期化し直す
-		await sentryModule.closeSentry();
-		sentryModule = null;
-	}
-	return loadSentry({ feedbackOnly: false });
+	sentryStarting ??= (async () => {
+		if (sentryModule != null) {
+			// フィードバック専用で初期化したあとにエラー報告をオンにした: 初期化し直す
+			await sentryModule.closeSentry();
+			sentryModule = null;
+		}
+		return loadSentry({ feedbackOnly: false });
+	})().finally(() => { sentryStarting = null; });
+	return sentryStarting;
 }
 // 「バグ報告・要望」の送信用。エラー報告がオンならそのまま、オフならフィードバックだけを送る形で初期化する
 async function sentryForFeedback() {
@@ -135,6 +140,13 @@ assetsPromise.then((assets) => startLiveUpdate({
 	isMisskeyScreen: () => showingMisskey,
 	loadAccounts: () => loadAccounts(),
 	onStoreInfo: () => refreshStoreNotice(),
+	// OTA の記録と失敗（2.0.4）。エラー報告がオフなら何もしない（live-update.js の控え ririca:otaLog には残る）
+	otaBreadcrumb: (crumb) => {
+		startErrorReporting().then((mod) => mod?.addOtaBreadcrumb?.(crumb)).catch(() => {});
+	},
+	otaFailure: (report) => {
+		startErrorReporting().then((mod) => mod?.reportOtaFailure?.(report)).catch(() => {});
+	},
 })).then(() => {
 	// 前回の /check で覚えたストアの版でも知らせる（/check は 1 時間に 1 回までなので、起動直後に来ないことがある）。
 	// ほかの案内（エラー報告・報告先）と重ならないよう少し遅らせる
