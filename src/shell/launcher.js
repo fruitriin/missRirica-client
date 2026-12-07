@@ -190,7 +190,7 @@ assetsPromise.catch(() => null).then(() => bundleInfo())
 // 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
 if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
 	try { localStorage.setItem(ERROR_REPORTING_NOTICE_KEY, '1'); } catch { /* 保存できなければ次の起動でもう一度出る */ }
-	window.setTimeout(() => showSystemToast('不具合を直すため、アプリのエラーを開発者に送っています（投稿の本文・アカウント・トークンは送りません）。Riricaメニューの「エラーの自動収集」でオフにできます'), 1500);
+	window.setTimeout(() => showSystemToast('不具合を直すため、アプリのエラーを開発者に送っています。Riricaメニューの「エラーの自動収集」でオフにできます'), 1500);
 }
 // 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
 const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
