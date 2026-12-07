@@ -1086,3 +1086,12 @@ OTA（--native 2.0.3 / 2.0.2、版 .20261207.5）はオーナーの了承後。2
 投稿フォームのサーバーアイコンの OTA は軽微なのでまだ出さない。明日 Sentry を見て修正が多ければ一緒に出す。
 **次の自分へ**: share-timeline はシェルの新機能（ストア経由）なので、2.0.2/2.0.3 向け OTA を 2.0 から出す間は 2.0 に混ぜない。
 2.0.4 の作業（share-timeline のマージ・OTA 取得失敗の対策）は release/2.0.4 ブランチで進め、2.0 は OTA の修正用に保つ案をオーナーに出した。
+
+##### 2026-12-08 01:50 — release/2.0.4 の worktree と OTA 取得失敗の対策
+**やったこと**: worktree `../missRirica-client-wt-2.0.4`（ブランチ release/2.0.4）を作り、feat/share-timeline をマージ（8ef105fff8。launcher.js の installEmbedRewrite との衝突は両方残し）。
+OTA 取得失敗の対策をサブエージェントが実装（afda8755ff シェル: 取得済みの版の拾い直し・otaFailed の期限 24h/3d/7d/打ち切り・Sentry の kind:ota、3402fa7b29 updater の Workers Logs。未デプロイ）。
+レビュー（Critical/High なし）の M1（15 分超の取得中バンドルを片付けが消す）・L1〜L5 を同じサブエージェントが修正中。
+2.0 側ではサーバーアイコン 8px 重ね（fork 06aeb5ec87）の 30 本反映を別のサブエージェントが実行中。OTA は保留（明日 Sentry を見て判断）。
+**次の自分へ**: 修正の報告を確かめる → 実機（iOS シミュレータ・Android エミュレータ）で拾い直しを確認 → updater のデプロイはオーナー了承後。
+2.0.4 のリリース手順は CLAUDE.repo.md「同梱を絞る」（--native 2.0.4 の OTA を先に production、hold、公開直前に unhold）。release/2.0.4 は 2.0 にマージしてから組む。
+**気になっていること**: worktree の node_modules・updater/node_modules は共有チェックアウトへのシンボリックリンク（コミットしない）
