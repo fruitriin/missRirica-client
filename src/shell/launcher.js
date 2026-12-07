@@ -3607,10 +3607,14 @@ function hideCaptchaHelp() {
  */
 function showCaptchaHelp(instanceUrl) {
 	captchaHelpEl.replaceChildren();
-	const lead = document.createElement('p');
-	lead.className = 'captcha-help-lead';
-	lead.textContent = CAPTCHA_GUIDE.lead;
-	captchaHelpEl.append(lead);
+	// 確認コードの欄の注記（previewNote）が出ているときは、同じ趣旨の前置きを重ねない（2026-12-07 オーナー指示）。
+	// 下見で captcha を見抜けずにサーバーに断られたときだけ前置きを出す
+	if (!captchaOtpMode) {
+		const lead = document.createElement('p');
+		lead.className = 'captcha-help-lead';
+		lead.textContent = CAPTCHA_GUIDE.lead;
+		captchaHelpEl.append(lead);
+	}
 
 	const option = (label, note, { strong = false, external = false, onClick }) => {
 		const box = document.createElement('div');

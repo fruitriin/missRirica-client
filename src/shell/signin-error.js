@@ -104,7 +104,7 @@ export const CAPTCHA_GUIDE = Object.freeze({
 	miauthLabel: 'ブラウザで承認してログイン（MiAuth）',
 	miauthNote: 'この方法ではプッシュ通知を受け取れません。',
 	// captcha が有効なサーバーで、確認コードの欄を最初から出すときの注記（launcher.js の setCaptchaOtpMode）
-	previewNote: 'このサーバーでは、2 段階認証を設定したアカウントだけがパスワードでログインできます。確認コードも一緒に入力してください',
+	previewNote: 'MissRirica を使ってこのサーバーにパスワードログインできるのは、2 段階認証を設定したアカウントだけです。確認コードも一緒に入力してください',
 });
 
 /** 2 段階認証を設定する画面（サーバーの設定 → セキュリティ）の URL */
