@@ -201,6 +201,80 @@
 	font-size: 16px; /* iOS のフォーカス時ズームを防ぐ */
 }
 
+/* サーバーの欄の候補（launcher.js の setupServerSuggest）。欄のすぐ下に流れの中で出し、
+   下見やほかの欄の上に重ならないようにする */
+.server-suggest {
+	margin: -6px 0 12px;
+	padding: 4px;
+	list-style: none;
+	max-height: min(320px, 45vh);
+	overflow-y: auto;
+	border: 1px solid #4a5a4e;
+	border-radius: 8px;
+	background: #16211a;
+	box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.server-suggest-option {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 6px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+	-webkit-tap-highlight-color: transparent;
+}
+
+.server-suggest-option + .server-suggest-option {
+	margin-top: 2px;
+}
+
+.server-suggest-option:hover,
+.server-suggest-option.is-active {
+	background: #2b3830;
+}
+
+.server-suggest-option.is-active {
+	outline: 1px solid #6b7f4a;
+}
+
+.server-suggest-main {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	flex: 1;
+	line-height: 1.35;
+}
+
+.server-suggest-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #dfddcc;
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.server-suggest-host {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: #8a9684;
+	font-size: 12px;
+}
+
+.server-suggest-side {
+	flex: none;
+	color: #8a9684;
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.server-suggest-side.is-known {
+	color: #cfe3a8;
+}
+
 /* サーバーの欄の下の下見（名前・アイコン・転送の知らせ）。1〜2 行に収める */
 .server-preview {
 	margin: -4px 0 10px;
@@ -1106,11 +1180,10 @@
 	color: #f2c879;
 }
 
-/* サーバーの下見の captcha の注記（控えめに。i マークでよくある質問を開く） */
-.server-preview-captcha .note-info {
-	flex: none;
-	margin-left: 2px;
-	font-size: 11px;
+/* captcha のあるサーバーで、最初から出した確認コードの欄の下の注記（i マークでよくある質問を開く） */
+.launcher-note.launcher-otp-captcha-note {
+	margin: -4px 0 10px;
+	color: #e8c872;
 }
 
 .launcher-faq-item strong {

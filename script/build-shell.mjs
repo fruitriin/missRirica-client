@@ -180,8 +180,10 @@ writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(read
 	writeFileSync(indexPath, html);
 	// launcher.js が import するシェルのモジュール（./variant-select.js など）にも同じクエリを付ける
 	const launcherPath = join(wwwDir, 'launcher.js');
+	// 同梱のデータ（サーバーの欄の候補の一覧 src/shell/data/server-list.json）も同じく
 	writeFileSync(launcherPath, readFileSync(launcherPath, 'utf-8')
-		.replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${stamp}'`));
+		.replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${stamp}'`)
+		.replace("'/data/server-list.json'", `'/data/server-list.json?v=${stamp}'`));
 }
 
 // Sentry の SDK（Plan 0013）: シェルはバンドラ無しなので、SDK だけを ES モジュール 1 本にまとめる。

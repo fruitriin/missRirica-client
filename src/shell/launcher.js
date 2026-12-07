@@ -22,6 +22,7 @@ import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
+import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
@@ -226,6 +227,9 @@ const signinOtpRow = document.getElementById('signin-otp-row');
 const signinOtpInput = document.getElementById('signin-otp');
 const signinButton = document.getElementById('signin-button');
 const serverPreviewEl = document.getElementById('server-preview');
+const serverSuggestEl = document.getElementById('server-suggest');
+const otpCaptchaNoteEl = document.getElementById('signin-otp-captcha-note');
+const otpCaptchaTextEl = document.getElementById('signin-otp-captcha-text');
 const captchaHelpEl = document.getElementById('signin-captcha-help');
 
 function showError(message, anchorEl) {
@@ -2624,13 +2628,36 @@ let serverPreviewSeq = 0;
 let serverPreviewTimer = null;
 // 今出している（または問い合わせ中の）結果がどの入力のものか
 let serverPreviewShownFor = null;
+// 今出している結果（入力し直して同じ値に戻ったとき、確認コードの欄を出し直すために使う）
+let serverPreviewLastResult = null;
 
 function hideServerPreview() {
 	serverPreviewSeq += 1; // 問い合わせ中の結果を出さない
 	serverPreviewShownFor = null;
 	serverPreviewEl.hidden = true;
 	serverPreviewEl.replaceChildren();
+	serverPreviewLastResult = null;
 	updateMiauthVersionNote(null);
+	setCaptchaOtpMode(false);
+}
+
+// captcha が有効なサーバー（下見の /api/meta で分かる）では、確認コードの欄を最初から出す。
+// Misskey の signin-flow は、2 段階認証を設定したアカウントだけ captcha を確かめず、パスワードと
+// 確認コード（token）を同じリクエストで受け付ける（SigninApiService）。設定していないアカウントは
+// token があっても captcha で止まる（そのときは showCaptchaHelp の案内を出す）
+let captchaOtpMode = false;
+
+function setCaptchaOtpMode(on) {
+	if (on === captchaOtpMode) return;
+	captchaOtpMode = on;
+	if (otpCaptchaNoteEl != null) {
+		if (otpCaptchaTextEl != null) otpCaptchaTextEl.textContent = CAPTCHA_GUIDE.previewNote;
+		otpCaptchaNoteEl.hidden = !on;
+	}
+	// 外すときは、確認コードを求められて出した欄（next: 'totp'）は閉じない。
+	// サーバーを変えたときは、欄の input のリスナーが値ごと閉じる
+	if (on) signinOtpRow.hidden = false;
+	else if (signinOtpInput.value.trim() === '') signinOtpRow.hidden = true;
 }
 
 /**
@@ -2675,6 +2702,8 @@ function replaceServerInput(value, username) {
 
 function renderServerPreview(result, parsed) {
 	updateMiauthVersionNote(result);
+	serverPreviewLastResult = result;
+	setCaptchaOtpMode(isCaptchaServer(result));
 	serverPreviewEl.replaceChildren();
 	serverPreviewEl.classList.remove('is-stale');
 	serverPreviewEl.dataset.state = result.state;
@@ -2731,21 +2760,7 @@ function renderServerPreview(result, parsed) {
 		row('is-warn').append(text('server-preview-text', CORS_BLOCKED_MESSAGE));
 	}
 
-	// captcha が有効なサーバー: 2 段階認証を設定していないとパスワードでのログインが通らないことを
-	// 控えめに添える（ログインは止めない。設定済みの人は普通に通る）
-	if ((result.state === 'ok' || result.state === 'moved') && result.server?.captcha === true) {
-		const r = row('is-muted server-preview-captcha');
-		r.append(text('server-preview-text', CAPTCHA_GUIDE.previewNote));
-		const info = document.createElement('button');
-		info.type = 'button';
-		info.className = 'note-info';
-		info.setAttribute('aria-label', 'captcha についてのよくある質問を開く');
-		info.setAttribute('aria-haspopup', 'dialog');
-		info.setAttribute('aria-controls', 'faq-dialog');
-		info.textContent = 'i';
-		info.addEventListener('click', () => openFaqItem?.(info, 'faq-captcha'));
-		r.append(info);
-	}
+	// captcha が有効なサーバーの注記は、確認コードの欄の下に出す（setCaptchaOtpMode。案内を 2 か所に出さない）
 
 	// `@user@host` をサーバーの欄に入れたとき: ユーザー名の欄へ分けられるようにする
 	if (parsed?.kind === 'account' && result.state !== 'loading') {
@@ -2760,6 +2775,11 @@ function renderServerPreview(result, parsed) {
 	}
 }
 
+/** 下見の結果が captcha の有効なサーバーか */
+function isCaptchaServer(result) {
+	return (result?.state === 'ok' || result?.state === 'moved') && result.server?.captcha === true;
+}
+
 async function runServerPreview() {
 	window.clearTimeout(serverPreviewTimer);
 	serverPreviewTimer = null;
@@ -2771,6 +2791,8 @@ async function runServerPreview() {
 	}
 	if (raw === serverPreviewShownFor) {
 		serverPreviewEl.classList.remove('is-stale');
+		// 入力の途中で閉じた確認コードの欄を出し直す（同じサーバーに戻ったとき）
+		if (serverPreviewLastResult != null) setCaptchaOtpMode(isCaptchaServer(serverPreviewLastResult));
 		return;
 	}
 	let origin;
@@ -2811,8 +2833,183 @@ function setupServerPreview() {
 	if (instanceInput.value.trim() !== '') runServerPreview();
 }
 
-// よくある質問の 1 項目を開いた状態でパネルを出す（setupFaqDialog が入れる。サーバーの下見の i マークから使う）
-let openFaqItem = null;
+// ---- サーバーの欄の候補（2026-12-07 オーナー依頼） ----------------------------
+// 同梱のサーバー一覧（data/server-list.json。script/fetch-server-list.mjs が servers.misskey.ink から取って
+// コミットしたもの）から、入力に合うサーバーを欄の下に出す。端末からは一覧のサービスに問い合わせない。
+// 並びは server-suggest.js。選ぶと欄に入り、既存の下見（runServerPreview）が動く。
+// 日本語入力の変換中も input は届くので、名前で引ける（Enter で選ぶのは変換を確定したあとだけ）
+
+// build-shell.mjs が ?v= を付けて差し替える（WKWebView のキャッシュ対策。launcher.js などと同じ）
+const SERVER_LIST_URL = '/data/server-list.json';
+let serverListPromise = null;
+
+function loadServerList() {
+	serverListPromise ??= fetch(SERVER_LIST_URL)
+		.then((r) => (r.ok ? r.json() : null))
+		.then((data) => (Array.isArray(data?.servers) ? data.servers : []))
+		.catch(() => {
+			serverListPromise = null; // 読めなければ次の入力でもう一度試す
+			return [];
+		});
+	return serverListPromise;
+}
+
+/** 台帳（ログイン済み）のサーバー。候補で最上位に出す */
+function ledgerServers() {
+	const seen = new Set();
+	const list = [];
+	for (const entry of loadAccounts()) {
+		let host;
+		try { host = new URL(entry.instanceUrl).host; } catch { continue; }
+		if (seen.has(host)) continue;
+		seen.add(host);
+		list.push({ h: host });
+	}
+	return list;
+}
+
+function setupServerSuggest() {
+	if (serverSuggestEl == null) return;
+	let items = [];
+	let active = -1;
+	let seq = 0;
+	// 候補を選んで欄を書き換えた直後の input では開き直さない
+	let suppressNext = false;
+
+	const optionId = (i) => `server-suggest-${i}`;
+
+	const close = () => {
+		seq += 1;
+		items = [];
+		active = -1;
+		serverSuggestEl.hidden = true;
+		serverSuggestEl.replaceChildren();
+		instanceInput.setAttribute('aria-expanded', 'false');
+		instanceInput.removeAttribute('aria-activedescendant');
+	};
+
+	const setActive = (i) => {
+		active = i;
+		for (const [index, el] of Array.from(serverSuggestEl.children).entries()) {
+			const on = index === i;
+			el.classList.toggle('is-active', on);
+			el.setAttribute('aria-selected', on ? 'true' : 'false');
+			if (on) el.scrollIntoView({ block: 'nearest' });
+		}
+		if (i >= 0) instanceInput.setAttribute('aria-activedescendant', optionId(i));
+		else instanceInput.removeAttribute('aria-activedescendant');
+	};
+
+	const choose = (i) => {
+		const item = items[i];
+		if (item == null) return;
+		const { username } = suggestQueryOf(instanceInput.value);
+		close();
+		suppressNext = true;
+		// 欄を書き換えて下見し直す（`@user@host` から選んだときはユーザー名の欄へ分ける）
+		replaceServerInput(item.host, username ?? undefined);
+		suppressNext = false;
+		if (signinUsernameInput.value.trim() === '') signinUsernameInput.focus();
+	};
+
+	const render = (list) => {
+		items = list;
+		active = -1;
+		serverSuggestEl.replaceChildren();
+		instanceInput.removeAttribute('aria-activedescendant');
+		if (list.length === 0) {
+			serverSuggestEl.hidden = true;
+			instanceInput.setAttribute('aria-expanded', 'false');
+			return;
+		}
+		for (const [i, item] of list.entries()) {
+			const li = document.createElement('li');
+			li.id = optionId(i);
+			li.className = 'server-suggest-option';
+			li.setAttribute('role', 'option');
+			li.setAttribute('aria-selected', 'false');
+			const main = document.createElement('span');
+			main.className = 'server-suggest-main';
+			const name = document.createElement('span');
+			name.className = 'server-suggest-name';
+			name.textContent = item.name;
+			const host = document.createElement('span');
+			host.className = 'server-suggest-host';
+			host.textContent = item.host;
+			main.append(name);
+			// 名前が分からないサーバー（台帳にだけある開発用など）はホストを二度出さない
+			if (item.name !== item.host) main.append(host);
+			const side = document.createElement('span');
+			side.className = 'server-suggest-side';
+			side.textContent = item.known ? 'ログイン済み' : formatUsers(item.users);
+			if (item.known) side.classList.add('is-known');
+			li.append(main, side);
+			// 押したときに欄からフォーカスが外れない（blur で閉じない）ようにする
+			li.addEventListener('pointerdown', (event) => event.preventDefault());
+			li.addEventListener('mousedown', (event) => event.preventDefault());
+			li.addEventListener('click', () => choose(i));
+			serverSuggestEl.append(li);
+		}
+		serverSuggestEl.hidden = false;
+		instanceInput.setAttribute('aria-expanded', 'true');
+	};
+
+	const update = async () => {
+		const raw = instanceInput.value;
+		if (suggestQueryOf(raw).query === '') {
+			close();
+			return;
+		}
+		const mySeq = ++seq;
+		const servers = await loadServerList();
+		// 待っている間に入力が変わったら、新しい入力の結果だけを出す
+		if (mySeq !== seq || document.activeElement !== instanceInput) return;
+		const list = suggestServers(raw, servers, { known: ledgerServers() });
+		// 欄の値がそのまま 1 件目と同じなら、選び終えたものとして出さない
+		if (list.length === 1 && list[0].host.toLowerCase() === suggestQueryOf(raw).query) {
+			close();
+			return;
+		}
+		render(list);
+	};
+
+	instanceInput.addEventListener('input', () => {
+		if (suppressNext) return;
+		update();
+	});
+	// 欄を開いたら一覧を読み始める（最初の候補を待たせない）
+	instanceInput.addEventListener('focus', () => {
+		loadServerList();
+		if (instanceInput.value.trim() !== '' && serverSuggestEl.hidden) update();
+	});
+	instanceInput.addEventListener('blur', close);
+	instanceInput.addEventListener('keydown', (event) => {
+		// 日本語入力の変換中の Enter・矢印は IME のもの
+		if (event.isComposing || event.keyCode === 229) return;
+		if (serverSuggestEl.hidden || items.length === 0) {
+			if (event.key === 'ArrowDown' && instanceInput.value.trim() !== '') {
+				event.preventDefault();
+				update();
+			}
+			return;
+		}
+		if (event.key === 'ArrowDown') {
+			event.preventDefault();
+			setActive(active + 1 >= items.length ? 0 : active + 1);
+		} else if (event.key === 'ArrowUp') {
+			event.preventDefault();
+			setActive(active <= 0 ? items.length - 1 : active - 1);
+		} else if (event.key === 'Enter') {
+			if (active >= 0) {
+				event.preventDefault();
+				choose(active);
+			}
+		} else if (event.key === 'Escape') {
+			event.preventDefault();
+			close();
+		}
+	});
+}
 
 // よくある質問のパネル（dialog）。画面の上に重ねて開き、ログイン・新規登録のボタンを動かさない。
 // showModal なので Esc で閉じ、フォーカスはパネルの中に留まり、閉じると「よくある質問」のボタンへ戻る
@@ -2840,11 +3037,13 @@ function setupFaqDialog() {
 			closeButton.focus();
 		}
 	};
-	openFaqItem = openFaq;
 	openButton.addEventListener('click', () => openFaq(openButton));
 	// 入力画面の「パスキー認証は不可能です」の横の i マーク: パスキーの質問を開いた状態で出す
 	const passkeyInfo = document.getElementById('passkey-info');
 	passkeyInfo?.addEventListener('click', () => openFaq(passkeyInfo, 'faq-passkey'));
+	// captcha のあるサーバーで確認コードの欄に添える注記の i マーク: captcha の質問を開く
+	const captchaInfo = document.getElementById('captcha-info');
+	captchaInfo?.addEventListener('click', () => openFaq(captchaInfo, 'faq-captcha'));
 	closeButton.addEventListener('click', () => dialog.close());
 	// 背景（パネルの外）のタップで閉じる。パネルの中のクリックは dialog 自身には届かない
 	// （.faq-sheet が dialog の中身を覆っているため、target が dialog なら外側）
@@ -3713,6 +3912,7 @@ function showLauncher(options = {}) {
 		});
 		setupFaqDialog();
 		setupServerPreview();
+		setupServerSuggest();
 		// パスワード欄での Enter がフォーム submit（トークン経路）に流れないようにする
 		for (const el of [signinUsernameInput, signinPasswordInput, signinOtpInput]) {
 			el.addEventListener('keydown', (event) => {
@@ -3722,13 +3922,18 @@ function showLauncher(options = {}) {
 				}
 			});
 		}
-		// 接続先やユーザー名を変えたら 2FA の確認コードは無効（別ユーザーへの誤送信防止 — レビュー L8）
-		for (const el of [instanceInput, signinUsernameInput]) {
-			el.addEventListener('input', () => {
-				signinOtpInput.value = '';
-				signinOtpRow.hidden = true;
-			});
-		}
+		// 接続先やユーザー名を変えたら 2FA の確認コードは無効（別ユーザーへの誤送信防止 — レビュー L8）。
+		// captcha のあるサーバーで最初から出している欄は、ユーザー名を変えても値だけを消して出したままにする
+		// （サーバーを変えたときは下見し直すまで閉じる。setCaptchaOtpMode）
+		instanceInput.addEventListener('input', () => {
+			signinOtpInput.value = '';
+			setCaptchaOtpMode(false);
+			signinOtpRow.hidden = true;
+		});
+		signinUsernameInput.addEventListener('input', () => {
+			signinOtpInput.value = '';
+			signinOtpRow.hidden = !captchaOtpMode;
+		});
 		// サーバーを変えたら、前のサーバーの captcha の案内は消す
 		instanceInput.addEventListener('input', hideCaptchaHelp);
 	}

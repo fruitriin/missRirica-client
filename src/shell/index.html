@@ -119,8 +119,11 @@
 							<!-- type="url" にするとスキーム無し入力（misskey.io）がネイティブ検証で弾かれ、
 							     JS 側の https:// 補完まで届かないため text にしている。
 							     ほかの方法（MiAuth・トークン）もこの欄の値を使う -->
-							<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" placeholder="例: misskey.io" required>
+							<input id="instance-url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="例: misskey.io" required
+								role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="server-suggest">
 						</label>
+						<!-- 入力に合うサーバーの候補（同梱の一覧 data/server-list.json から。launcher.js の setupServerSuggest、並びは server-suggest.js） -->
+						<ul id="server-suggest" class="server-suggest" role="listbox" aria-label="サーバーの候補" hidden></ul>
 						<!-- 入力したサーバーの下見（名前・アイコン・転送の知らせ）。launcher.js の setupServerPreview -->
 						<div id="server-preview" class="server-preview" hidden aria-live="polite"></div>
 						<label>
@@ -136,6 +139,9 @@
 							<!-- バックアップコード（英数字）も受け付けるため inputmode は numeric にしない -->
 							<input id="signin-otp" type="text" autocomplete="one-time-code" autocapitalize="off" autocorrect="off" placeholder="認証アプリの 6 桁の数字">
 						</label>
+						<!-- captcha が有効なサーバーでは、確認コードの欄を最初から出してこの注記を添える（launcher.js の setCaptchaOtpMode。
+						     2 段階認証を設定したアカウントだけが captcha なしでパスワードと確認コードでログインできる。SigninApiService） -->
+						<p id="signin-otp-captcha-note" class="launcher-note launcher-otp-captcha-note" hidden><span id="signin-otp-captcha-text"></span><button id="captcha-info" type="button" class="note-info" aria-label="captcha についてのよくある質問を開く" aria-haspopup="dialog" aria-controls="faq-dialog">i</button></p>
 						<p class="launcher-note launcher-signin-note">2 段階認証にも対応しています<br>パスキー認証は不可能です<button id="passkey-info" type="button" class="note-info" aria-label="パスキーについてのよくある質問を開く" aria-haspopup="dialog" aria-controls="faq-dialog">i</button></p>
 						<!-- captcha に引っかかったときの案内（2 段階認証の設定と MiAuth）。launcher.js の showCaptchaHelp -->
 						<div id="signin-captcha-help" class="captcha-help" role="alert" hidden></div>

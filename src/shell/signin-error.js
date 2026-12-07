@@ -103,7 +103,8 @@ export const CAPTCHA_GUIDE = Object.freeze({
 	twoFactorNote: 'サーバーの Web サイトで 2 段階認証（認証アプリ）を設定すると、パスワードと確認コードでログインできます（通知も使えます）。',
 	miauthLabel: 'ブラウザで承認してログイン（MiAuth）',
 	miauthNote: 'この方法ではプッシュ通知を受け取れません。',
-	previewNote: 'このサーバーでは、パスワードでのログインに 2 段階認証が必要です',
+	// captcha が有効なサーバーで、確認コードの欄を最初から出すときの注記（launcher.js の setCaptchaOtpMode）
+	previewNote: 'このサーバーでは、2 段階認証を設定したアカウントだけがパスワードでログインできます。確認コードも一緒に入力してください',
 });
 
 /** 2 段階認証を設定する画面（サーバーの設定 → セキュリティ）の URL */
