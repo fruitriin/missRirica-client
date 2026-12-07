@@ -123,11 +123,11 @@ test('下見の結果に captcha の有無が載る（ok と moved の行き先�
 	assert.equal((await probeServer('https://plain.example', request)).server.captcha, false);
 });
 
-test('ネイティブの応答に Access-Control-Allow-Origin が無いサーバーは noCors（アプリの画面からは使えない）', async () => {
+test('ネイティブでは取れたのに画面（WebView）からは取れないサーバーは noCors（アプリの画面からは使えない）', async () => {
 	const { request } = fakeRequest({
-		'https://seiran.example/api/meta': { body: JSON.stringify(META({ uri: 'https://seiran.example' })), headers: { 'content-type': 'application/json' } },
-		'https://misskey.example/api/meta': { body: JSON.stringify(META({ uri: 'https://misskey.example' })), headers: { 'Access-Control-Allow-Origin': '*' } },
-		// Web の fetch（ヘッダーを渡さない）では判定しない
+		'https://seiran.example/api/meta': { body: JSON.stringify(META({ uri: 'https://seiran.example' })), corsBlocked: true },
+		'https://misskey.example/api/meta': { body: JSON.stringify(META({ uri: 'https://misskey.example' })), corsBlocked: false },
+		// Web の fetch（corsBlocked を返さない）では判定しない
 		'https://web.example/api/meta': { body: JSON.stringify(META({ uri: 'https://web.example' })) },
 	});
 	const blocked = await probeServer('https://seiran.example', request);
@@ -137,13 +137,6 @@ test('ネイティブの応答に Access-Control-Allow-Origin が無いサーバ
 	assert.equal((await probeServer('https://web.example', request)).noCors, undefined);
 });
 
-test('lacksCorsHeader: 2xx でヘッダーが読めて ACAO が無いときだけ true', async () => {
-	const { lacksCorsHeader } = await import('../../src/shell/server-preview.js');
-	assert.equal(lacksCorsHeader({ status: 200, headers: { Server: 'nginx' } }), true);
-	assert.equal(lacksCorsHeader({ status: 200, headers: { 'access-control-allow-origin': '*' } }), false);
-	assert.equal(lacksCorsHeader({ status: 403, headers: {} }), false);
-	assert.equal(lacksCorsHeader({ status: 200 }), false);
-});
 
 test('isOldMiauthServer: 2023.12 より前（Misskey 13 系など）を見分け、版の下見に入れる', async () => {
 	const { isOldMiauthServer, summarizeMeta } = await import('../../src/shell/server-preview.js');
@@ -158,23 +151,34 @@ test('isOldMiauthServer: 2023.12 より前（Misskey 13 系など）を見分け
 	assert.equal(summarizeMeta(META({ version: '13.14.2' }), 'https://x.example').version, '13.14.2');
 });
 
-test('ネイティブの下見は Origin を付けずに問い合わせ（前段が Origin で拒むことがあるため）、ヘッダーを返す', async () => {
-	const { createRequest } = await import('../../src/shell/server-preview.js');
+function nativeWin(webFetch) {
 	const calls = [];
-	const win = {
-		Capacitor: {
-			getPlatform: () => 'ios',
-			Plugins: { CapacitorHttp: { request: async (req) => { calls.push(req); return { status: 200, url: req.url, data: '{}', headers: { 'Access-Control-Allow-Origin': '*' } }; } } },
+	return {
+		calls,
+		win: {
+			fetch: webFetch,
+			Capacitor: {
+				getPlatform: () => 'ios',
+				// iOS の CapacitorHttp の応答からは Access-Control-Allow-Origin が見えない（2026-12-07、にじみすで誤った案内）
+				Plugins: { CapacitorHttp: { request: async (req) => { calls.push(req); return { status: 200, url: req.url, data: '{}', headers: {} }; } } },
+			},
 		},
 	};
+}
+
+test('ネイティブの下見は Origin を付けずに問い合わせ、画面の fetch で取れれば corsBlocked は false', async () => {
+	const { createRequest } = await import('../../src/shell/server-preview.js');
+	const { calls, win } = nativeWin(async () => ({ ok: true, status: 200 }));
 	const res = await createRequest(win)({ url: 'https://a.example/api/meta', timeoutMs: 1000 });
 	assert.equal(calls[0].headers.Origin, undefined);
-	assert.deepEqual(res.headers, { 'Access-Control-Allow-Origin': '*' });
+	assert.equal(res.corsBlocked, false);
 });
 
-test('lacksCorsHeader: ヘッダーを 1 つも取れないときは判定しない（誤った案内を出さない）', async () => {
-	const { lacksCorsHeader } = await import('../../src/shell/server-preview.js');
-	assert.equal(lacksCorsHeader({ status: 200, headers: {} }), false);
-	assert.equal(lacksCorsHeader({ status: 200, headers: { 'Content-Type': 'application/json' } }), true);
-	assert.equal(lacksCorsHeader({ status: 200, headers: { 'access-control-allow-origin': '*' } }), false);
+test('画面の fetch が TypeError なら corsBlocked、時間切れは数えない', async () => {
+	const { createRequest } = await import('../../src/shell/server-preview.js');
+	const blocked = nativeWin(async () => { throw new TypeError('Load failed'); });
+	assert.equal((await createRequest(blocked.win)({ url: 'https://s.example/api/meta', timeoutMs: 1000 })).corsBlocked, true);
+	const slow = nativeWin(async () => { const e = new Error('signal timed out'); e.name = 'TimeoutError'; throw e; });
+	assert.equal((await createRequest(slow.win)({ url: 'https://s.example/api/meta', timeoutMs: 1000 })).corsBlocked, false);
 });
+

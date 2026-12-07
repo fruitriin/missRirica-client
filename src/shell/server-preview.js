@@ -89,24 +89,8 @@ async function fetchMeta(origin, request, timeoutMs) {
 		finalOrigin,
 		redirected: res?.redirected === true || finalOrigin !== origin,
 		meta,
-		noCors: meta != null && lacksCorsHeader(res),
+		noCors: meta != null && res?.corsBlocked === true,
 	};
-}
-
-/**
- * 応答に Access-Control-Allow-Origin が無いか（2026-12-07）。ネイティブの問い合わせ（応答のヘッダーが読める）でだけ判定する。
- * Misskey の API は Origin の有無によらず `Access-Control-Allow-Origin: *` を返す（ApiServerService の @fastify/cors）。
- * 無いサーバーは、/api/meta がネイティブでは 2xx でも、アプリの画面（WebView の fetch）からは CORS で全部失敗する
- * （Misskey 以外の実装・前段で CORS を外している構成。例: seiran.org）。headers が無ければ（Web の fetch）判定しない
- */
-export function lacksCorsHeader(res) {
-	const headers = res?.headers;
-	if (headers == null || typeof headers !== 'object') return false;
-	// ヘッダーを 1 つも取れない（プラグインの版違いなど）ときは判定しない。全サーバーに誤った案内を出さないため
-	if (Object.keys(headers).length === 0) return false;
-	const status = res?.status ?? 200;
-	if (status < 200 || status >= 300) return false;
-	return !Object.keys(headers).some((key) => key.toLowerCase() === 'access-control-allow-origin');
 }
 
 /**
@@ -157,7 +141,7 @@ export function summarizeMeta(meta, origin) {
 /**
  * サーバーを下見する。戻り値の state:
  *   'ok'          … そのまま使える。server に名前・アイコン・版
- *                   （noCors: true なら、アプリの画面からの接続〔CORS〕を受け付けないサーバー。lacksCorsHeader）
+ *                   （noCors: true なら、アプリの画面からの接続〔CORS〕を受け付けないサーバー。createRequest の corsBlocked）
  *   'moved'       … 別の URL が正式。to・via（'redirect' | 'uri'）・
  *                   server（行き先の名前・アイコン。取れなければ null）
  *   'not-misskey' … 応答はあるが Misskey の meta ではない
@@ -210,6 +194,28 @@ export async function probeServer(origin, request, { timeoutMs = 8000, isLocalOr
 }
 
 /**
+ * アプリの画面（WebView）の fetch で同じ /api/meta を取れないか（2026-12-07）。ネイティブでは取れたのに画面からは取れない
+ * サーバー（CORS を許さない Misskey 以外の実装など。例: seiran.org）を見分ける。
+ * 最初は応答のヘッダーに Access-Control-Allow-Origin が無いかで判定したが、iOS の CapacitorHttp の応答からはこのヘッダーが
+ * 見えず、にじみす（ACAO: * を返す）でも「接続を受け付けていません」と出た（2026-12-07 オーナー報告）。実際に取れるかで判定する。
+ * 時間切れは「取れない」に数えない（遅いだけのサーバーに誤った案内を出さないため）
+ */
+async function webFetchBlocked(win, url, timeoutMs) {
+	if (typeof win.fetch !== 'function') return false;
+	try {
+		await win.fetch(url, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ detail: false }),
+			signal: AbortSignal.timeout(timeoutMs),
+		});
+		return false;
+	} catch (error) {
+		return !isTimeoutError(error) && error?.name !== 'AbortError';
+	}
+}
+
+/**
  * 実際の通信。ネイティブ（iOS・Android）は CapacitorHttp で CORS の外から問い合わせ、
  * 転送を辿ったあとの url を得る。Web（開発プレビュー）は fetch を使う。
  * userAgent はネイティブの通信に付ける User-Agent を返す関数（launcher.js の user-agent.js。null なら付けない）
@@ -224,14 +230,16 @@ export function createRequest(win = globalThis, { userAgent = async () => null }
 				url,
 				method: 'POST',
 				// Origin は付けない。Cloudflare などの前段が Referer と同じく Origin で拒むことがあり（2026-12-05 の misskey.io の Referer の前例）、
-				// 下見が誤って失敗する。Misskey は Origin が無くても Access-Control-Allow-Origin: * を返すので、CORS の判定（lacksCorsHeader）もこれで足りる
+				// 下見が誤って失敗する
 				headers: { 'Content-Type': 'application/json', ...(ua != null ? { 'User-Agent': ua } : {}) },
 				data: { detail: false },
 				connectTimeout: timeoutMs,
 				readTimeout: timeoutMs,
 			});
 			const finalUrl = typeof res.url === 'string' && res.url !== '' ? res.url : url;
-			return { status: res.status, url: finalUrl, redirected: finalUrl !== url, body: res.data ?? null, headers: res.headers ?? {} };
+			const ok = res.status >= 200 && res.status < 300;
+			const corsBlocked = ok ? await webFetchBlocked(win, finalUrl, timeoutMs) : false;
+			return { status: res.status, url: finalUrl, redirected: finalUrl !== url, body: res.data ?? null, corsBlocked };
 		};
 	}
 	return async ({ url, timeoutMs }) => {

@@ -2725,7 +2725,7 @@ function renderServerPreview(result, parsed) {
 		row('is-muted').append(text('server-preview-text', `${fromHost} につながりませんでした`));
 	}
 
-	// アプリの画面からの接続（CORS）を受け付けないサーバー（server-preview.js の lacksCorsHeader）。
+	// アプリの画面からの接続（CORS）を受け付けないサーバー（server-preview.js の createRequest の corsBlocked。画面の fetch で実際に取れるかで判定）。
 	// ログインはネイティブの通信なので通るが、画面の API が全部失敗するので先に知らせる
 	if ((result.state === 'ok' || result.state === 'moved') && result.noCors === true) {
 		row('is-warn').append(text('server-preview-text', CORS_BLOCKED_MESSAGE));
