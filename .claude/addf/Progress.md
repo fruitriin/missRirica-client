@@ -1022,3 +1022,12 @@ variant（サブエージェント実行中）: inokashiraskey・haibala・squar
 **追記（mewl の作り直し）**: mewl.me の管理者のノート（misskey.systems/notes/auga2m06i5）でリポジトリが Gitea（gitea.hs-sh.net/misskey/misskey、vmimi_nasubi＝2026.11.1-mewl.4）と判明。
 サブエージェントが Gitea 版で作り直し（ec948fc177、fork の ririca-main-mewl 58c47152f8・base-mewl 9983c477c2）、virtualkemomimi.net で visitor 起動を確認。
 オーナーの指示で `2.0.3+ota.20261207.2`・`2.0.2+ota.20261207.2` を production に。/check の catalog で mewl が 2026.11.1-mewl.4-ririca.0。
+
+##### 2026-12-07 — にじみすの CORS の誤った案内を修正・サーバー候補と確認コード欄に着手
+**やったこと**: iOS の CapacitorHttp の応答から ACAO が見えず、にじみす（ACAO * を返す）で「接続を受け付けていません」と出ていた →
+画面（WebView）の fetch で実際に取れるかで判定（739c8c95bf、www 組み済み、CHANGELOG は .20261207.3。**OTA は未配信・オーナー確認待ち**）。
+オーナー質問 2 件: (1) CAPTCHA のサーバーで確認コードの欄を最初から出すと、2 段階認証のアカウントは 1 回でログインできる（SigninApiService は
+twoFactorEnabled のときだけ captcha を飛ばす。2FA なしは今と同じく止まる）。(2) サーバー候補は非公式リスト servers.misskey.ink の
+`/api/v1/instances`（100 件ずつ・ACAO *・1006 件・version と repository_url あり）を採用。オーナー方針で、中継せず適当なタイミングで取得してクライアントに同梱する。
+**次の自分へ**: 実装はサブエージェント。並びは「完全一致 > ホスト先頭 > ラベル先頭 > 名前先頭 > 途中」、同順位はユーザー数、台帳のサーバーは先頭。OTA はオーナーの了承後。
+**気になっていること**: 45（/api/admin/* の権限不足の案内）・46・M の扱いは未回答のまま
