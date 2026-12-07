@@ -388,8 +388,15 @@
 }
 
 .launcher-alt {
-	margin: 16px 0 0;
+	margin: 0 0 24px;
+	padding-bottom: 14px;
+	border-bottom: 1px solid #4a5a4e;
 	font-size: 14px;
+}
+
+/* 「ログイン」と「ほかの方法でログイン」の間の「── または ──」（.launcher-sep の罫線を使う） */
+.launcher-alt-sep {
+	margin: 20px 0 12px;
 }
 
 .launcher-alt > summary {

@@ -3639,10 +3639,12 @@ function showCaptchaHelp(instanceUrl) {
 		} else {
 			p.textContent = note;
 		}
-		box.append(button, p);
+		box.append(button);
+		if (note != null) box.append(p);
 		captchaHelpEl.append(box);
 	};
-	option(CAPTCHA_GUIDE.twoFactorLabel, CAPTCHA_GUIDE.twoFactorNote, {
+	// 確認コードの欄の注記が出ているときは、2 段階認証の説明は注記で足りている（2026-12-07 オーナー指示）
+	option(CAPTCHA_GUIDE.twoFactorLabel, captchaOtpMode ? null : CAPTCHA_GUIDE.twoFactorNote, {
 		external: true,
 		// 外部ブラウザで開く（_blank は Capacitor がシステムブラウザへ逃がす。MiAuth と同じ）
 		onClick: () => window.open(securitySettingsUrl(instanceUrl), '_blank', 'noopener'),

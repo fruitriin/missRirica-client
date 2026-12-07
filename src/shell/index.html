@@ -146,6 +146,8 @@
 						<!-- captcha に引っかかったときの案内（2 段階認証の設定と MiAuth）。launcher.js の showCaptchaHelp -->
 						<div id="signin-captcha-help" class="captcha-help" role="alert" hidden></div>
 						<button id="signin-button" type="button" class="launcher-primary">ログイン</button>
+						<!-- 「ログイン」の代わりの方法であることを示す区切り（2026-12-07 オーナー指示。下側の罫線は .launcher-alt の border-bottom） -->
+						<p class="launcher-sep launcher-alt-sep" aria-hidden="true">または</p>
 						<details class="launcher-alt">
 							<summary>ほかの方法でログイン</summary>
 							<p class="launcher-note">プッシュ通知を受け取れるのは、パスワードでログインしたアカウントだけです（Misskey の仕様）。</p>
