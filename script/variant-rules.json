@@ -21,7 +21,7 @@
 		{ "match": "-inokashiraskey\\.", "variant": "inokashiraskey", "note": "huideyeren/misskey の main（inokashiraskey.jp。例: 2026.11.1-inokashiraskey.1）" },
 		{ "match": "-haibala([.\\d-]|$)", "variant": "haibala", "note": "haibalaryo/misskey の master（msky.haibala.com。2025.12.2 ベース。例: 2025.12.2-haibala）" },
 		{ "match": "-square\\.", "variant": "square", "note": "yuriha-chan/misskey の yuriha-master（misskey-square.net。例: 2026.11.0-square.0）" },
-		{ "match": "-mewl\\.", "variant": "mewl", "note": "m-hayabusa/misskey の vmimi_nasubi（virtualkemomimi.net。例: 2026.11.1-mewl.4。サーバーは公開のブランチ〔mewl.0〕より先の番号を名乗る）" },
+		{ "match": "-mewl\\.", "variant": "mewl", "note": "gitea.hs-sh.net/misskey/misskey の vmimi_nasubi（mewl.me・virtualkemomimi.net。/api/meta の repositoryUrl もこの Gitea。例: 2026.11.1-mewl.4。GitHub の m-hayabusa/misskey は古い〔mewl.0〕。vrtl〔anatawa12〕系）" },
 		{ "match": "^\\d{4}-\\d+\\.\\d+-Fix\\d", "variant": "signalsky", "note": "Gingarenpo/Signalsky の develop（signalskey.signal-st.com。2025.9 ベースで、版は「年-月.パッチ-Fix<n>」の形。例: 2025-9.0-Fix0）" }
 	],
 	"quirks": {

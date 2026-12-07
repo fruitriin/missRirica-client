@@ -15,6 +15,8 @@
 # （mise が .node-version より .tool-versions を優先し、pnpm の engines で止まる）。
 # signalsky は、二重に連結されて壊れている locales/index.d.ts を generateDTS で作り直すコミットを統合のあとに積んでいる
 # （`node -e "import('./locales/generateDTS.js').then(m=>m.default())"`。frontend-shared の tsc が通らないため）。
+# mewl のベースは Gitea（remote mewl-gitea = https://gitea.hs-sh.net/misskey/misskey.git）の vmimi_nasubi。サーバーの
+# /api/meta の repositoryUrl がここを指し、版もサーバーと一致する（GitHub の m-hayabusa/misskey は古い。2026-12-07 に付け替え）。
 # mewl は vendor/misskey-dev-emoji-assets-<版>.tgz（m-hayabusa/misskey-emojis の emoji-assets を pack したもの。git 管理外）を
 # 要する。pnpm-compat-fixups.sh から呼ぶ stub-vendor-emoji-assets.mjs が本家の素材（frontends/emoji-assets/）で代わりを作り、
 # pnpm-lock.yaml の integrity を合わせる（ビルドのあとで消す）。
@@ -46,7 +48,7 @@ set -l targets \
     "inokashiraskey:inokashiraskey/main" \
     "haibala:haibala/master" \
     "square:square/yuriha-master" \
-    "mewl:mewl/vmimi_nasubi" \
+    "mewl:mewl-gitea/vmimi_nasubi" \
     "signalsky:signalsky/develop" \
     "2026.11.1:2026.11.1" \
     "2026.10.1:2026.10.1" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // fork が git 管理外の vendor/<名前>.tgz を @misskey-dev/emoji-assets として要求するときに、ビルド用の代わりを置く
-// （2026-12-07、mewl〔m-hayabusa/misskey〕。vendor/misskey-dev-emoji-assets-<版>.tgz は m-hayabusa/misskey-emojis を
+// （2026-12-07、mewl〔gitea.hs-sh.net/misskey/misskey。旧 m-hayabusa/misskey〕。vendor/misskey-dev-emoji-assets-<版>.tgz は m-hayabusa/misskey-emojis を
 // pack したもので、リポジトリに入っていない）。
 //
 // frontend のビルドが読むのは fluent-emoji / twemoji の画像の一部だけなので、本家の素材
