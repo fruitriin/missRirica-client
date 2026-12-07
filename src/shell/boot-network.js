@@ -55,7 +55,13 @@ export function allApiFailedByNetwork(records, shellOrigin) {
  * CORS で全部失敗する（Misskey 以外の実装など。Misskey の API は常に ACAO: * を返す）
  */
 export function isCorsMissingProbeText(text) {
-	return typeof text === 'string' && /（ネイティブ）→ 2\d\d /.test(text) && /\bacao=- /.test(text);
+	if (typeof text !== 'string' || !/（ネイティブ）→ 2\d\d /.test(text)) return false;
+	// 画面（WebView）の fetch で同じ /api/meta を取り直した結果があれば、それで決める（2026-12-07、MISSRIRICA-4B の調査）。
+	// iOS の CapacitorHttp の応答からは Access-Control-Allow-Origin が見えず、acao=- だけでは CORS のある Misskey も
+	// cors に入ってしまう（下見の 739c8c95bf と同じ）。時間切れ（web=timeout）は判断しない
+	const web = /\bweb=(ok|blocked|timeout)\b/.exec(text)?.[1];
+	if (web != null) return web === 'blocked';
+	return /\bacao=- /.test(text);
 }
 
 /** boot.js の表示（#errors の中の文字）から ERROR CODE を順に取り出す */

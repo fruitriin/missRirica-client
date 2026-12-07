@@ -1137,6 +1137,23 @@ const probeResults = []; // 診断の結果の文字列（DNS 解決の失敗の
 // 「接続先の API が全部通信の失敗」かを見るために使う（boot-network.js の allApiFailedByNetwork）。
 // 起動の前（Riricaメニュー）の呼び出しは混ぜないよう、起動を始めるまでは null
 let bootApiRecords = null;
+// 診断で画面（WebView）から /api/meta を取り直すときに使う、記録の包みが付く前の fetch（bootApiRecords に混ぜない）
+const unrecordedFetch = window.fetch.bind(window);
+/** 画面（WebView）の fetch で同じ /api/meta が取れるか（isCorsMissingProbeText の web=）。2xx のときだけ確かめる */
+async function webMetaCheck(origin, status) {
+	if (!(status >= 200 && status < 300)) return '';
+	try {
+		await unrecordedFetch(`${origin}/api/meta`, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ detail: false }),
+			signal: AbortSignal.timeout(8_000),
+		});
+		return ' web=ok';
+	} catch (error) {
+		return error?.name === 'TimeoutError' || error?.name === 'AbortError' ? ' web=timeout' : ' web=blocked';
+	}
+}
 function probeOriginNatively(origin) {
 	if (originProbes.has(origin)) return;
 	const cap = window.Capacitor;
@@ -1153,7 +1170,7 @@ function probeOriginNatively(origin) {
 			connectTimeout: 8_000,
 			readTimeout: 8_000,
 		}))
-		.then((res) => describeProbeResponse(host, res), (error) => `診断 ${host}（ネイティブ）→ 失敗 ${error?.message ?? String(error)}`)
+		.then(async (res) => describeProbeResponse(host, res) + await webMetaCheck(origin, res?.status), (error) => `診断 ${host}（ネイティブ）→ 失敗 ${error?.message ?? String(error)}`)
 		.then((line) => {
 			recentFetches.push(line);
 			if (recentFetches.length > 12) recentFetches.shift();

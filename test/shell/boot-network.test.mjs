@@ -147,6 +147,11 @@ test('CORS のヘッダーが無いサーバー（ネイティブでは 2xx・ac
 	assert.equal(isCorsMissingProbeText(withAcao), false);
 	assert.equal(isCorsMissingProbeText(challenge), false);
 	assert.equal(isCorsMissingProbeText('診断 a.example（ネイティブ）→ 失敗 timeout'), false);
+	// 画面の fetch で取り直した結果があればそれで決める（iOS では acao が見えない）
+	const iosOk = '診断 nijimiss.example（ネイティブ）→ 200 server=- cf-mitigated=- acao=- type=application/json web=ok';
+	assert.equal(isCorsMissingProbeText(iosOk), false);
+	assert.equal(isCorsMissingProbeText(`${noAcao} web=blocked`), true);
+	assert.equal(isCorsMissingProbeText(`${noAcao} web=timeout`), false);
 	const apiRecords = [{ origin: 'https://seiran.example', path: '/api/meta', outcome: 'network' }];
 	const base = { apiRecords, shellOrigin: 'capacitor://localhost', screenText: '' };
 	assert.equal(classifyBootError({ ...base, probeTexts: [noAcao] }), 'cors');
