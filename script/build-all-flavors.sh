@@ -26,6 +26,8 @@
 # 前の flavor のまま残り「Cannot find module …/node_modules/typescript/bin/tsc」で止まる。そのときは
 # `rm -rf misskey/node_modules misskey/packages/*/node_modules` のあとで build-flavor-only.sh mewl をやり直す。
 # square は frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので、legacy-frontend-loader.mjs が差し替える。
+# 2025.12.2 は misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが、そのリポジトリは 2024.3.1 のままで
+# サーバーの版と合わないので本家のタグから作る。2026-12-08、MISSRIRICA-22）。統合は haibala〔2025.12.2 ベース〕の rerere で全自動。
 # upstream の月次 latest（2026 年の安定タグ）+ io latest + MISTEMS latest。
 
 set -l targets \
@@ -58,7 +60,8 @@ set -l targets \
     "2026.7.0:2026.7.0" \
     "2026.6.0:2026.6.0" \
     "2026.5.4:2026.5.4" \
-    "2026.3.2:2026.3.2"
+    "2026.3.2:2026.3.2" \
+    "2025.12.2:2025.12.2"
 
 set -l ok
 set -l failed

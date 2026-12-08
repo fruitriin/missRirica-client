@@ -265,3 +265,19 @@ test('2026-12-07: 古いシェルの判定（match の行だけを見る）は�
 		assert.equal(recommendVariant(v, shipped, ALL), recommendVariant(v, table.rules, ALL), v);
 	}
 });
+
+test('2026-12-08: 本家 2025.12.2 の variant（misskey.cloud）を近い版として選ぶ', () => {
+	const names = [...ALL, '2025.12.2'];
+	// misskey.cloud は 2025.12.2。repositoryUrl は fedibird/misskey だが規則は無いので、本家の近い版で選ぶ
+	assert.equal(recommendVariant('2025.12.2', shipped, names, 'https://github.com/fedibird/misskey'), '2025.12.2');
+	assert.equal(recommendVariant('2025.12.2', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2025.12.0', table.rules, names), '2025.12.2');
+	// 2026.1 は 2025.12 から 1 か月・2026.3 から 2 か月。2026.2 は 2026.3 から 1 か月
+	assert.equal(recommendVariant('2026.1.0', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2026.2.0', table.rules, names), '2026.3.2');
+	// 2026.3.2 より古い版は 2025.12.2 へ（以前は 2026.3.2 に落ちていた）
+	assert.equal(recommendVariant('2024.11.0', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2025.4.1', table.rules, names), '2025.12.2');
+	// 同梱に無い端末（2.0.4 のストア版など、OTA を取れていないとき）は今までどおり 2026.3.2
+	assert.equal(recommendVariant('2025.12.2', table.rules, ALL), '2026.3.2');
+});
