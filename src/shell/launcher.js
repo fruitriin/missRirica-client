@@ -48,6 +48,7 @@ import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
 import { PERMISSION_HINT_MESSAGE, createPermissionHint } from './permission-hint.js';
+import { emojisPostFallback } from './emojis-fallback.js';
 
 const ACCOUNTS_KEY = 'ririca:accounts';
 const ACTIVE_KEY = 'ririca:activeAccountId';
@@ -1250,6 +1251,21 @@ const permissionHint = createPermissionHint();
 					const u = new URL(typeof input === 'string' ? input : input?.url ?? String(input), location.href);
 					if (u.origin !== location.origin) probeOriginNatively(u.origin);
 				} catch { /* 診断できなくても元のエラーを投げる */ }
+			}
+			// 絵文字の一覧の GET が通信の段階で失敗したら POST で取り直す（emojis-fallback.js。
+			// nginx が GET を作り置きのファイルで返して CORS が付かないサーバーがある）。取り直しも失敗したら元のエラーを投げる
+			const retry = isNetworkFetchError(error) || error?.name === 'TypeError'
+				? emojisPostFallback(requestUrl, init, location.href)
+				: null;
+			if (retry != null) {
+				try {
+					const res = await originalFetch(retry.url, retry.init);
+					if (record != null) record.outcome = 'response';
+					markApiSuccess(retry.url, res.status);
+					recentFetches.push(`POST ${label.replace(/^\S+ /, '')}（GET の失敗から取り直し） → ${res.status}`);
+					if (recentFetches.length > 12) recentFetches.shift();
+					return res;
+				} catch { /* 取り直しも失敗したら元のエラーを投げる */ }
 			}
 			throw error;
 		}
