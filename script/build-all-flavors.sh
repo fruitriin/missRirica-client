@@ -10,7 +10,9 @@
 # hanami はさらに、版を hanami の名乗り（<本家の版>-hanami.<git rev-list --count HEAD>。hanami の docker.yml の
 # Stamp package version と同じ数え方）に合わせるコミットも積んでいる（統合の版のままだと毎回版の不一致になる。MISSRIRICA-1Y）。
 # ベースを新しくしたら `git -C misskey rev-list --count hanami/hanami` で数え直して版を書き直す。
-# 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice・ririca-main-io から cherry-pick し直すこと（統合はこのコミットを作らない）。
+# nijimiss も 2026.7.0 から MisskeyIO の host を取り込んでいて io と同じバナーを持つので、io と同じ手直しのコミットを積んでいる
+# （nijimiss.moe は emailRequiredForSignup が true。2026-12-08、io の a4690fd0c1 を cherry-pick）。
+# 作り直すときは fork の旧 ririca-main-hanami・ririca-main-juice・ririca-main-io・ririca-main-nijimiss から cherry-pick し直すこと（統合はこのコミットを作らない）。
 # pie は .tool-versions が古い node（22.11.0）を指すので、`MISE_NODE_VERSION=26.13.1` を付けてビルドする
 # （mise が .node-version より .tool-versions を優先し、pnpm の engines で止まる）。
 # signalsky は、二重に連結されて壊れている locales/index.d.ts を generateDTS で作り直すコミットを統合のあとに積んでいる

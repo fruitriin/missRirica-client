@@ -134,6 +134,7 @@ test('2026-12-06 に足した fork 10 本と io の新しい版の文字列を�
 	const names = [...ALL, 'yami', 'shrimpia', 'maniakey', ...forks];
 	const cases = [
 		['2025.4.1-nijimiss.7', 'nijimiss'],
+		['2026.7.0-nijimiss.1-3c4e5da419', 'nijimiss'],
 		['2026.10.1-ikaskey', 'ikaskey'],
 		['2026.11.0-mashiro.9', 'mashiro'],
 		['2026.11.1-hanami.1', 'hanami'],
