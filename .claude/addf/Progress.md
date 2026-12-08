@@ -1104,3 +1104,12 @@ release/2.0.4 は 063bc57926（レビューの M1・L1〜L5）と 76d1ce4d8e（k
 **次の自分へ**: OTA .20261207.5 は保留（明日 Sentry を見て、修正が多ければ一緒に出す）。updater の Workers Logs のデプロイはオーナーの了承待ち。
 OTA 取得失敗の対策は実機（シミュレータ・エミュレータ）で未確認: 取得中のリロードで `[ota] next {"how":"adopt"}`、Android の容量不足で kind:ota のイベント。
 **気になっていること**: なし
+
+##### 2026-12-08 11:30 — Sentry 15 件の整理・にじみすの variant を 2026.7.0 で作り直し（8fa9dd49db）
+**やったこと**: 監視セッション経由の Sentry 報告をサブエージェントで調査（生データ scratchpad/sentry-1208/）。オーナー「進めて」で、解決 4Q・4W・M・19（M・19 は --in 2.0.3+ota.20261207.4）、
+アーカイブ 4T・4P・4N・42・4S・4M、3N は --until auto。4V・4K・27 はそのまま。にじみす（2026.7.0-nijimiss.1、ベース 3c4e5da419）で variant を作り直し、
+fork の ririca-main-nijimiss d86972d239・base-nijimiss を push。新ベースは io の host を取り込んでいてメール登録必須のバナーが出るため、io の a4690fd0c1 を積んだ（build-all-flavors.sh の注記に追加）。
+legacy-frontend-loader は新しい版では何もしない（版の形で自動判定）。ソースマップも出た。www は 30 variant で組み直し済み、test 231・lint OK。
+**次の自分へ**: OTA .20261207.5（サーバーアイコン＋にじみす）はオーナー判断待ち。配ったら 4R を --in で解決し、ソースマップを送る。
+未回答の提案: misskey.cloud 用の本家 2025.12.2 variant（22）、通信失敗のフィルタ 2 つ、CherryPick の扱い。
+**気になっていること**: にじみすの /notes/<id>.json はネイティブ通信の経路に乗るはずだが、アプリ上では未確認
