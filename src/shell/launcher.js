@@ -1225,7 +1225,14 @@ const permissionHint = createPermissionHint();
 			}
 		} catch { label = 'fetch'; }
 		try {
-			const res = await originalFetch(input, init);
+			let res = await originalFetch(input, init);
+			// GET を受け付けないサーバー（405）でも絵文字の一覧は POST で取り直す（emojis-fallback.js）
+			if (res.status === 405) {
+				const retry = emojisPostFallback(requestUrl, init, location.href);
+				if (retry != null) {
+					try { res = await originalFetch(retry.url, retry.init); } catch { /* 元の 405 を返す */ }
+				}
+			}
 			if (record != null) record.outcome = 'response';
 			markApiSuccess(requestUrl, res.status);
 			let extra = '';

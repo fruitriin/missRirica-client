@@ -6,6 +6,9 @@
 // 別オリジンの MissRirica では WebView が応答を捨て（TypeError: Load failed）、起動の Promise が落ちて
 // 「読み込みに失敗しました」になる。POST の /api/emojis は Misskey 本体が応答して CORS も付く。
 //
+// 本家は 2023-01（13.0）から emojis を allowGet にしていて、frontend も GET で取る。GET を受け付けない fork なら
+// 405 が返るので、そのときも POST で取り直す（launcher.js の fetch の包み）。
+//
 // 最初から POST にしないのは、GET なら CDN やブラウザのキャッシュが効き（Misskey は GET の emojis に
 // Cache-Control を付ける）、利用者の多いサーバーの負荷を増やさないため。失敗したときだけ取り直す。
 
