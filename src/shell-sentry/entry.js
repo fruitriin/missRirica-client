@@ -40,6 +40,19 @@ function trackForeground() {
 	} catch { /* 同上 */ }
 }
 
+// Misskey の画面の起動を始めたか・接続先の API が 1 件でも成功したかを返す関数（launcher.js が initSentry に渡す。
+// 通信の記録は launcher.js の fetch・XHR の包みが持っている）。送る時点の状態を読むので、SDK の読み込みが
+// 起動や API の成功より後になっても食い違わない
+let readApiState = () => null;
+
+function apiState() {
+	try {
+		return readApiState() ?? null;
+	} catch {
+		return null; // 状態が読めないときは、落とさない側（送る）に倒す
+	}
+}
+
 function foregroundState() {
 	return {
 		online: globalThis.navigator?.onLine,
@@ -54,6 +67,15 @@ function foregroundState() {
 //   - IndexedDB の接続切れで、シェルが読み直すもの（2026-12-06、MISSRIRICA-2T。idb-lost.js）
 //   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）
 //   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）
+//   - Misskey の画面の起動から、接続先の API の成功（2xx）がまだ 1 件も無い間の通信の失敗（2026-12-08、MISSRIRICA-4Q）。
+//     起動直後に API が全部 Load failed になった端末側の一時的な通信不可で、起動直後は前面に戻った時刻が無いので上の判定に
+//     当たらなかった。一度もつながっていない間の失敗は起動の経路（launcher.js の installBootErrorRescue。起動エラーの報告・
+//     通信できない起動の待ち表示と読み直し・診断）が扱う。API が 1 件でも成功したあとの失敗、Riricaメニューでの失敗、
+//     起動エラーの報告（kind: boot-error）、通信の失敗以外のエラーは送る
+//   - MiAuth・手入力のトークン（タグ token_kind が miauth / manual）で、/api/admin/ の API が PERMISSION_DENIED になったもの
+//     （2026-12-08、MISSRIRICA-31）。MiAuth は管理の権限を求めておらず（MIAUTH_PERMISSIONS）、管理画面を開いた結果の権限不足で
+//     MissRirica の不具合ではない。MiAuth のアカウントには画面で案内を出している（permission-hint.js）。パスワードログイン（native）のトークンの PERMISSION_DENIED と、
+//     /api/admin/ 以外の PERMISSION_DENIED は、求める権限の漏れなど MissRirica の不具合の手がかりなので送る
 //   - name が AbortError の reject（2026-12-07、MISSRIRICA-3Y）。画面を離れる・入力し直すなどで、Misskey の画面が
 //     自分で止めた通信の Promise を受け止めずに残したもの。失敗ではないので送らない。時間切れ（TimeoutError）は
 //     通信の失敗として扱い、上の「端末の状態による通信の失敗」の判定に任せる
@@ -65,6 +87,7 @@ function beforeSend(event, hint) {
 		devOptIn: readDevReportsOptIn(),
 		seenApiErrors: sentApiErrors,
 		foreground: foregroundState(),
+		apiState: apiState(),
 		pathname: globalThis.location?.pathname,
 		capacitorException: globalThis.Capacitor?.Exception,
 		idbLost: { now: Date.now(), lastReloadAt: readLastIdbReload(globalThis.sessionStorage), pageStartedAt: globalThis.performance?.timeOrigin ?? 0 },
@@ -148,7 +171,13 @@ function installGlobalListeners() {
 	});
 }
 
-export function initSentry({ release, environment, feedbackOnly = false }) {
+/**
+ * @param {object} options
+ * @param {() => ({ booting: boolean, apiSucceeded: boolean }|null)} [options.bootApiState] Misskey の画面の起動を始めたか・
+ *   接続先の API が 1 件でも成功したか（launcher.js）。通信の失敗を送るかの判定に使う
+ */
+export function initSentry({ release, environment, feedbackOnly = false, bootApiState = null }) {
+	if (typeof bootApiState === 'function') readApiState = bootApiState;
 	if (feedbackOnly) {
 		// エラー報告をオフにした端末で、利用者が「バグ報告・要望」を送るときだけ使う（2026-12-05）。
 		// エラー・操作の記録・セッション・ネイティブのクラッシュは送らず、送信ボタンを押したフィードバックだけを送る

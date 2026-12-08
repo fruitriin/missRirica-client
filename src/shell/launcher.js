@@ -82,7 +82,7 @@ async function loadSentry({ feedbackOnly }) {
 			release = `missririca@${assets.shellVersion}`;
 		} catch { /* 版が取れなくても送信はする */ }
 		const platform = window.Capacitor?.getPlatform?.() ?? 'web';
-		mod.initSentry({ release, environment: platform, feedbackOnly });
+		mod.initSentry({ release, environment: platform, feedbackOnly, bootApiState });
 		sentryModule = mod;
 		sentryFeedbackOnly = feedbackOnly;
 	} catch (error) {
@@ -1138,6 +1138,20 @@ const probeResults = []; // 診断の結果の文字列（DNS 解決の失敗の
 // 「接続先の API が全部通信の失敗」かを見るために使う（boot-network.js の allApiFailedByNetwork）。
 // 起動の前（Riricaメニュー）の呼び出しは混ぜないよう、起動を始めるまでは null
 let bootApiRecords = null;
+// ページの読み込みから、接続先の API（別オリジンの /api/…）が 2xx を返したことがあるか。
+// Sentry の報告で、一度もつながっていない間の通信の失敗を送らない判定に使う（noise-filter.js の shouldDropNetworkFailureBeforeFirstApi）
+let apiSucceededOnce = false;
+function markApiSuccess(url, status) {
+	if (apiSucceededOnce || !(status >= 200 && status < 300)) return;
+	try {
+		const u = new URL(url, location.href);
+		if (u.origin !== location.origin && u.pathname.startsWith('/api/')) apiSucceededOnce = true;
+	} catch { /* 解釈できない宛先は数えない */ }
+}
+/** Sentry（entry.js の initSentry）に渡す、Misskey の画面の起動を始めたか・API が 1 件でも成功したか */
+function bootApiState() {
+	return { booting: bootApiRecords != null, apiSucceeded: apiSucceededOnce };
+}
 // 診断で画面（WebView）から /api/meta を取り直すときに使う、記録の包みが付く前の fetch（bootApiRecords に混ぜない）
 const unrecordedFetch = window.fetch.bind(window);
 /** 画面（WebView）の fetch で同じ /api/meta が取れるか（isCorsMissingProbeText の web=）。2xx のときだけ確かめる */
@@ -1212,6 +1226,7 @@ const permissionHint = createPermissionHint();
 		try {
 			const res = await originalFetch(input, init);
 			if (record != null) record.outcome = 'response';
+			markApiSuccess(requestUrl, res.status);
 			let extra = '';
 			if (!res.ok) {
 				try {
@@ -1275,7 +1290,10 @@ const permissionHint = createPermissionHint();
 					if (this.withCredentials && isCrossOrigin(req.url, location.href)) this.withCredentials = false;
 				} catch { /* 外せなくても送る */ }
 				const started = Date.now();
-				this.addEventListener('load', () => record(`${label} → ${this.status} (${Date.now() - started}ms)`), { once: true });
+				this.addEventListener('load', () => {
+					record(`${label} → ${this.status} (${Date.now() - started}ms)`);
+					if (target != null) markApiSuccess(target.href, this.status);
+				}, { once: true });
 				this.addEventListener('error', () => {
 					record(`${label} → 失敗 (XHR error, ${Date.now() - started}ms)`);
 					if (target != null && isCrossOrigin(target.href, location.href)) {

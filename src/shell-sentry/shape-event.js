@@ -10,9 +10,12 @@
 // 題名の先頭の種類は、まとめ方（fingerprint）を明示した報告と、題名を作り直した報告にだけ付ける（event-kind.js の冒頭の説明）
 
 import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
-import { isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
+import { findApiEndpoint, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
-import { isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, shouldDropNetworkFailure } from './noise-filter.js';
+import {
+	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied,
+	shouldDropNetworkFailure, shouldDropNetworkFailureBeforeFirstApi,
+} from './noise-filter.js';
 import { routeShape } from './screen-route.js';
 import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
 
@@ -23,6 +26,7 @@ import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
  * @param {boolean} [env.devOptIn] 開発の環境からも送る（localStorage の ririca:sentryDevReports）
  * @param {{ first(reason: unknown): boolean }} env.seenApiErrors 同じ API のエラーを 2 回送らないための記録
  * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null }} [env.foreground] 端末の状態
+ * @param {{ booting?: boolean, apiSucceeded?: boolean }|null} [env.apiState] Misskey の画面の起動を始めたか・API が 1 件でも成功したか（launcher.js の bootApiState）
  * @param {string} [env.pathname] 今のパス（タグ screen の元）
  * @param {Function} [env.capacitorException] window.Capacitor.Exception
  * @param {{ now: number, lastReloadAt: number|null, pageStartedAt: number }} [env.idbLost] IndexedDB の接続切れで読み直したかの記録（idb-lost.js）
@@ -49,12 +53,16 @@ export function shapeEvent(event, hint, env) {
 			// Misskey の API のエラー（{ code, id, kind, message }）は読める形に直し、code ごとに 1 issue にまとめる。
 			// ALREADY_* は利用者の操作とサーバーの状態がぶつかっただけなので送らない（noise-filter.js）
 			if (isAlreadyStateApiError(reason)) return null;
+			// MiAuth・手入力のトークンで管理用の API が権限不足になったもの（トークンに管理の権限が付かない）は送らない
+			if (isRestrictedTokenAdminDenied(reason, { tokenKind: event.tags?.token_kind, endpoint: findApiEndpoint(event.breadcrumbs) })) return null;
 			if (!env.seenApiErrors.first(reason)) return null;
 			rewriteMisskeyApiErrorEvent(event, reason);
 			kind = 'api';
 		} else if (isNetworkFailureEvent(event, reason)) {
-			// 通信そのものの失敗。端末の状態によるものは送らず、それ以外は接続先のホストと variant ごとにまとめる
+			// 通信そのものの失敗。端末の状態によるもの・起動から API がまだ 1 件も成功していない間のもの（起動の経路が扱う）は
+			// 送らず、それ以外は接続先のホストと variant ごとにまとめる
 			if (shouldDropNetworkFailure(env.foreground)) return null;
+			if (shouldDropNetworkFailureBeforeFirstApi(env.apiState)) return null;
 			rewriteNetworkFailureEvent(event, { variant });
 			kind = 'network';
 		} else {

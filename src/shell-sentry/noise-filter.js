@@ -108,3 +108,44 @@ export function shouldDropNetworkFailure({ online, visibilityState, msSinceForeg
 export function isAbortError(reason) {
 	return reason != null && typeof reason === 'object' && reason.name === 'AbortError';
 }
+
+/**
+ * Misskey の画面の起動から、接続先の API の成功（2xx の応答）がまだ 1 件も無い間の通信の失敗か。
+ * 2026-12-08 追加（MISSRIRICA-4Q、オーナー了承済み）。nijimiss.moe で、アプリの起動直後（app_start_time とイベントの時刻の差が
+ * 約 50ms）に API が全部 Load failed になった。端末側の一時的な通信不可で、起動の直後なので「前面に戻った直後」の判定
+ * （shouldDropNetworkFailure。起動直後は前面に戻った時刻が無い）には当たらなかった。
+ * 一度もつながっていない間の失敗は、起動の失敗として起動の経路（launcher.js の installBootErrorRescue。起動エラーの報告、
+ * 通信できない起動の待ち表示と読み直し、ネイティブの診断）が扱うので、通信の失敗としては送らない。
+ * 落としすぎないよう、次のときは送る:
+ *   - API が 1 件でも成功したあとの通信の失敗（つながるサーバーで一部が失敗するのは、直せる原因の手がかりになる）
+ *   - Misskey の画面の起動を始める前（Riricaメニュー）の失敗（起動の経路が扱わない）
+ *   - 状態が分からないとき（apiState が無い）
+ * 起動エラーの報告（kind: boot-error）や通信の失敗以外のエラーは、この判定を通らない（shape-event.js）
+ * @param {{ booting?: boolean, apiSucceeded?: boolean }|null|undefined} apiState launcher.js の bootApiState()
+ */
+export function shouldDropNetworkFailureBeforeFirstApi(apiState) {
+	return apiState != null && apiState.booting === true && apiState.apiSucceeded === false;
+}
+
+// 管理の権限が限られるトークンの種類（タグ token_kind。launcher.js の bootApp）。
+// 'miauth' は MiAuth、'manual' は手入力のトークン。パスワードログイン（'native'）は含めない
+const RESTRICTED_TOKEN_KINDS = new Set(['miauth', 'manual']);
+
+/**
+ * MiAuth・手入力のトークンで、管理用の API（/api/admin/…）が権限不足（PERMISSION_DENIED）になったものか。
+ * 2026-12-08 追加（MISSRIRICA-31、オーナー了承済み）。bakedmochacha の管理者が MiAuth でログインし、
+ * 管理画面の /api/admin/abuse-user-reports が PERMISSION_DENIED になった。MissRirica の MiAuth は管理の権限（read:admin:* など）を
+ * 求めておらず（launcher.js の MIAUTH_PERMISSIONS）、手入力のトークンも管理の権限を持つとは限らない。管理画面を開いた
+ * 結果としての権限不足で、MissRirica の不具合ではない。MiAuth のアカウントには、画面で権限が足りない旨の案内を出している
+ * （src/shell/permission-hint.js）。
+ * パスワードログイン（'native'）のトークンの PERMISSION_DENIED、/api/admin/ 以外の PERMISSION_DENIED は、
+ * MissRirica の不具合（求める権限の漏れなど）の手がかりなので送る
+ * @param {unknown} reason isMisskeyApiError（misskey-api-error.js）を満たす値
+ * @param {{ tokenKind?: unknown, endpoint?: unknown }} context tokenKind はタグ token_kind、endpoint は失敗した API のパス
+ *   （misskey-api-error.js の findApiEndpoint。タグ api_endpoint と同じもの）
+ */
+export function isRestrictedTokenAdminDenied(reason, { tokenKind, endpoint } = {}) {
+	return reason != null && typeof reason === 'object' && reason.code === 'PERMISSION_DENIED'
+		&& RESTRICTED_TOKEN_KINDS.has(tokenKind)
+		&& typeof endpoint === 'string' && endpoint.startsWith('/api/admin/');
+}
