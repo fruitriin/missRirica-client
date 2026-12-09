@@ -1,14 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import worker, { isValidInstanceUrl, type Env } from '../src/index';
+import { b64urlDecode, b64urlEncode } from '../src/webpush';
+
+// RFC 8291 Appendix A テストベクタ（復号経路の結合テスト用）
+const RFC8291_UA_PRIVATE_D = 'q1dXpw3UpT5VOmu_cf_v6ih07Aems3njxI-JWgLcM94';
+const RFC8291_UA_PUBLIC = 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4';
+const RFC8291_AUTH = 'BTBZMqHH6r4Tts7J_aSIgg';
+const RFC8291_MSG = 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN';
 
 function fakeSubs() {
 	const store = new Map<string, string>();
+	const putMeta = new Map<string, { expirationTtl?: number } | undefined>();
 	const kv = {
 		get: async (key: string) => store.get(key) ?? null,
-		put: async (key: string, value: string) => { store.set(key, value); },
-		delete: async (key: string) => { store.delete(key); },
+		put: async (key: string, value: string, opts?: { expirationTtl?: number }) => {
+			store.set(key, value);
+			putMeta.set(key, opts);
+		},
+		delete: async (key: string) => { store.delete(key); putMeta.delete(key); },
 	};
-	return { store, env: { SUBS: kv as unknown as KVNamespace } satisfies Env };
+	return { store, putMeta, env: { SUBS: kv as unknown as KVNamespace } satisfies Env };
 }
 
 describe('isValidInstanceUrl', () => {
@@ -109,5 +120,39 @@ describe('relay HTTP エンドポイント（P0 防御）', () => {
 			headers: { 'X-Delete-Token': deleteToken },
 		}), env);
 		expect(okDel.status).toBe(200);
+	});
+
+	it('フィルタで弾かれた初回 push でも未確定購読を confirmed に昇格し TTL を外す', async () => {
+		const { store, putMeta, env } = fakeSubs();
+		const id = '11111111-1111-4111-8111-111111111111';
+		const pub = b64urlDecode(RFC8291_UA_PUBLIC);
+		store.set(`sub:${id}`, JSON.stringify({
+			id,
+			fcmToken: 'fcm-token-1234567890',
+			instanceUrl: 'https://misskey.io',
+			privateJwk: {
+				kty: 'EC',
+				crv: 'P-256',
+				d: RFC8291_UA_PRIVATE_D,
+				x: b64urlEncode(pub.slice(1, 33)),
+				y: b64urlEncode(pub.slice(33, 65)),
+			},
+			auth: RFC8291_AUTH,
+			deleteToken: 'tok',
+			createdAt: Date.now(),
+			confirmed: false,
+			filters: { enabled: false },
+		}));
+		putMeta.set(`sub:${id}`, { expirationTtl: 604800 });
+
+		const res = await worker.fetch(new Request(`https://relay.test/push/${id}`, {
+			method: 'POST',
+			body: b64urlDecode(RFC8291_MSG),
+		}), env);
+		expect(res.status).toBe(201);
+		const saved = JSON.parse(store.get(`sub:${id}`) ?? '{}');
+		expect(saved.confirmed).toBe(true);
+		expect(saved.filters).toEqual({ enabled: false });
+		expect(putMeta.get(`sub:${id}`)).toBeUndefined();
 	});
 });

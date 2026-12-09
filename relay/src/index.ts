@@ -95,8 +95,30 @@ const json = (status: number, body: unknown) =>
 		headers: { 'Content-Type': 'application/json', ...CORS_HEADERS },
 	});
 
+let cachedServiceAccount: { raw: string; parsed: ServiceAccount } | null = null;
+function parseServiceAccount(raw: string): ServiceAccount {
+	if (cachedServiceAccount != null && cachedServiceAccount.raw === raw) return cachedServiceAccount.parsed;
+	const parsed = JSON.parse(raw) as ServiceAccount;
+	cachedServiceAccount = { raw, parsed };
+	return parsed;
+}
+
+/**
+ * 購読の初回確認（TTL 解除）を安全に行う。
+ * push 処理中に並行実行された PATCH（filters/style）や DELETE を上書き・復活させないよう、
+ * 最新の KV 値を読み直して存在するときだけ confirmed: true を立てる
+ */
+async function confirmSubscriptionSafely(env: Env, id: string): Promise<void> {
+	const latestRaw = await env.SUBS.get(`sub:${id}`);
+	if (latestRaw == null) return;
+	const latest = JSON.parse(latestRaw) as Subscription;
+	if (latest.confirmed === true) return;
+	await env.SUBS.put(`sub:${id}`, JSON.stringify({ ...latest, confirmed: true }));
+}
+
 export default {
-	async fetch(request: Request, env: Env): Promise<Response> {
+	async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+		const waitUntil = ctx != null ? (p: Promise<unknown>) => ctx.waitUntil(p) : undefined;
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter((p) => p !== '');
 
@@ -214,26 +236,41 @@ export default {
 				return json(400, { error: 'decrypt failed' });
 			}
 
-			// 購読単位のフィルタに合わない通知は、Misskey へは成功で応えつつ FCM 送信だけ
-			// スキップする（410 を返すと Misskey 側の購読が壊れ、再オンで即復帰できなくなる）
-			if (!shouldDeliver(sub.filters, payload)) {
+			let parsedPayload: unknown = undefined;
+			try {
+				parsedPayload = JSON.parse(payload);
+			} catch {
+				parsedPayload = null;
+			}
+
+			// 購読単位のフィルタに合わない通知・サイレント制御イベントは、Misskey へは成功で応えつつ
+			// FCM 送信だけスキップする（410 を返すと Misskey 側の購読が壊れ、再オンで即復帰できなくなる）。
+			// 復号に成功した時点で Misskey との紐付けは確立しているため、未確定購読の 7 日 TTL も解除する
+			if (!shouldDeliver(sub.filters, payload, parsedPayload)) {
+				if (sub.confirmed !== true) {
+					const confirmP = confirmSubscriptionSafely(env, id).catch(() => {});
+					if (waitUntil != null) waitUntil(confirmP);
+					else await confirmP;
+				}
 				console.log(`push for ${id} filtered out`);
 				return new Response(null, { status: 201 });
 			}
 
 			if (env.FCM_SERVICE_ACCOUNT == null) {
-				// Firebase 未設定の間の疎通確認用（wrangler tail で復号結果の種別だけ見える）
-				console.log(`decrypted push for ${id} (${payload.length} bytes, FCM not configured): ${payload.slice(0, 120)}`);
+				// Firebase 未設定の間の疎通確認用（本文は出さず種別とバイト数のみ）
+				const kind = String((parsedPayload as { body?: { type?: unknown }; type?: unknown } | null)?.body?.type
+					?? (parsedPayload as { type?: unknown } | null)?.type ?? '?');
+				console.log(`decrypted push for ${id} (${payload.length} bytes, type=${kind}, FCM not configured)`);
 				return new Response(null, { status: 201 });
 			}
 
 			try {
-				const sa = JSON.parse(env.FCM_SERVICE_ACCOUNT) as ServiceAccount;
+				const sa = parseServiceAccount(env.FCM_SERVICE_ACCOUNT);
 				// リアクション通知なら絵文字の画像 URL を添える（解決失敗は null = 画像なし）
 				// 「内容を伏せる」設定のときは、送り主も画像も端末へ送らない（ロック画面に出さない）
 				const hideContent = sub.style?.detail === 'none';
-				const imageUrl = hideContent ? null : await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS);
-				const sender = hideContent ? null : extractSender(payload);
+				const imageUrl = hideContent ? null : await resolveNotificationImage(payload, sub.instanceUrl, env.SUBS, { parsed: parsedPayload, waitUntil });
+				const sender = hideContent ? null : extractSender(payload, parsedPayload);
 				// style.serverName 未設定（旧シェル）の保険としてインスタンスのホスト名を使う
 				let style = sub.style;
 				if (style != null && style.title === 'server' && style.serverName == null) {
@@ -242,15 +279,18 @@ export default {
 				// 購読 id とインスタンスは「内容を伏せる」設定でも送る（ロック画面には出ない値で、
 				// タップしたときに受け取ったアカウントへ切り替えるのに要る）
 				const result = await sendToFcm(sa, sub.fcmToken, payload, imageUrl, style, sender,
-					{ subscriptionId: id, instanceUrl: sub.instanceUrl });
+					{ subscriptionId: id, instanceUrl: sub.instanceUrl },
+					{ parsed: parsedPayload, tokenCache: env.SUBS, waitUntil });
 				// 配送の追跡用（本文は出さない。種別・画像/送り主の有無・結果のみ）
-				let kind = '?';
-				try { kind = String(JSON.parse(payload)?.body?.type ?? JSON.parse(payload)?.type ?? '?'); } catch { /* 種別不明 */ }
+				const kind = String((parsedPayload as { body?: { type?: unknown }; type?: unknown } | null)?.body?.type
+					?? (parsedPayload as { type?: unknown } | null)?.type ?? '?');
 				console.log(`push ${id.slice(0, 6)}: type=${kind} image=${imageUrl != null} sender=${sender != null} fcm=${result.ok ? 'ok' : 'ng'}`);
 				if (result.ok) {
 					if (sub.confirmed !== true) {
-						// 実配送できた購読は TTL を外して確定にする
-						await env.SUBS.put(`sub:${id}`, JSON.stringify({ ...sub, confirmed: true }));
+						// 実配送できた購読は TTL を外して確定にする（クリティカルパス外で安全にマージ更新）
+						const confirmP = confirmSubscriptionSafely(env, id).catch(() => {});
+						if (waitUntil != null) waitUntil(confirmP);
+						else await confirmP;
 					}
 					return new Response(null, { status: 201 });
 				}

@@ -60,10 +60,12 @@ test('handle: 中継ページは CSP で frame-src を YouTube に限り、Cooki
 	assert.match(body, /src="https:\/\/www\.youtube\.com\/embed\/dQw4w9WgXcQ\?autoplay=1"/);
 });
 
-test('handle: 受け付けない形は 404、GET・HEAD 以外は 405', async () => {
+test('handle: 受け付けない形は 404、GET・HEAD 以外は 405（Allow ヘッダ付き）', async () => {
 	assert.equal(get('/yt/embed/bad').status, 404);
 	assert.equal(get('/').status, 404);
-	assert.equal(get('/yt/embed/dQw4w9WgXcQ', 'POST').status, 405);
+	const post = get('/yt/embed/dQw4w9WgXcQ', 'POST');
+	assert.equal(post.status, 405);
+	assert.equal(post.headers.get('allow'), 'GET, HEAD');
 	const head = get('/yt/embed/dQw4w9WgXcQ', 'HEAD');
 	assert.equal(head.status, 200);
 	assert.equal(await head.text(), '');

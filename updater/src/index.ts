@@ -24,6 +24,7 @@
 // 管理 API は読んでから書く（版の一覧・設定）ので、配信のスクリプトを同時に動かさないこと（運用は 1 人の前提）
 
 import {
+	compareVersions,
 	decideCheck,
 	decideDelivery,
 	isBuild,
@@ -75,10 +76,28 @@ async function loadRelease(env: Env, version: string): Promise<Release | null> {
 }
 
 /**
- * ストアの版 native 向けの版を、新しい方から最大 limit 件（古い順で返す）。
- * extra（端末の今の版など）が範囲の外にあれば、それも読む（取り下げの判定に使う）
+ * ストアの版 native 向けの版を、新しい方から最大 limit 件返す。
+ * /check のホットパスでは非正規化スナップショット `recent:<native>` を 1 回の KV 読み出しで取得し、
+ * 最大 13 回かかっていた KV 読み出しを 1〜2 回に抑える（未生成の既存 KV は従来方式へフォールバック）。
+ * extra（端末の今の版）が範囲の外にあれば、その 1 件だけ追加で読む（取り下げの判定用）
  */
-async function loadReleases(env: Env, native: string, limit = RECENT_RELEASES, extra: string | null = null): Promise<Release[]> {
+async function loadReleasesForCheck(env: Env, native: string, extra: string | null = null): Promise<Release[]> {
+	const cached = (await env.UPDATER.get(`recent:${native}`, 'json')) as Release[] | null;
+	let releases: Release[];
+	if (Array.isArray(cached)) {
+		releases = cached;
+	} else {
+		releases = await loadReleasesLegacy(env, native, RECENT_RELEASES, extra);
+		return releases;
+	}
+	if (extra != null && !releases.some((r) => r.version === extra)) {
+		const cur = await loadRelease(env, extra);
+		if (cur != null) releases = [cur, ...releases];
+	}
+	return releases;
+}
+
+async function loadReleasesLegacy(env: Env, native: string, limit = RECENT_RELEASES, extra: string | null = null): Promise<Release[]> {
 	const index = await loadIndex(env, native);
 	const versions = index.slice(-limit);
 	if (extra != null && index.includes(extra) && !versions.includes(extra)) versions.unshift(extra);
@@ -99,7 +118,16 @@ async function handleCheck(url: URL, env: Env): Promise<Response> {
 	const device = parseDevice((key) => q.get(key));
 	if (device == null) return json(400, { error: 'bad_request', message: 'platform, native, build are required' });
 	const current = q.get('current') || null;
-	const [config, releases] = await Promise.all([loadConfig(env), loadReleases(env, device.native, RECENT_RELEASES, current)]);
+	const config = await loadConfig(env);
+	const delivery = decideDelivery(device, config);
+	let releases: Release[];
+	if (!delivery.allowed) {
+		// 緊急停止中・審査中のビルドは版一覧を読まず、端末の現在版の取り下げ有無だけを必要時に 1 回読む
+		const cur = current != null ? await loadRelease(env, current) : null;
+		releases = cur != null ? [cur] : [];
+	} else {
+		releases = await loadReleasesForCheck(env, device.native, current);
+	}
 	const result = decideCheck({ ...device, current }, config, releases);
 	return json(200, result);
 }
@@ -109,7 +137,7 @@ async function handleCheck(url: URL, env: Env): Promise<Response> {
  * （1 本あたり数 MB あり、Worker の CPU を使わないため）。
  * 応答: { version, session_key, variants, files, bytes, manifest: [...] }
  */
-async function handleManifest(request: Request, env: Env): Promise<Response> {
+async function handleManifest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
 	let body: Record<string, unknown>;
 	try {
 		body = await request.json();
@@ -132,47 +160,94 @@ async function handleManifest(request: Request, env: Env): Promise<Response> {
 	const refs = [release.shell, ...variants.map((n) => release.variants[n])];
 	const objects = await Promise.all(refs.map((ref) => env.BUCKET.get(`parts/${ref.part}.json`)));
 	if (objects.some((o) => o == null)) {
-		for (const o of objects) await o?.body.cancel();
+		await Promise.allSettled(objects.map((o) => o?.body.cancel()));
 		return json(500, { error: 'server_error', message: 'manifest part is missing' });
 	}
 	const files = refs.reduce((n, r) => n + r.files, 0);
 	const bytes = refs.reduce((n, r) => n + r.bytes, 0);
 	console.log(`manifest version=${release.version} variants=${variants.join(',')} files=${files} bytes=${bytes}`);
-	const head = JSON.stringify({ version: release.version, session_key: release.sessionKey ?? '', variants, files, bytes })
-		.slice(0, -1) + ',"manifest":[';
-	const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
+	const headBytes = encoder.encode(
+		JSON.stringify({ version: release.version, session_key: release.sessionKey ?? '', variants, files, bytes })
+			.slice(0, -1) + ',"manifest":[',
+	);
+	const commaBytes = encoder.encode(',');
+	const tailBytes = encoder.encode(']}');
+	const totalLength = headBytes.byteLength
+		+ objects.reduce((n, o) => n + o!.size, 0)
+		+ Math.max(0, objects.length - 1) * commaBytes.byteLength
+		+ tailBytes.byteLength;
+	const { readable, writable } = typeof FixedLengthStream === 'function'
+		? new FixedLengthStream(totalLength)
+		: new TransformStream<Uint8Array, Uint8Array>();
 	const pump = async () => {
 		const writer = writable.getWriter();
+		let currentIdx = 0;
 		try {
-			await writer.write(encoder.encode(head));
-			for (let i = 0; i < objects.length; i++) {
-				if (i > 0) await writer.write(encoder.encode(','));
-				const reader = objects[i]!.body.getReader();
-				for (;;) {
-					const { done, value } = await reader.read();
-					if (done) break;
-					await writer.write(value);
+			await writer.write(headBytes);
+			for (; currentIdx < objects.length; currentIdx++) {
+				if (currentIdx > 0) await writer.write(commaBytes);
+				const reader = objects[currentIdx]!.body.getReader();
+				try {
+					for (;;) {
+						const { done, value } = await reader.read();
+						if (done) break;
+						await writer.write(value);
+					}
+				} finally {
+					reader.releaseLock();
 				}
 			}
-			await writer.write(encoder.encode(']}'));
+			await writer.write(tailBytes);
 			await writer.close();
 		} catch (error) {
-			await writer.abort(error);
+			await writer.abort(error).catch(() => {});
+		} finally {
+			// 中断・エラー時に未読の R2 ストリームを確実に閉じる
+			const remaining = objects.slice(currentIdx);
+			await Promise.allSettled(remaining.map((o) => o?.body.cancel()));
 		}
 	};
-	void pump();
+	const pumping = pump();
+	ctx?.waitUntil(pumping);
 	return new Response(readable, {
 		status: 200,
-		headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS_HEADERS },
+		headers: {
+			'Content-Type': 'application/json',
+			'Content-Length': String(totalLength),
+			'Cache-Control': 'no-store',
+			...CORS_HEADERS,
+		},
 	});
 }
 
-async function handleFile(sha: string, url: URL, env: Env): Promise<Response> {
+async function handleFile(sha: string, request: Request, url: URL, env: Env, ctx?: ExecutionContext): Promise<Response> {
 	const keyId = url.searchParams.get('k') ?? 'plain';
 	if (!isSha256(sha) || !isKeyId(keyId)) return json(400, { error: 'bad_request' });
+	const isHead = request.method === 'HEAD';
+	const edgeCache = typeof caches !== 'undefined' && 'default' in caches
+		? (caches as unknown as { default: Cache }).default
+		: null;
+	const cacheKey = new Request(url.href, { method: 'GET' });
+	if (!isHead && edgeCache != null) {
+		const hit = await edgeCache.match(cacheKey);
+		if (hit != null) return hit;
+	}
+	if (isHead) {
+		const head = await env.BUCKET.head(`files/${keyId}/${sha}`);
+		if (head == null) return new Response(null, { status: 404, headers: CORS_HEADERS });
+		return new Response(null, {
+			status: 200,
+			headers: {
+				'Content-Type': 'application/octet-stream',
+				'Content-Length': String(head.size),
+				'Cache-Control': 'public, max-age=31536000, immutable',
+				...CORS_HEADERS,
+			},
+		});
+	}
 	const object = await env.BUCKET.get(`files/${keyId}/${sha}`);
 	if (object == null) return json(404, { error: 'not_found' });
-	return new Response(object.body, {
+	const response = new Response(object.body, {
 		status: 200,
 		headers: {
 			'Content-Type': 'application/octet-stream',
@@ -181,6 +256,10 @@ async function handleFile(sha: string, url: URL, env: Env): Promise<Response> {
 			...CORS_HEADERS,
 		},
 	});
+	if (edgeCache != null) {
+		ctx?.waitUntil(edgeCache.put(cacheKey, response.clone()));
+	}
+	return response;
 }
 
 // ---- 管理 API -----------------------------------------------------------------
@@ -217,8 +296,16 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 	const index = await loadIndex(env, release.native);
 	if (!index.includes(release.version)) {
 		index.push(release.version);
+		index.sort(compareVersions);
 		await env.UPDATER.put(`releases:${release.native}`, JSON.stringify(index));
 	}
+	// /check 用の非正規化キャッシュ（最新 RECENT_RELEASES 件）を更新して N+1 KV 読み出しを解消する
+	const recentVersions = index.slice(-RECENT_RELEASES);
+	const loaded = await Promise.all(
+		recentVersions.map((v) => (v === release.version ? Promise.resolve(release) : loadRelease(env, v))),
+	);
+	const recent = loaded.filter((r): r is Release => r != null);
+	await env.UPDATER.put(`recent:${release.native}`, JSON.stringify(recent));
 }
 
 function safeDecode(segment: string): string | null {
@@ -237,13 +324,31 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 		const body = (await request.json().catch(() => null)) as { keyId?: unknown; hashes?: unknown } | null;
 		if (body == null || !isKeyId(body.keyId) || !Array.isArray(body.hashes)) return json(400, { error: 'bad_request' });
 		if (body.hashes.length > MISSING_BATCH_LIMIT) return json(400, { error: 'bad_request', message: `send at most ${MISSING_BATCH_LIMIT} hashes per request` });
-		const hashes = [...new Set(body.hashes.filter(isSha256))];
+		if (!body.hashes.every(isSha256)) return json(400, { error: 'bad_request', message: 'all hashes must be valid sha256' });
+		const hashes = [...new Set(body.hashes)];
 		return json(200, { missing: await findMissingFiles(env, body.keyId, hashes) });
 	}
+	if (kind === 'files' && a === 'list' && request.method === 'GET') {
+		const keyId = url.searchParams.get('keyId');
+		if (!isKeyId(keyId)) return json(400, { error: 'bad_request', message: 'keyId is required' });
+		const prefix = `files/${keyId}/`;
+		const cursor = url.searchParams.get('cursor') ?? undefined;
+		const listed = await env.BUCKET.list({ prefix, cursor, limit: 1000 });
+		return json(200, {
+			hashes: listed.objects.map((o) => o.key.slice(prefix.length)),
+			cursor: listed.truncated ? listed.cursor : null,
+		});
+	}
 	if (kind === 'files' && request.method === 'PUT' && isKeyId(a) && isSha256(b)) {
-		const data = await request.arrayBuffer();
-		if (a === 'plain' && (await sha256Hex(data)) !== b) return json(400, { error: 'hash_mismatch' });
-		await env.BUCKET.put(`files/${a}/${b}`, data);
+		if (a === 'plain') {
+			const data = await request.arrayBuffer();
+			if ((await sha256Hex(data)) !== b) return json(400, { error: 'hash_mismatch' });
+			await env.BUCKET.put(`files/${a}/${b}`, data);
+			return json(200, { ok: true });
+		}
+		// 暗号化済みファイルはハッシュ検証をしないため RAM に溜めず R2 へ直接ストリームする
+		if (request.body == null) return json(400, { error: 'bad_request', message: 'body required' });
+		await env.BUCKET.put(`files/${a}/${b}`, request.body);
 		return json(200, { ok: true });
 	}
 	if (kind === 'parts' && request.method === 'PUT' && isSha256(a)) {
@@ -280,7 +385,7 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 	if (kind === 'releases' && request.method === 'GET' && a == null) {
 		const native = url.searchParams.get('native');
 		if (!isNativeVersion(native)) return json(400, { error: 'bad_request', message: 'native is required' });
-		const releases = await loadReleases(env, native, Number.MAX_SAFE_INTEGER);
+		const releases = await loadReleasesLegacy(env, native, Number.MAX_SAFE_INTEGER);
 		return json(200, {
 			releases: releases.map((r) => ({
 				version: r.version,
@@ -308,7 +413,7 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 }
 
 export default {
-	async fetch(request: Request, env: Env): Promise<Response> {
+	async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
 		const url = new URL(request.url);
 		const parts = url.pathname.split('/').filter((p) => p !== '');
 		if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -316,8 +421,10 @@ export default {
 			if (parts[0] === 'admin') return await handleAdmin(request, url, env, parts);
 			if (request.method === 'GET' && url.pathname === '/health') return json(200, { ok: true });
 			if (request.method === 'GET' && url.pathname === '/check') return await handleCheck(url, env);
-			if (request.method === 'POST' && url.pathname === '/manifest') return await handleManifest(request, env);
-			if (request.method === 'GET' && parts[0] === 'files' && parts.length === 2) return await handleFile(parts[1], url, env);
+			if (request.method === 'POST' && url.pathname === '/manifest') return await handleManifest(request, env, ctx);
+			if ((request.method === 'GET' || request.method === 'HEAD') && parts[0] === 'files' && parts.length === 2) {
+				return await handleFile(parts[1], request, url, env, ctx);
+			}
 			if (request.method === 'POST' && url.pathname === '/capgo/updates') {
 				return json(200, { error: 'no_new_version_available', message: 'MissRirica uses manual updates' });
 			}

@@ -41,19 +41,48 @@ export interface EmojiCache {
 	put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 }
 
-const CACHE_TTL = 24 * 60 * 60; // 1日
+const CACHE_TTL = 24 * 60 * 60; // 1日（成功キャッシュ）
+const NEGATIVE_TTL = 10 * 60; // 10分（404/410 のみ短 TTL で負キャッシュ）
 const NEGATIVE = '-'; // 解決失敗の負キャッシュ値
+const EMOJI_FETCH_TIMEOUT_MS = 2_000;
+const L1_MAX_ENTRIES = 500;
+const L1_TTL_MS = 60 * 60 * 1000;
+
+// isolate 内の L1 キャッシュ（同一絵文字の連続リアクションで KV 読み出しを省く）
+const l1Cache = new Map<string, { value: string; expiresAt: number }>();
+export function clearEmojiL1Cache(): void {
+	l1Cache.clear();
+}
+
+function l1Get(key: string): string | null {
+	const entry = l1Cache.get(key);
+	if (entry == null) return null;
+	if (Date.now() > entry.expiresAt) {
+		l1Cache.delete(key);
+		return null;
+	}
+	return entry.value;
+}
+
+function l1Set(key: string, value: string, ttlMs: number): void {
+	if (!l1Cache.has(key) && l1Cache.size >= L1_MAX_ENTRIES) {
+		const oldest = l1Cache.keys().next().value;
+		if (oldest !== undefined) l1Cache.delete(oldest);
+	}
+	l1Cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
 
 /**
  * カスタム絵文字をインスタンスの公開 API（GET /api/emoji?name=）で URL に解決する。
- * リモート絵文字（host 付き）は `name@host` のまま渡す（解決できないインスタンスでは
- * 404 になるので負キャッシュして退避）。結果は KV に1日キャッシュする
+ * リモート絵文字（host 付き）は /emoji/<name>@<host>.webp を直接組み立てる。
+ * 結果は L1 + KV にキャッシュし、一時障害（502/タイムアウト等）は負キャッシュしない
  */
 export async function resolveCustomEmojiUrl(
 	instanceUrl: string,
 	name: string,
 	host: string | null,
 	cache: EmojiCache,
+	waitUntil?: (p: Promise<unknown>) => void,
 ): Promise<string | null> {
 	const fullName = host == null ? name : `${name}@${host}`;
 	let origin: string;
@@ -69,23 +98,41 @@ export async function resolveCustomEmojiUrl(
 		return `${origin}/emoji/${encodeURIComponent(name)}@${encodeURIComponent(host)}.webp`;
 	}
 	const cacheKey = `emoji:${origin}:${fullName}`;
+	const l1Hit = l1Get(cacheKey);
+	if (l1Hit != null) return l1Hit === NEGATIVE ? null : l1Hit;
+
 	const cached = await cache.get(cacheKey).catch(() => null);
-	if (cached != null) return cached === NEGATIVE ? null : cached;
+	if (cached != null) {
+		l1Set(cacheKey, cached, cached === NEGATIVE ? NEGATIVE_TTL * 1000 : L1_TTL_MS);
+		return cached === NEGATIVE ? null : cached;
+	}
 
 	let resolved: string | null = null;
+	let definitelyMissing = false;
 	try {
 		const res = await fetch(`${origin}/api/emoji?name=${encodeURIComponent(fullName)}`, {
-			signal: AbortSignal.timeout(5000),
+			signal: AbortSignal.timeout(EMOJI_FETCH_TIMEOUT_MS),
 		});
 		if (res.ok) {
 			const body = await res.json<{ url?: unknown }>().catch(() => null);
 			resolved = httpsUrl(body?.url);
 		} else {
+			if (res.status === 404 || res.status === 410) definitelyMissing = true;
 			await res.body?.cancel();
 		}
-	} catch { /* タイムアウト・ネットワークエラーは画像なしに退避 */ }
+	} catch { /* タイムアウト・ネットワークエラーは負キャッシュせず画像なしに退避 */ }
 
-	await cache.put(cacheKey, resolved ?? NEGATIVE, { expirationTtl: CACHE_TTL }).catch(() => {});
+	if (resolved != null) {
+		l1Set(cacheKey, resolved, L1_TTL_MS);
+		const putPromise = cache.put(cacheKey, resolved, { expirationTtl: CACHE_TTL }).catch(() => {});
+		if (waitUntil != null) waitUntil(putPromise);
+		else await putPromise;
+	} else if (definitelyMissing) {
+		l1Set(cacheKey, NEGATIVE, NEGATIVE_TTL * 1000);
+		const putPromise = cache.put(cacheKey, NEGATIVE, { expirationTtl: NEGATIVE_TTL }).catch(() => {});
+		if (waitUntil != null) waitUntil(putPromise);
+		else await putPromise;
+	}
 	return resolved;
 }
 
@@ -128,8 +175,9 @@ export async function resolveNotificationImage(
 	payloadJson: string,
 	instanceUrl: string,
 	cache: EmojiCache,
+	options?: { parsed?: unknown; waitUntil?: (p: Promise<unknown>) => void },
 ): Promise<string | null> {
-	let parsed: {
+	type ParsedNotificationPayload = {
 		type?: unknown;
 		body?: {
 			type?: unknown;
@@ -139,11 +187,16 @@ export async function resolveNotificationImage(
 			file?: unknown;
 			fromUser?: { avatarUrl?: unknown };
 		};
-	} | null = null;
-	try {
-		parsed = JSON.parse(payloadJson);
-	} catch {
-		return null;
+	};
+	let parsed: ParsedNotificationPayload | null = null;
+	if (options?.parsed !== undefined) {
+		parsed = (options.parsed != null && typeof options.parsed === 'object') ? options.parsed as ParsedNotificationPayload : null;
+	} else {
+		try {
+			parsed = JSON.parse(payloadJson);
+		} catch {
+			return null;
+		}
 	}
 	const body = parsed?.body;
 	if (body == null || typeof body !== 'object') return null;
@@ -160,7 +213,7 @@ export async function resolveNotificationImage(
 		const reaction = parseReaction(body.reaction);
 		if (reaction == null) return null;
 		if (reaction.kind === 'unicode') return twemojiUrl(reaction.emoji);
-		return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache);
+		return resolveCustomEmojiUrl(instanceUrl, reaction.name, reaction.host, cache, options?.waitUntil);
 	}
 
 	// ノートに画像が添付されていれば、その画像（サムネイル優先）を出す

@@ -236,16 +236,38 @@ describe('/manifest の配信の判定（/check と同じ）', () => {
 });
 
 describe('版の読み込み', () => {
-	it('/check は新しい方から 10 件だけを見て、範囲外の端末の今の版の取り下げも分かる', async () => {
+	it('/check は非正規化スナップショットで N+1 読み出しをせず、範囲外の端末の今の版の取り下げも 1 回の追加読み出しで分かる', async () => {
 		const { env, adminToken, kv } = fakeEnv();
 		for (let n = 1; n <= 12; n++) await publish(env, adminToken, `2.0.1+ota.20261204.${n}`, { channel: 'production' });
 		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/withdraw', undefined, adminToken);
-		let reads = 0;
+		let releaseReads = 0;
 		const get = kv.get.bind(kv);
-		kv.get = async (key: string, type?: string) => { if (key.startsWith('release:')) reads++; return get(key, type); };
+		kv.get = async (key: string, type?: string) => { if (key.startsWith('release:')) releaseReads++; return get(key, type); };
 		const res = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23&current=2.0.1%2Bota.20261204.1')).json();
 		expect(res).toMatchObject({ version: '2.0.1+ota.20261204.12', currentWithdrawn: true });
-		expect(reads).toBe(11);
+		expect(releaseReads).toBe(1);
+		// 範囲内の版・current なしでは release:* の個別読み出しは 0 回
+		releaseReads = 0;
+		const res2 = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json();
+		expect(res2).toMatchObject({ version: '2.0.1+ota.20261204.12' });
+		expect(releaseReads).toBe(0);
+	});
+	it('GET /admin/files/list は R2 上のハッシュ一覧を返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		const h = sha256('listed');
+		await call(env, 'PUT', `/admin/files/k1/${h}`, 'cipher', adminToken);
+		const res = await call(env, 'GET', '/admin/files/list?keyId=k1', undefined, adminToken);
+		expect(res.status).toBe(200);
+		expect(await res.json()).toEqual({ hashes: [h], cursor: null });
+	});
+	it('HEAD /files/:sha が Content-Length と immutable ヘッダを返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		const h = sha256('head-test');
+		await call(env, 'PUT', `/admin/files/k1/${h}`, '12345', adminToken);
+		const res = await call(env, 'HEAD', `/files/${h}?k=k1`);
+		expect(res.status).toBe(200);
+		expect(res.headers.get('Content-Length')).toBe('5');
+		expect(res.headers.get('Cache-Control')).toContain('immutable');
 	});
 });
 

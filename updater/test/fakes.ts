@@ -22,6 +22,22 @@ export function fakeR2() {
 		if (v instanceof Uint8Array) return v;
 		if (v instanceof ArrayBuffer) return new Uint8Array(v);
 		if (typeof v === 'string') return new TextEncoder().encode(v);
+		if (v instanceof ReadableStream) {
+			const reader = v.getReader();
+			const chunks: Uint8Array[] = [];
+			let total = 0;
+			for (;;) {
+				const { done, value } = await reader.read();
+				if (done) break;
+				const bytes = value instanceof Uint8Array ? value : new Uint8Array(value);
+				chunks.push(bytes);
+				total += bytes.byteLength;
+			}
+			const out = new Uint8Array(total);
+			let offset = 0;
+			for (const c of chunks) { out.set(c, offset); offset += c.byteLength; }
+			return out;
+		}
 		throw new Error('unsupported');
 	};
 	const object = (key: string, data: Uint8Array) => ({

@@ -118,13 +118,22 @@ export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: 
 	return store == null ? result : { ...result, store };
 }
 
+export function compareVersions(a: string, b: string): number {
+	const pa = parseVersion(a);
+	const pb = parseVersion(b);
+	if (pa == null || pb == null) return a.localeCompare(b);
+	if (pa.date !== pb.date) return pa.date.localeCompare(pb.date);
+	return pa.n - pb.n;
+}
+
 function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
 	const currentRelease = query.current == null ? null : releases.find((r) => r.version === query.current);
 	const currentWithdrawn = currentRelease?.withdrawn === true;
 	const delivery = decideDelivery(query, config);
 	if (!delivery.allowed) return { version: null, reason: delivery.reason, currentWithdrawn };
-	for (let i = releases.length - 1; i >= 0; i--) {
-		const release = releases[i];
+	const sorted = releases.slice().sort((a, b) => compareVersions(a.version, b.version));
+	for (let i = sorted.length - 1; i >= 0; i--) {
+		const release = sorted[i];
 		if (!releaseVisibleTo(release, query.native, delivery.beta)) continue;
 		return { version: release.version, catalog: release.catalog, channel: delivery.beta ? 'beta' : 'production', currentWithdrawn };
 	}

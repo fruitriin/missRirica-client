@@ -26,26 +26,65 @@ function pemToPkcs8(pem: string): Uint8Array {
 	return out;
 }
 
+const te = new TextEncoder();
+
+export interface TokenCache {
+	get(key: string): Promise<string | null>;
+	put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
+	delete?(key: string): Promise<void>;
+}
+
+const KV_TOKEN_KEY = 'fcm:oauth-token';
+
 let cachedToken: { token: string; expiresAt: number } | null = null;
 let inflightToken: Promise<string> | null = null;
+let cachedSigningKey: { pem: string; key: CryptoKey } | null = null;
 
 export function invalidateTokenCache(): void {
 	cachedToken = null;
 }
 
-export async function getAccessToken(sa: ServiceAccount): Promise<string> {
+async function importSigningKey(pem: string): Promise<CryptoKey> {
+	if (cachedSigningKey != null && cachedSigningKey.pem === pem) return cachedSigningKey.key;
+	const key = await crypto.subtle.importKey(
+		'pkcs8', pemToPkcs8(pem) as BufferSource,
+		{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'],
+	);
+	cachedSigningKey = { pem, key };
+	return key;
+}
+
+export async function getAccessToken(sa: ServiceAccount, tokenCache?: TokenCache, waitUntil?: (p: Promise<unknown>) => void): Promise<string> {
 	const now = Math.floor(Date.now() / 1000);
 	if (cachedToken != null && cachedToken.expiresAt - 60 > now) return cachedToken.token;
 	// 同時リクエストでの二重取得を防ぐ
 	if (inflightToken != null) return inflightToken;
-	inflightToken = fetchAccessToken(sa, now).finally(() => { inflightToken = null; });
+	inflightToken = (async () => {
+		if (tokenCache != null) {
+			try {
+				const raw = await tokenCache.get(KV_TOKEN_KEY);
+				if (raw != null) {
+					const parsed = JSON.parse(raw) as { token?: string; expiresAt?: number };
+					if (typeof parsed.token === 'string' && typeof parsed.expiresAt === 'number' && parsed.expiresAt - 60 > now) {
+						cachedToken = { token: parsed.token, expiresAt: parsed.expiresAt };
+						return parsed.token;
+					}
+				}
+			} catch { /* KV キャッシュ読み出し失敗時は OAuth へフォールバック */ }
+		}
+		return fetchAccessToken(sa, now, tokenCache, waitUntil);
+	})().finally(() => { inflightToken = null; });
 	return inflightToken;
 }
 
-async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string> {
-
-	const header = b64url(new TextEncoder().encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
-	const claims = b64url(new TextEncoder().encode(JSON.stringify({
+async function fetchAccessToken(
+	sa: ServiceAccount,
+	now: number,
+	tokenCache?: TokenCache,
+	waitUntil?: (p: Promise<unknown>) => void,
+): Promise<string> {
+	const header = b64url(te.encode(JSON.stringify({ alg: 'RS256', typ: 'JWT' })));
+	const claims = b64url(te.encode(JSON.stringify({
 		iss: sa.client_email,
 		scope: 'https://www.googleapis.com/auth/firebase.messaging',
 		aud: sa.token_uri,
@@ -54,12 +93,9 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 	})));
 	const signingInput = `${header}.${claims}`;
 
-	const key = await crypto.subtle.importKey(
-		'pkcs8', pemToPkcs8(sa.private_key) as BufferSource,
-		{ name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign'],
-	);
+	const key = await importSigningKey(sa.private_key);
 	const signature = new Uint8Array(
-		await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(signingInput)),
+		await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, te.encode(signingInput)),
 	);
 	const jwt = `${signingInput}.${b64url(signature)}`;
 
@@ -70,10 +106,18 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 			grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
 			assertion: jwt,
 		}),
+		signal: AbortSignal.timeout(10_000),
 	});
 	if (!res.ok) throw new Error(`token endpoint returned ${res.status}: ${await res.text()}`);
 	const json = await res.json<{ access_token: string; expires_in: number }>();
-	cachedToken = { token: json.access_token, expiresAt: now + json.expires_in };
+	const expiresAt = now + json.expires_in;
+	cachedToken = { token: json.access_token, expiresAt };
+	if (tokenCache != null && json.expires_in > 120) {
+		const ttl = Math.max(60, json.expires_in - 60);
+		const putP = tokenCache.put(KV_TOKEN_KEY, JSON.stringify(cachedToken), { expirationTtl: ttl }).catch(() => {});
+		if (waitUntil != null) waitUntil(putP);
+		else await putP;
+	}
 	return json.access_token;
 }
 
@@ -182,7 +226,7 @@ function antennaPhrase(a: Record<string, any>, s: NotificationStyle): Phrase {
  * - title='server'/'self'/'serverSelf'/'app': タイトル=サーバー名など、whoPhrase が本文側へ移る。
  *   detail='full' で「whoPhrase: text」、'name' で whoPhrase、'none' で定型文のみ
  */
-export function buildNotification(payloadJson: string, styleInput?: NotificationStyle): { title: string; body: string } {
+export function buildNotification(payloadJson: string, styleInput?: NotificationStyle, preParsed?: unknown): { title: string; body: string } {
 	const s: NotificationStyle = { ...DEFAULT_STYLE, ...(styleInput ?? {}) };
 	const server = serverLabel(s);
 	const plainTitle = s.title === 'server' ? (server ?? 'MissRirica')
@@ -192,7 +236,7 @@ export function buildNotification(payloadJson: string, styleInput?: Notification
 		: 'MissRirica';
 	const fallback = { title: plainTitle, body: '新しい通知' };
 	try {
-		const parsed = JSON.parse(payloadJson);
+		const parsed = preParsed !== undefined ? (preParsed as { type?: unknown; body?: Record<string, unknown> } | null) : JSON.parse(payloadJson);
 		const b = parsed?.body;
 		if (b == null || typeof b !== 'object') return fallback;
 		let phrase: Phrase | null;
@@ -244,19 +288,19 @@ function senderUserOf(parsed: any): any {
  * subscriptionId があれば先頭 8 字を前に付ける（同じ端末の複数アカウントに同じ相手からチャットが
  * 届いたとき、別のアカウントの通知を置き換えたり、束が混ざったりしないように）
  */
-export function notificationGroupKey(payloadJson: string, subscriptionId?: string | null): string | null {
-	const key = groupKeyOf(payloadJson);
+export function notificationGroupKey(payloadJson: string, subscriptionId?: string | null, preParsed?: unknown): string | null {
+	const key = groupKeyOf(payloadJson, preParsed);
 	if (key == null) return null;
 	return subscriptionId != null && subscriptionId !== '' ? `${subscriptionId.slice(0, 8)}:${key}` : key;
 }
 
-function groupKeyOf(payloadJson: string): string | null {
+function groupKeyOf(payloadJson: string, preParsed?: unknown): string | null {
 	const safe = (v: unknown) => typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v) ? v : null;
 	try {
-		const parsed = JSON.parse(payloadJson);
+		const parsed = preParsed !== undefined ? (preParsed as { type?: unknown; body?: Record<string, unknown> } | null) : JSON.parse(payloadJson);
 		const b = parsed?.body;
 		if (b == null || typeof b !== 'object') return null;
-		if (parsed.type === 'newChatMessage') {
+		if (parsed?.type === 'newChatMessage') {
 			if (b.toRoomId != null) {
 				const room = safe(b.toRoomId);
 				return room != null ? `chat:room:${room}` : null;
@@ -264,8 +308,8 @@ function groupKeyOf(payloadJson: string): string | null {
 			const from = safe(b.fromUserId);
 			return from != null ? `chat:user:${from}` : null;
 		}
-		if (parsed.type === 'unreadAntennaNote') {
-			const antenna = safe(b.antenna?.id);
+		if (parsed?.type === 'unreadAntennaNote') {
+			const antenna = safe((b.antenna as { id?: unknown } | undefined)?.id);
 			return antenna != null ? `antenna:${antenna}` : null;
 		}
 	} catch { /* JSON でないペイロードはまとめない */ }
@@ -283,12 +327,12 @@ export interface NotificationSender {
  * 通知ペイロードから送り主を取り出す（無ければ null）。アバターは https のみ。
  * チャットは送り主（fromUser）、アンテナはノートの投稿者
  */
-export function extractSender(payloadJson: string): NotificationSender | null {
+export function extractSender(payloadJson: string, preParsed?: unknown): NotificationSender | null {
 	try {
-		const parsed = JSON.parse(payloadJson);
+		const parsed = preParsed !== undefined ? preParsed : JSON.parse(payloadJson);
 		const user = senderUserOf(parsed);
 		if (user == null || typeof user.id !== 'string') return null;
-		const name = typeof user.name === 'string' && user.name !== '' ? user.name
+		const name = typeof user.name === 'string' && user.name.trim() !== '' ? user.name
 			: typeof user.username === 'string' ? `@${user.username}` : '';
 		if (name === '') return null;
 		const sender: NotificationSender = { id: user.id, name };
@@ -313,14 +357,14 @@ export interface NotificationRouting {
  * - ririca_open: 開く先のパス（open.ts。PWA の notificationclick と同じ規則）
  * 本文は載せない（id・種類・ユーザー名だけ。APNs の 4KB に収めるため）
  */
-export function buildRoutingData(payloadJson: string, routing?: NotificationRouting | null): Record<string, string> {
+export function buildRoutingData(payloadJson: string, routing?: NotificationRouting | null, preParsed?: unknown): Record<string, string> {
 	const data: Record<string, string> = {};
 	if (routing != null) {
 		data.ririca_sub = routing.subscriptionId;
-		const receiverId = extractReceiverId(payloadJson);
+		const receiverId = extractReceiverId(payloadJson, preParsed);
 		if (receiverId != null) data.ririca_account = `${routing.instanceUrl}#${receiverId}`;
 	}
-	const openPath = resolveOpenPath(payloadJson);
+	const openPath = resolveOpenPath(payloadJson, preParsed);
 	if (openPath != null) data.ririca_open = openPath;
 	return data;
 }
@@ -332,11 +376,11 @@ export function buildRoutingData(payloadJson: string, routing?: NotificationRout
 // タップの動作には影響しない）
 const PAYLOAD_DATA_BUDGET = 2500;
 
-export function buildDataPayload(payloadJson: string): string {
-	if (new TextEncoder().encode(JSON.stringify(payloadJson)).length <= PAYLOAD_DATA_BUDGET) return payloadJson;
+export function buildDataPayload(payloadJson: string, preParsed?: unknown): string {
+	if (te.encode(JSON.stringify(payloadJson)).length <= PAYLOAD_DATA_BUDGET) return payloadJson;
 	let summary: Record<string, string> = { truncated: '1' };
 	try {
-		const parsed = JSON.parse(payloadJson);
+		const parsed = preParsed !== undefined ? (preParsed as { type?: unknown; userId?: unknown; body?: { type?: unknown } } | null) : JSON.parse(payloadJson);
 		summary = { truncated: '1', type: String(parsed?.body?.type ?? parsed?.type ?? '') };
 		if (typeof parsed?.userId === 'string') summary.userId = parsed.userId;
 	} catch { /* 生ペイロードが JSON でない場合は truncated のみ */ }
@@ -378,43 +422,72 @@ export function buildApnsConfig(imageUrl?: string | null, sender?: NotificationS
  * imageUrl があれば通知画像に設定する（Android はそのまま表示。iOS は
  * mutable-content を立てるので、NSE を追加すれば添付画像として表示できる）。
  */
-export async function sendToFcm(sa: ServiceAccount, fcmToken: string, payloadJson: string, imageUrl?: string | null, style?: NotificationStyle, sender?: NotificationSender | null, routing?: NotificationRouting | null): Promise<FcmSendResult> {
-	const accessToken = await getAccessToken(sa);
-	const { title, body } = buildNotification(payloadJson, style);
+export interface SendToFcmOptions {
+	parsed?: unknown;
+	tokenCache?: TokenCache;
+	waitUntil?: (p: Promise<unknown>) => void;
+}
+
+export async function sendToFcm(
+	sa: ServiceAccount,
+	fcmToken: string,
+	payloadJson: string,
+	imageUrl?: string | null,
+	style?: NotificationStyle,
+	sender?: NotificationSender | null,
+	routing?: NotificationRouting | null,
+	options?: SendToFcmOptions,
+): Promise<FcmSendResult> {
+	const preParsed = options?.parsed;
+	const { title, body } = buildNotification(payloadJson, style, preParsed);
 	// チャット・アンテナは相手・ルーム・アンテナごとにまとめる（Android は同じ tag の通知を置き換える）
-	const groupKey = notificationGroupKey(payloadJson, routing?.subscriptionId);
-
-	// FCM のメッセージ上限（4KB）を超えないよう、大きいペイロードは data を要約に落とす
-	// （通知表示は notification 側で成立し、タップの開く先は ririca_open が持つ）
-	const dataPayload = buildDataPayload(payloadJson);
-
-	const res = await fetch(`https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
-		body: JSON.stringify({
-			message: {
-				token: fcmToken,
-				notification: imageUrl != null ? { title, body, image: imageUrl } : { title, body },
-				// ririca_* は iOS の NSE 用（APNs ペイロードの最上位キーとして届く）。
-				// sender があれば通信通知（アイコン位置に送り主のアバター）、image は添付画像
-				data: {
-					payload: dataPayload,
-					// 通知タップで受け取ったアカウントに切り替えて該当の画面を開くための値（シェルが読む）
-					...buildRoutingData(payloadJson, routing),
-					...(imageUrl != null ? { ririca_image: imageUrl } : {}),
-					...(sender != null ? {
-						ririca_sender_id: sender.id,
-						ririca_sender_name: sender.name,
-						...(sender.avatarUrl != null ? { ririca_sender_avatar: sender.avatarUrl } : {}),
-					} : {}),
-				},
-				android: groupKey != null ? { priority: 'HIGH', notification: { tag: groupKey } } : { priority: 'HIGH' },
-				apns: buildApnsConfig(imageUrl, sender, groupKey),
+	const groupKey = notificationGroupKey(payloadJson, routing?.subscriptionId, preParsed);
+	const dataPayload = buildDataPayload(payloadJson, preParsed);
+	const messageBody = JSON.stringify({
+		message: {
+			token: fcmToken,
+			notification: imageUrl != null ? { title, body, image: imageUrl } : { title, body },
+			// ririca_* は iOS の NSE 用（APNs ペイロードの最上位キーとして届く）。
+			// sender があれば通信通知（アイコン位置に送り主のアバター）、image は添付画像
+			data: {
+				payload: dataPayload,
+				// 通知タップで受け取ったアカウントに切り替えて該当の画面を開くための値（シェルが読む）
+				...buildRoutingData(payloadJson, routing, preParsed),
+				...(imageUrl != null ? { ririca_image: imageUrl } : {}),
+				...(sender != null ? {
+					ririca_sender_id: sender.id,
+					ririca_sender_name: sender.name,
+					...(sender.avatarUrl != null ? { ririca_sender_avatar: sender.avatarUrl } : {}),
+				} : {}),
 			},
-		}),
+			android: groupKey != null ? { priority: 'HIGH', notification: { tag: groupKey } } : { priority: 'HIGH' },
+			apns: buildApnsConfig(imageUrl, sender, groupKey),
+		},
 	});
 
-	if (res.ok) return { ok: true, unregistered: false };
+	const endpoint = `https://fcm.googleapis.com/v1/projects/${sa.project_id}/messages:send`;
+	const postFcm = async (accessToken: string) => fetch(endpoint, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${accessToken}` },
+		body: messageBody,
+		signal: AbortSignal.timeout(10_000),
+	});
+
+	let accessToken = await getAccessToken(sa, options?.tokenCache, options?.waitUntil);
+	let res = await postFcm(accessToken);
+	// 401 はトークン失効の可能性があるので、キャッシュを破棄して 1 回だけ再取得・再送する
+	if (res.status === 401) {
+		await res.body?.cancel();
+		invalidateTokenCache();
+		if (options?.tokenCache?.delete != null) await options.tokenCache.delete(KV_TOKEN_KEY).catch(() => {});
+		accessToken = await getAccessToken(sa, options?.tokenCache, options?.waitUntil);
+		res = await postFcm(accessToken);
+	}
+
+	if (res.ok) {
+		await res.body?.cancel();
+		return { ok: true, unregistered: false };
+	}
 	if (res.status === 401) invalidateTokenCache();
 	const text = await res.text();
 	// 掃除対象は「トークン失効」だけに絞る（設定ミス等の NOT_FOUND で購読を道連れにしない）

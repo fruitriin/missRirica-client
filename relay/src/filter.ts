@@ -58,13 +58,17 @@ const SILENT_EVENT_TYPES = new Set([
  * - チャット・アンテナは chat / antenna が false のときだけ止める（types は見ない）
  * - 壊れたペイロードは従来どおり送る側（buildNotification が既定文言にする）
  */
-export function shouldDeliver(filters: NotificationFilters | undefined, payloadJson: string): boolean {
+export function shouldDeliver(filters: NotificationFilters | undefined, payloadJson: string, preParsed?: unknown): boolean {
 	if (filters?.enabled === false) return false;
 	let parsed: { type?: unknown; body?: { type?: unknown } } | null = null;
-	try {
-		parsed = JSON.parse(payloadJson);
-	} catch {
-		return true;
+	if (preParsed !== undefined) {
+		parsed = (preParsed != null && typeof preParsed === 'object') ? preParsed as { type?: unknown; body?: { type?: unknown } } : null;
+	} else {
+		try {
+			parsed = JSON.parse(payloadJson);
+		} catch {
+			return true;
+		}
 	}
 	if (typeof parsed?.type === 'string' && SILENT_EVENT_TYPES.has(parsed.type)) {
 		return false;

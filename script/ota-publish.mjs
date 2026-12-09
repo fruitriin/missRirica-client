@@ -62,6 +62,12 @@ function serverUrl() {
 	return fail('送り先を --local（wrangler dev）か --remote（本番）か --server <URL> で指定してください');
 }
 
+function filesBaseUrl() {
+	const cdn = value('--cdn') ?? process.env.OTA_CDN_URL;
+	if (cdn != null && cdn.trim() !== '') return cdn.trim().replace(/\/$/, '');
+	return null;
+}
+
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 
 async function admin(method, path, body, contentType = 'application/json') {
@@ -202,6 +208,7 @@ async function publish() {
 	let signedNow = 0;
 	const started = Date.now();
 	const unknownDirs = new Set();
+	const cdnBase = filesBaseUrl();
 	for (const path of walkFiles(staging)) {
 		const m = /^vite\/([^/]+)\//.exec(path);
 		const group = m != null ? m[1] : 'shell';
@@ -220,7 +227,10 @@ async function publish() {
 			signedNow++;
 		}
 		files.set(sha, abs);
-		(groups[group] ??= []).push({ file_name: path, file_hash: fileHash, download_url: `${base}/files/${sha}?k=${keys.keyId}`, file_size: plain.length, sha });
+		const downloadUrl = cdnBase != null
+			? `${cdnBase}/files/${keys.keyId}/${sha}`
+			: `${base}/files/${sha}?k=${keys.keyId}`;
+		(groups[group] ??= []).push({ file_name: path, file_hash: fileHash, download_url: downloadUrl, file_size: plain.length, sha });
 	}
 	writeFileSync(cachePath, JSON.stringify(cache));
 	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
