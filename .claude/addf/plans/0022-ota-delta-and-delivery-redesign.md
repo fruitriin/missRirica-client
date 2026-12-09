@@ -92,11 +92,21 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 
 ## 完了条件
 
-- [x] 項目1: `misskey4ririca`（`ririca/standalone-frontend` `56fff6a193`）に `FRONTEND_STABLE_CHUNKS=1` を追加し、`MkPostForm.vue` 1 行変更の A/B 実測で差分 **349 ファイル（3,788 KB）→ 1 ファイル（681 KB、−99.7% / −82.0%）** を確認。安全対策として `release/2.0.4`（`8a66e79`）に版・OTA 切替時の WebView HTTP キャッシュ掃除（iOS `ViewController.swift` / Android `MainActivity.java`）を実装済み（30 本への cherry-pick・ビルド反映は次回 variant 再構築時に実施）
-- [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212`・本番デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋オフライン時フォールバック）を実装・全テスト通過
+- [x] 項目1: `misskey4ririca`（`ririca/standalone-frontend` `56fff6a193` + `c48fd719d4`、未 push）に `FRONTEND_STABLE_CHUNKS=1` を追加し、`MkPostForm.vue` 1 行変更の A/B 実測で差分 **349 ファイル（3,788 KB）→ 1 ファイル（681 KB、−99.7% / −82.0%）** を確認（注: `node_modules/.pnpm/vue@x.y.z/...` 等を含むチャンクは依存パッケージの版が上がると名前が変わる）。安全対策として `release/2.0.4`（`8a66e79`）に版・OTA 切替時の WebView HTTP キャッシュ掃除（iOS `ViewController.swift` / Android `MainActivity.java`）を実装済み。**push・OTA 適用前に iOS シミュレータで同一プロセス内の版切替による WebContent メモリキャッシュ消去を実証する**
+- [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212`・本番 `missririca-updater` Version ID `a1612ead-9a9f-4d85-be67-92acdd2cb308` デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋オフライン時フォールバック）を実装・全テスト通過
 - [x] 項目3: オーナー判断により現状維持でクローズ（全クライアント共通領域に 1 コピーのみのため同梱維持）
 - [ ] 項目4: `RIRICA_FRONTEND_ONLY_BUILD=1` でのビルド成果物が従来と一致し時間が短くなることを io・2026.3.2・mewl・signalsky・juice で実測してから既定化
-- [ ] fork の `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信 <!-- human-judgment -->
+- [ ] iOS シミュレータでの同一プロセス内メモリキャッシュ消去実証 → fork `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信 <!-- human-judgment -->
+
+## 一次実測ログ（2026-12-09）
+
+- **項目 1（`misskey` `ririca-main-2025.12.2`、`MkPostForm.vue` 1 行変更、全 394 チャンク）**:
+  - `FRONTEND_STABLE_CHUNKS=1`: build 1 = 13.0s / build 2 = 13.1s、`sameNameAndHash: 393, sameNameDiffHash: 1, added: 0, removed: 0, changedFiles: 1, changedKB: 680.5`
+  - Baseline OFF: build 1 = 12.8s / build 2 = 12.6s、`sameNameAndHash: 45, sameNameDiffHash: 0, added: 349, removed: 349, changedFiles: 349, changedKB: 3788.2`
+- **項目 2（`node script/ota-publish.mjs publish --local --plain --dry-run --variants 2026.11.1,juice,square`）**:
+  - `2026.11.1`: 1,720 ファイル・19.1 MB（`ja-JP` のみ 7.7 MB / 言語: `en-US,ja-JP,ja-KS`）
+  - `juice`: 2,001 ファイル・55.7 MB（`ja-JP` のみ 41.6 MB、うち `GeneralUser-GS.sf2` 32.3 MB 込み）
+  - `square`: 794 ファイル・8.6 MB（`ja-JP` のみ 8.2 MB）
 
 ## AI 実装時間見積もり
 

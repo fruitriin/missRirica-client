@@ -59,7 +59,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run lint` — ESLint（`script/`・`src/`・`test/`）
 - `npm test` — シェルの node:test（`test/shell/`。variant の判定の表など）
 - 更新サーバー（`updater/`）: `cd updater && npm test`（vitest）/ `npm run typecheck`
-- 埋め込みの中継ページ（`embed/`、Cloudflare Workers。URL: https://missririca-embed.riinsworkspace.workers.dev）:
+- 埋め込みの中継ページ（`embed/`、Cloudflare Workers。本番: https://ririca.riinswork.space/yt/*・旧 workers.dev 併設: https://missririca-embed.riinsworkspace.workers.dev）:
   `cd embed && npm test`（node --test、依存なし）/ `npm run deploy`。YouTube の埋め込みの Referer 対策で、
   シェルの `src/shell/embed-relay.js` が埋め込みの src をここへ書き換える。動画 ID とプレイヤー引数の許可リストだけを受け取り、
   ログを残さない（observability 無効）。許可リストはシェルと中継ページの両方に持つので、変えるときは両方を直す
@@ -86,7 +86,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `127.0.0.1 dev1.localhost` を追記 → `adb reverse tcp:3080 tcp:3080`。
   平文 HTTP は `res/xml/network_security_config.xml`（localhost + サブドメイン）が許可する
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
-- push 中継（`relay/`、Cloudflare Workers。URL: https://missririca-push-relay.riinsworkspace.workers.dev）:
+- push 中継（`relay/`、Cloudflare Workers。本番: https://ririca.riinswork.space/subscriptions・/push/*、旧 workers.dev 併設: https://missririca-push-relay.riinsworkspace.workers.dev。購読 endpoint が各 Misskey サーバー DB に残るため `ririca.riinswork.space` は手放さない前提で運用し、既存購読のため workers.dev も残す）:
   `cd relay && npm test`（RFC 8291 テストベクタ等）/ `npm run deploy` / `npm run tail`。
   FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）。
   本番 relay は SSRF 防御のため `localhost` / プライベート IP / `http://` の `instanceUrl` を 400 で拒否する。ローカル開発インスタンスで push 購読を検証する場合は `cd relay && npx wrangler dev --env dev`（`ALLOW_LOCAL_DEV=true`）を使う

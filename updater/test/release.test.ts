@@ -184,6 +184,13 @@ describe('validateRelease', () => {
 		const zeroFiles = release('2.0.1+ota.20261204.1');
 		zeroFiles.variants['2026.11.1'].commonPart = { part: sha('1'), files: 0, bytes: 0 };
 		expect('error' in validateRelease(zeroFiles)).toBe(true);
+		const mismatch = release('2.0.1+ota.20261204.1');
+		mismatch.variants['2026.11.1'] = {
+			...mismatch.variants['2026.11.1'],
+			commonPart: { part: sha('1'), files: 1, bytes: 10 },
+			langParts: { 'ja-JP': { part: sha('2'), files: 1, bytes: 10 } },
+		};
+		expect('error' in validateRelease(mismatch)).toBe(true);
 	});
 });
 

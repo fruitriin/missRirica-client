@@ -263,6 +263,13 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 			}
 			if (Object.keys(parsedLangs).length > 0) langParts = parsedLangs;
 		}
+		if (langParts !== undefined) {
+			const splitFiles = (commonPart?.files ?? 0) + Object.values(langParts).reduce((n, p) => n + p.files, 0);
+			const splitBytes = (commonPart?.bytes ?? 0) + Object.values(langParts).reduce((n, p) => n + p.bytes, 0);
+			if (splitFiles !== part.files || splitBytes !== part.bytes) {
+				return { error: `split part totals mismatch: ${name}` };
+			}
+		}
 		variants[name] = {
 			...part,
 			version: ver,

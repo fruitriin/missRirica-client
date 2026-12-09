@@ -447,6 +447,27 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 		await admin('PUT', `/admin/parts/${part.sha}`, part.text, 'application/json');
 		uploadedParts.add(part.sha);
 	});
+	// CDN を使う公開では、版を登録する前に実ファイル 1 件で TLS・経路・CORS を確認する（壊れた CDN URL を全端末へ配らない）
+	if (cdnBase != null) {
+		const sampleSha = files.keys().next().value;
+		if (sampleSha != null) {
+			const probeUrl = `${cdnBase}/files/${keys.keyId}/${sampleSha}`;
+			let probeRes;
+			try {
+				probeRes = await fetch(probeUrl, {
+					method: 'HEAD',
+					headers: { Origin: 'capacitor://localhost' },
+					signal: AbortSignal.timeout(15_000),
+				});
+			} catch (err) {
+				fail(`CDN 事前疎通チェックに失敗しました（${probeUrl}）: ${String(err?.message ?? err)}`);
+			}
+			const acao = probeRes.headers.get('access-control-allow-origin');
+			if (!probeRes.ok || (acao !== '*' && acao !== 'capacitor://localhost')) {
+				fail(`CDN 事前疎通チェックに失敗しました（${probeUrl} → HTTP ${probeRes.status}, ACAO=${String(acao)}）。ドメイン・CORS を確認するか --no-cdn を指定してください`);
+			}
+		}
+	}
 	await admin('PUT', `/admin/releases/${encodeURIComponent(version)}`, release);
 	console.log(`版 ${version} を ${release.channel} に出しました`);
 

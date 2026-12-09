@@ -9,7 +9,7 @@
 
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
-| 最高 | - | [0020-codebase-optimization.md](.claude/addf/plans/0020-codebase-optimization.md) | 完了（2026-12-09。Phase 1〜5 実装・Opus レビュー 5 往復反映・`ririca.riinswork.space` / `ririca-cdn.riinswork.space` 移行＆Workers 3 本デプロイ・不要キャッシュ 19.4 GB 削除まで完了。残: 実機確認・OTA 配信・2.0.4 ストア提出） |
+| 最高 | - | [0020-codebase-optimization.md](.claude/addf/plans/0020-codebase-optimization.md) | 実装・デプロイ完了（2026-12-09。Phase 1〜5 実装・Opus レビュー反映・`ririca.riinswork.space` / `ririca-cdn.riinswork.space` 移行＆Workers 3 本デプロイ・不要キャッシュ 19.4 GB 削除まで完了。残: 実機確認・OTA 配信・2.0.4 提出） |
 | 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱と公開・Capacitor 9（targetSdk 37）・ストア文面の下書き済み。残: 審査アカウントとメモ、スクリーンショット、ストア入力、AAB の内部テスト提出、R8 の実機確認） |
 | 最高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し（misskey-dev の表示バージョン・dev2 でマルチサーバー）、加工 v1、フィーチャー グラフィック、掲載後の追跡） |
 | 高 | - | [0017-self-hosted-live-update.md](.claude/addf/plans/0017-self-hosted-live-update.md) | 実装済み・マージ待ち（2026-12-04。ブランチ feat/live-update。更新サーバー・配信スクリプト・シェルの組み込み・variant の判定の表のデータ化を iOS シミュレータで確認。残: Cloudflare のデプロイと本番の鍵（オーナー確認）、Android と実機の確認、項目 6） |
