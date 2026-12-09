@@ -221,6 +221,14 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 	}
 }
 
+function safeDecode(segment: string): string | null {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return null;
+	}
+}
+
 async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]): Promise<Response> {
 	if (!isAdmin(request, env)) return json(401, { error: 'unauthorized' });
 	const [, kind, a, b] = parts; // parts[0] === 'admin'
@@ -245,7 +253,8 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 		return json(200, { ok: true });
 	}
 	if (kind === 'releases' && request.method === 'PUT' && a != null && b == null) {
-		const version = decodeURIComponent(a);
+		const version = safeDecode(a);
+		if (version == null) return json(400, { error: 'bad_request', message: 'invalid version encoding' });
 		const checked = validateRelease(await request.json().catch(() => null));
 		if ('error' in checked) return json(400, { error: 'bad_request', message: checked.error });
 		if (checked.release.version !== version) return json(400, { error: 'bad_request', message: 'version mismatch' });
@@ -257,7 +266,9 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 		return json(200, { ok: true, release: checked.release.version });
 	}
 	if (kind === 'releases' && request.method === 'POST' && a != null && b != null) {
-		const release = await loadRelease(env, decodeURIComponent(a));
+		const version = safeDecode(a);
+		if (version == null) return json(400, { error: 'bad_request', message: 'invalid version encoding' });
+		const release = await loadRelease(env, version);
 		if (release == null) return json(404, { error: 'not_found' });
 		if (b === 'promote') release.channel = 'production';
 		else if (b === 'withdraw') release.withdrawn = true;
@@ -284,7 +295,11 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 	if (kind === 'config' && a == null) {
 		if (request.method === 'GET') return json(200, await loadConfig(env));
 		if (request.method === 'PUT') {
-			const config = normalizeConfig(await request.json().catch(() => null));
+			const raw = await request.json().catch(() => undefined);
+			if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) {
+				return json(400, { error: 'bad_request', message: 'config must be a JSON object' });
+			}
+			const config = normalizeConfig(raw);
 			await env.UPDATER.put('config', JSON.stringify(config));
 			return json(200, config);
 		}

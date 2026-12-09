@@ -7,7 +7,7 @@
 //   3. Misskey が endpoint（POST /push/:id）へ暗号化ペイロードを送る → 復号 → FCM
 // 購読が消えた/失効したときは 410 を返し、Misskey 側の購読掃除に任せる。
 
-import { decryptWebPush, generateSubscriptionKeys, b64urlDecode } from './webpush';
+import { decryptWebPush, generateSubscriptionKeys, b64urlDecode, MAX_PUSH_BODY_BYTES } from './webpush';
 import { extractSender, sendToFcm, type ServiceAccount } from './fcm';
 import { sanitizeFilters, shouldDeliver, type NotificationFilters } from './filter';
 import { sanitizeStyle, type NotificationStyle } from './style';
@@ -17,6 +17,53 @@ export interface Env {
 	SUBS: KVNamespace;
 	/** service account の JSON（wrangler secret put FCM_SERVICE_ACCOUNT）。未設定なら FCM 送信をスキップしてログのみ */
 	FCM_SERVICE_ACCOUNT?: string;
+	/** ローカル開発ホスト（http://localhost 等）を instanceUrl に許可するか（既定オフ。開発環境のみ 'true'） */
+	ALLOW_LOCAL_DEV?: string;
+}
+
+const encoder = new TextEncoder();
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function timingSafeEqual(a: string, b: string): boolean {
+	const x = encoder.encode(a);
+	const y = encoder.encode(b);
+	let diff = x.length ^ y.length;
+	for (let i = 0; i < Math.max(x.length, y.length); i++) diff |= (x[i] ?? 0) ^ (y[i] ?? 0);
+	return diff === 0;
+}
+
+function isPrivateOrReservedIpv4(host: string): boolean {
+	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(host);
+	if (m == null) return false;
+	const [a, b, c, d] = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])];
+	if (a > 255 || b > 255 || c > 255 || d > 255) return true;
+	if (a === 0 || a === 10 || a === 127 || a >= 224) return true;
+	if (a === 169 && b === 254) return true;
+	if (a === 172 && b >= 16 && b <= 31) return true;
+	if (a === 192 && b === 168) return true;
+	if (a === 100 && b >= 64 && b <= 127) return true;
+	return false;
+}
+
+/** 購読登録の instanceUrl を検証する（SSRF 対策: 本番では https かつ非プライベートホストのみ許可） */
+export function isValidInstanceUrl(instanceUrl: string, allowLocalDev = false): boolean {
+	let u: URL;
+	try {
+		u = new URL(instanceUrl);
+	} catch {
+		return false;
+	}
+	if (u.username !== '' || u.password !== '') return false;
+	const host = u.hostname.toLowerCase();
+	const isLocalDevHost = host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host === '::1'
+		|| host.endsWith('.localhost') || host.endsWith('.test') || host.endsWith('.orb.local');
+	if (u.protocol === 'http:') return allowLocalDev && isLocalDevHost;
+	if (u.protocol !== 'https:') return false;
+	if (allowLocalDev) return true;
+	if (isLocalDevHost || host.endsWith('.local') || host.endsWith('.internal')) return false;
+	if (host.startsWith('[') || host.includes(':')) return false;
+	if (isPrivateOrReservedIpv4(host)) return false;
+	return true;
 }
 
 interface Subscription {
@@ -69,16 +116,8 @@ export default {
 				|| typeof instanceUrl !== 'string' || instanceUrl.length > 2048) {
 				return json(400, { error: 'fcmToken and instanceUrl are required' });
 			}
-			try {
-				const u = new URL(instanceUrl);
-				const localDev = u.protocol === 'http:' && (u.hostname === 'localhost'
-					|| u.hostname === '127.0.0.1' || u.hostname.endsWith('.localhost')
-					|| u.hostname.endsWith('.test') || u.hostname.endsWith('.orb.local'));
-				if (u.protocol !== 'https:' && !localDev) {
-					return json(400, { error: 'instanceUrl must be https (or a local dev host)' });
-				}
-			} catch {
-				return json(400, { error: 'instanceUrl is not a valid URL' });
+			if (!isValidInstanceUrl(instanceUrl, env.ALLOW_LOCAL_DEV === 'true')) {
+				return json(400, { error: 'instanceUrl must be a valid public https URL' });
 			}
 
 			const keys = await generateSubscriptionKeys();
@@ -106,10 +145,12 @@ export default {
 		// 通知フィルタの変更（Plan 0011）。認証は削除と同じ X-Delete-Token（購読作成者のみが知る）
 		if (request.method === 'PATCH' && parts.length === 2 && parts[0] === 'subscriptions') {
 			const id = parts[1];
+			if (!UUID_RE.test(id)) return json(404, { error: 'not found' });
 			const raw = await env.SUBS.get(`sub:${id}`);
 			if (raw == null) return json(404, { error: 'not found' });
 			const sub = JSON.parse(raw) as Subscription;
-			if (request.headers.get('X-Delete-Token') !== sub.deleteToken) {
+			const suppliedToken = request.headers.get('X-Delete-Token') ?? '';
+			if (!timingSafeEqual(suppliedToken, sub.deleteToken)) {
 				return json(403, { error: 'invalid delete token' });
 			}
 			const body = await request.json<{ filters?: unknown; style?: unknown }>().catch(() => null);
@@ -136,10 +177,12 @@ export default {
 
 		if (request.method === 'DELETE' && parts.length === 2 && parts[0] === 'subscriptions') {
 			const id = parts[1];
+			if (!UUID_RE.test(id)) return json(404, { error: 'not found' });
 			const raw = await env.SUBS.get(`sub:${id}`);
 			if (raw == null) return json(404, { error: 'not found' });
 			const sub = JSON.parse(raw) as Subscription;
-			if (request.headers.get('X-Delete-Token') !== sub.deleteToken) {
+			const suppliedToken = request.headers.get('X-Delete-Token') ?? '';
+			if (!timingSafeEqual(suppliedToken, sub.deleteToken)) {
 				return json(403, { error: 'invalid delete token' });
 			}
 			await env.SUBS.delete(`sub:${id}`);
@@ -148,6 +191,11 @@ export default {
 
 		if (request.method === 'POST' && parts.length === 2 && parts[0] === 'push') {
 			const id = parts[1];
+			if (!UUID_RE.test(id)) return new Response(null, { status: 410 });
+			const contentLength = Number(request.headers.get('Content-Length'));
+			if (Number.isFinite(contentLength) && contentLength > MAX_PUSH_BODY_BYTES) {
+				return json(413, { error: 'payload too large' });
+			}
 			const raw = await env.SUBS.get(`sub:${id}`);
 			// 消えた購読には 410 を返し、送信元（Misskey）の購読掃除に任せる
 			if (raw == null) return new Response(null, { status: 410 });
@@ -156,6 +204,9 @@ export default {
 			let payload: string;
 			try {
 				const body = new Uint8Array(await request.arrayBuffer());
+				if (body.byteLength > MAX_PUSH_BODY_BYTES) {
+					return json(413, { error: 'payload too large' });
+				}
 				const plain = await decryptWebPush(body, sub.privateJwk, b64urlDecode(sub.auth));
 				payload = new TextDecoder().decode(plain);
 			} catch (e) {

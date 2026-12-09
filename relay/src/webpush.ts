@@ -61,6 +61,9 @@ function publicRawFromJwk(jwk: JsonWebKey): Uint8Array {
 	return concat(new Uint8Array([0x04]), b64urlDecode(jwk.x), b64urlDecode(jwk.y));
 }
 
+/** RFC 8291 単一レコード WebPush ペイロードの最大サイズ（16 KB） */
+export const MAX_PUSH_BODY_BYTES = 16 * 1024;
+
 /**
  * aes128gcm の WebPush メッセージ本文を復号する。
  * 本文はヘッダ（salt 16B | rs 4B | idlen 1B | keyid=送信者公開鍵 65B）+ 暗号文。
@@ -72,8 +75,10 @@ export async function decryptWebPush(
 	authSecret: Uint8Array,
 ): Promise<Uint8Array> {
 	if (body.length < 21) throw new Error('message too short');
+	if (body.length > MAX_PUSH_BODY_BYTES) throw new Error('message too large');
 	const salt = body.slice(0, 16);
 	const recordSize = new DataView(body.buffer, body.byteOffset + 16, 4).getUint32(0);
+	if (recordSize < 18) throw new Error('invalid record size');
 	const idlen = body[20];
 	const senderPublic = body.slice(21, 21 + idlen);
 	const ciphertext = body.slice(21 + idlen);

@@ -79,8 +79,8 @@ async function fetchAccessToken(sa: ServiceAccount, now: number): Promise<string
 
 /** 相手の表示名（無ければ @username）。stripName ならカスタム絵文字コードを外し、空になれば @username */
 function displayNameOf(user: { name?: unknown; username?: unknown } | null | undefined, stripName: boolean): string {
-	const handle = typeof user?.username === 'string' ? `@${user.username}` : '誰か';
-	let who: string = typeof user?.name === 'string' ? user.name : handle;
+	const handle = typeof user?.username === 'string' && user.username !== '' ? `@${user.username}` : '誰か';
+	let who: string = typeof user?.name === 'string' && user.name.trim() !== '' ? user.name : handle;
 	if (stripName) who = stripEmojiCodes(who) || handle;
 	return who;
 }

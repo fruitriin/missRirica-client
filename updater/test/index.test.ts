@@ -103,6 +103,20 @@ describe('管理 API', () => {
 		const { env, adminToken } = fakeEnv();
 		expect((await call(env, 'PUT', `/admin/files/plain/${sha256('a')}`, 'b', adminToken)).status).toBe(400);
 	});
+	it('PUT /admin/config に壊れた JSON や配列を送ると 400 になり既存設定を消さない', async () => {
+		const { env, adminToken } = fakeEnv();
+		await call(env, 'PUT', '/admin/config', { paused: true, holdBuilds: { ios: ['28'] } }, adminToken);
+		expect((await call(env, 'PUT', '/admin/config', '{broken', adminToken)).status).toBe(400);
+		expect((await call(env, 'PUT', '/admin/config', 'null', adminToken)).status).toBe(400);
+		expect((await call(env, 'PUT', '/admin/config', [], adminToken)).status).toBe(400);
+		const after = await (await call(env, 'GET', '/admin/config', undefined, adminToken)).json();
+		expect(after).toMatchObject({ paused: true, holdBuilds: { ios: ['28'] } });
+	});
+	it('不正なパーセントエンコードの版名は 500 でなく 400 を返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		expect((await call(env, 'PUT', '/admin/releases/%E0%A4%A', {}, adminToken)).status).toBe(400);
+		expect((await call(env, 'POST', '/admin/releases/%E0%A4%A/promote', undefined, adminToken)).status).toBe(400);
+	});
 });
 
 describe('/check', () => {
@@ -174,6 +188,14 @@ describe('/manifest', () => {
 		const { env, adminToken } = fakeEnv();
 		await publish(env, adminToken, '2.0.1+ota.20261204.1');
 		const body = await (await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' })).json() as { variants: string[] };
+		expect(body.variants).toEqual(['2026.11.1']);
+	});
+	it('Object.prototype 名を渡されても 500 にならず既定の variant を返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1');
+		const res = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1', variants: ['toString', 'constructor'] });
+		expect(res.status).toBe(200);
+		const body = await res.json() as { variants: string[] };
 		expect(body.variants).toEqual(['2026.11.1']);
 	});
 	it('取り下げた版・無い版は 404', async () => {

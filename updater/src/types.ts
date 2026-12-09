@@ -61,6 +61,8 @@ export interface Catalog {
 	variants: Record<string, string>;
 	/** variant の判定の表（ririca-assets.json の variantRules。中身はシェルが解釈する） */
 	variantRules?: unknown;
+	/** 署名済みの variantRules（Plan 0019。ota-publish.mjs が署名して載せる） */
+	signedRules?: unknown;
 }
 
 export interface Release {

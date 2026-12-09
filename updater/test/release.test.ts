@@ -112,6 +112,9 @@ describe('selectVariants', () => {
 		expect(selectVariants(r, [])).toEqual(['2026.11.1']);
 		expect(selectVariants(r, 'x')).toEqual(['2026.11.1']);
 	});
+	it('Object.prototype のプロパティ名は variant として扱わない', () => {
+		expect(selectVariants(r, ['toString', 'constructor', 'valueOf', 'hasOwnProperty'])).toEqual(['2026.11.1']);
+	});
 });
 
 describe('normalizeConfig', () => {
@@ -145,5 +148,18 @@ describe('validateRelease', () => {
 	});
 	it('native と版名が食い違えば拒む', () => {
 		expect('error' in validateRelease(release('2.0.1+ota.20261204.1', { native: '2.0.2' }))).toBe(true);
+	});
+	it('catalog.default に Object.prototype 名は使えない', () => {
+		const r = release('2.0.1+ota.20261204.1');
+		r.catalog.default = 'toString';
+		expect('error' in validateRelease(r)).toBe(true);
+	});
+	it('files / bytes が非負整数でない断片を拒む', () => {
+		const bad = release('2.0.1+ota.20261204.1');
+		bad.shell = { part: sha('a'), files: -1, bytes: 100 };
+		expect('error' in validateRelease(bad)).toBe(true);
+		const badVar = release('2.0.1+ota.20261204.1');
+		badVar.variants.mistems = { part: sha('c'), files: 5, bytes: Number.NaN, version: '1' };
+		expect('error' in validateRelease(badVar)).toBe(true);
 	});
 });

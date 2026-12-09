@@ -34,8 +34,15 @@ describe('shouldDeliver', () => {
 		expect(shouldDeliver({ types: ['other'] }, wrap('achievementEarned'))).toBe(true);
 		expect(shouldDeliver({ types: ['mention'] }, wrap('achievementEarned'))).toBe(false);
 	});
-	it('通知以外のイベントは types に関わらず通す', () => {
-		expect(shouldDeliver({ types: [] }, JSON.stringify({ type: 'readAllNotifications' }))).toBe(true);
+	it('readAllNotifications 等のサイレント制御イベントは filters の有無にかかわらず送らない', () => {
+		expect(shouldDeliver(undefined, JSON.stringify({ type: 'readAllNotifications' }))).toBe(false);
+		expect(shouldDeliver({}, JSON.stringify({ type: 'readAllNotifications' }))).toBe(false);
+		expect(shouldDeliver({ types: [] }, JSON.stringify({ type: 'readAllNotifications' }))).toBe(false);
+		expect(shouldDeliver(undefined, JSON.stringify({ type: 'readNotifications' }))).toBe(false);
+		expect(shouldDeliver(undefined, JSON.stringify({ type: 'readAllMessagingMessages' }))).toBe(false);
+	});
+	it('サイレント制御以外の未知イベントは types に関わらず通す', () => {
+		expect(shouldDeliver({ types: [] }, JSON.stringify({ type: 'customServerEvent' }))).toBe(true);
 	});
 	it('JSON でないペイロードは通す（既定文言での表示に任せる）', () => {
 		expect(shouldDeliver({ types: ['mention'] }, 'not json')).toBe(true);

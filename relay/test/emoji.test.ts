@@ -146,4 +146,11 @@ describe('resolveNotificationImage（チャット・アンテナ）', () => {
 	it('readAllNotifications など画像の無い種類は null', async () => {
 		expect(await resolveNotificationImage(JSON.stringify({ type: 'readAllNotifications' }), 'https://example.com', memoryCache())).toBeNull();
 	});
+	it('不正な instanceUrl でも例外にせず null を返す', async () => {
+		expect(await resolveNotificationImage(reactionPayload(':igyo:'), 'not-a-url', memoryCache())).toBeNull();
+	});
+	it('平文 http の画像 URL は採用しない', async () => {
+		const payload = JSON.stringify({ type: 'notification', body: { type: 'mention', user: { avatarUrl: 'http://example.com/avatar.webp' } } });
+		expect(await resolveNotificationImage(payload, 'https://example.com', memoryCache())).toBeNull();
+	});
 });

@@ -56,7 +56,12 @@ export async function resolveCustomEmojiUrl(
 	cache: EmojiCache,
 ): Promise<string | null> {
 	const fullName = host == null ? name : `${name}@${host}`;
-	const origin = new URL(instanceUrl).origin;
+	let origin: string;
+	try {
+		origin = new URL(instanceUrl).origin;
+	} catch {
+		return null;
+	}
 	// リモート絵文字は /api/emoji では引けない（ローカル絵文字専用）。インスタンスの画像ルート
 	// /emoji/<name>@<host>.webp はリモート絵文字もメディアプロキシへ転送して返すのでそれを使う
 	// （2026-12-02 実機でリモート絵文字のリアクション画像が付かなかった）
@@ -74,7 +79,9 @@ export async function resolveCustomEmojiUrl(
 		});
 		if (res.ok) {
 			const body = await res.json<{ url?: unknown }>().catch(() => null);
-			if (typeof body?.url === 'string' && /^https?:\/\//.test(body.url)) resolved = body.url;
+			resolved = httpsUrl(body?.url);
+		} else {
+			await res.body?.cancel();
 		}
 	} catch { /* タイムアウト・ネットワークエラーは画像なしに退避 */ }
 
@@ -91,13 +98,21 @@ export function firstAttachedImageUrl(files: unknown): string | null {
 		if (typeof f.type !== 'string' || !f.type.startsWith('image/')) continue;
 		if (f.isSensitive === true) continue;
 		for (const candidate of [f.thumbnailUrl, f.url]) {
-			if (typeof candidate === 'string' && /^https?:\/\//.test(candidate)) return candidate;
+			const valid = httpsUrl(candidate);
+			if (valid != null) return valid;
 		}
 	}
 	return null;
 }
 
-const httpUrl = (v: unknown): string | null => typeof v === 'string' && /^https?:\/\//.test(v) ? v : null;
+function httpsUrl(v: unknown): string | null {
+	if (typeof v !== 'string' || !v.startsWith('https://')) return null;
+	try {
+		return new URL(v).protocol === 'https:' ? v : null;
+	} catch {
+		return null;
+	}
+}
 
 /**
  * 通知に添える画像の URL を決める。
@@ -134,10 +149,10 @@ export async function resolveNotificationImage(
 	if (body == null || typeof body !== 'object') return null;
 
 	if (parsed?.type === 'newChatMessage') {
-		return firstAttachedImageUrl(body.file != null ? [body.file] : null) ?? httpUrl(body.fromUser?.avatarUrl);
+		return firstAttachedImageUrl(body.file != null ? [body.file] : null) ?? httpsUrl(body.fromUser?.avatarUrl);
 	}
 	if (parsed?.type === 'unreadAntennaNote') {
-		return firstAttachedImageUrl(body.note?.files) ?? httpUrl(body.note?.user?.avatarUrl);
+		return firstAttachedImageUrl(body.note?.files) ?? httpsUrl(body.note?.user?.avatarUrl);
 	}
 	if (parsed?.type !== 'notification') return null;
 
@@ -149,5 +164,5 @@ export async function resolveNotificationImage(
 	}
 
 	// ノートに画像が添付されていれば、その画像（サムネイル優先）を出す
-	return firstAttachedImageUrl(body.note?.files) ?? httpUrl(body.user?.avatarUrl);
+	return firstAttachedImageUrl(body.note?.files) ?? httpsUrl(body.user?.avatarUrl);
 }

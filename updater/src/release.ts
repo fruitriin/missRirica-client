@@ -137,14 +137,16 @@ function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Relea
  */
 export function selectVariants(release: Release, requested: unknown): string[] {
 	const names = Array.isArray(requested) ? requested.filter(isVariantName) : [];
-	const picked = [...new Set(names)].filter((n) => release.variants[n] != null).sort();
-	if (picked.length === 0 && release.variants[release.catalog.default] != null) picked.push(release.catalog.default);
+	const picked = [...new Set(names)].filter((n) => Object.hasOwn(release.variants, n)).sort();
+	if (picked.length === 0 && Object.hasOwn(release.variants, release.catalog.default)) picked.push(release.catalog.default);
 	return picked;
 }
 
+const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+
 /** 管理 API で受け取った版のメタデータを検証する。問題があれば理由を返す */
 export function validateRelease(raw: unknown): { release: Release } | { error: string } {
-	if (raw == null || typeof raw !== 'object') return { error: 'release must be an object' };
+	if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'release must be an object' };
 	const r = raw as Release;
 	const parsed = parseVersion(r.version);
 	if (parsed == null) return { error: `invalid version: ${String(r.version)}` };
@@ -152,15 +154,42 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 	if (r.channel !== 'beta' && r.channel !== 'production') return { error: 'channel must be beta or production' };
 	if (!isKeyId(r.keyId)) return { error: 'invalid keyId' };
 	if (r.keyId !== 'plain' && (typeof r.sessionKey !== 'string' || !r.sessionKey.includes(':'))) return { error: 'sessionKey required' };
-	const checkPart = (p: unknown) => p != null && typeof p === 'object' && isSha256((p as { part?: unknown }).part);
-	if (!checkPart(r.shell)) return { error: 'invalid shell part' };
-	if (r.variants == null || typeof r.variants !== 'object') return { error: 'variants must be an object' };
+	const parsePart = (p: unknown): { part: string; files: number; bytes: number } | null => {
+		if (p == null || typeof p !== 'object' || Array.isArray(p)) return null;
+		const o = p as { part?: unknown; files?: unknown; bytes?: unknown };
+		if (!isSha256(o.part) || !isNonNegInt(o.files) || !isNonNegInt(o.bytes)) return null;
+		return { part: o.part, files: o.files, bytes: o.bytes };
+	};
+	const shell = parsePart(r.shell);
+	if (shell == null) return { error: 'invalid shell part' };
+	if (r.variants == null || typeof r.variants !== 'object' || Array.isArray(r.variants)) return { error: 'variants must be an object' };
+	const variants: Release['variants'] = {};
 	for (const [name, v] of Object.entries(r.variants)) {
-		if (!isVariantName(name) || !checkPart(v)) return { error: `invalid variant: ${name}` };
+		const part = parsePart(v);
+		const ver = (v as { version?: unknown } | null)?.version;
+		if (!isVariantName(name) || part == null || typeof ver !== 'string' || ver === '') {
+			return { error: `invalid variant: ${name}` };
+		}
+		variants[name] = { ...part, version: ver };
 	}
-	if (r.catalog == null || typeof r.catalog.default !== 'string' || r.variants[r.catalog.default] == null) {
+	if (r.catalog == null || typeof r.catalog !== 'object' || Array.isArray(r.catalog)
+		|| typeof r.catalog.default !== 'string' || !Object.hasOwn(variants, r.catalog.default)) {
 		return { error: 'catalog.default must be one of variants' };
 	}
+	if (r.catalog.variants == null || typeof r.catalog.variants !== 'object' || Array.isArray(r.catalog.variants)) {
+		return { error: 'catalog.variants must be an object' };
+	}
+	const catalogVariants: Record<string, string> = {};
+	for (const [name, ver] of Object.entries(r.catalog.variants)) {
+		if (!isVariantName(name) || typeof ver !== 'string') return { error: `invalid catalog variant: ${name}` };
+		catalogVariants[name] = ver;
+	}
+	const catalog: Release['catalog'] = {
+		default: r.catalog.default,
+		variants: catalogVariants,
+		...(r.catalog.variantRules !== undefined ? { variantRules: r.catalog.variantRules } : {}),
+		...(r.catalog.signedRules !== undefined ? { signedRules: r.catalog.signedRules } : {}),
+	};
 	return {
 		release: {
 			version: r.version,
@@ -170,9 +199,9 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 			publishedAt: typeof r.publishedAt === 'string' ? r.publishedAt : new Date().toISOString(),
 			keyId: r.keyId,
 			sessionKey: r.keyId === 'plain' ? null : r.sessionKey,
-			shell: r.shell,
-			variants: r.variants,
-			catalog: r.catalog,
+			shell,
+			variants,
+			catalog,
 		},
 	};
 }
