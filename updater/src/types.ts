@@ -53,6 +53,10 @@ export interface PartRef {
 export interface VariantRef extends PartRef {
 	/** variant の frontend の版（ririca-assets.json の variants[name].version） */
 	version: string;
+	/** 言語に依存しない共通ファイルの断片（Plan 0022 項目 2。未設定の旧版は part のみで配信する） */
+	commonPart?: PartRef;
+	/** 言語ディレクトリごとの断片（キーは ja-JP / en-US / ja-KS 等） */
+	langParts?: Record<string, PartRef>;
 }
 
 /** 端末が variant を選ぶための情報（/check で返す。ririca-assets.json から作る） */

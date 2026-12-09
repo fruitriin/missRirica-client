@@ -299,7 +299,10 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 	if (assets.shellVersion !== version || assets.updater?.url !== base) fail('組んだ ririca-assets.json の版か更新サーバーの URL が合いません');
 
 	// 2. ハッシュと署名（署名は平文の sha256 ごとに覚えておく。鍵と IV が固定なので結果は毎回同じ）
+	const LANG_DIR_RE = /^vite\/[^/]+\/([a-z]{2,3}-[A-Z]{2,3})\//;
 	const groups = { shell: [] };
+	const variantCommonGroups = {};
+	const variantLangGroups = {};
 	const files = new Map(); // sha → 絶対パス（上げるときに読む）
 	const freshEncrypted = new Map(); // 今回新しく暗号化した分は二重暗号化を避けて再利用する
 	let signedNow = 0;
@@ -333,22 +336,62 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 		const downloadUrl = cdnBase != null
 			? `${cdnBase}/files/${keys.keyId}/${sha}`
 			: `${base}/files/${sha}?k=${keys.keyId}`;
-		(groups[group] ??= []).push({ file_name: path, file_hash: fileHash, download_url: downloadUrl, file_size: plain.length, sha });
+		const entry = { file_name: path, file_hash: fileHash, download_url: downloadUrl, file_size: plain.length, sha };
+		(groups[group] ??= []).push(entry);
+		if (group !== 'shell') {
+			const langMatch = LANG_DIR_RE.exec(path);
+			if (langMatch != null) {
+				const lang = langMatch[1];
+				((variantLangGroups[group] ??= {})[lang] ??= []).push(entry);
+			} else {
+				(variantCommonGroups[group] ??= []).push(entry);
+			}
+		}
 	}
 	writeJsonAtomic(cachePath, cache);
 	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
 	console.log(`ファイル ${files.size} 種（新しく署名 ${signedNow} 件、${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
 
-	const parts = {};
-	for (const [name, entries] of Object.entries(groups)) {
+	const buildPart = (entries) => {
 		const text = entries.map(({ file_name, file_hash, download_url, file_size }) => JSON.stringify({ file_name, file_hash, download_url, file_size })).join(',');
-		parts[name] = { text, sha: sha256(text), files: entries.length, bytes: entries.reduce((n, e) => n + e.file_size, 0) };
+		return { text, sha: sha256(text), files: entries.length, bytes: entries.reduce((n, e) => n + e.file_size, 0) };
+	};
+	const parts = {};
+	const allPartsBySha = new Map();
+	const registerPart = (part) => {
+		allPartsBySha.set(part.sha, part);
+		return part;
+	};
+	for (const [name, entries] of Object.entries(groups)) {
+		parts[name] = registerPart(buildPart(entries));
 	}
 	const variantNames = Object.keys(assets.variants);
 	for (const name of variantNames) if (parts[name] == null) fail(`variant ${name} のファイルがありません`);
+	const variantSplitMeta = {};
+	for (const name of variantNames) {
+		const langMap = variantLangGroups[name];
+		const langKeys = langMap != null ? Object.keys(langMap).sort() : [];
+		if (langKeys.length === 0) continue;
+		const commonEntries = variantCommonGroups[name] ?? [];
+		const commonPartObj = commonEntries.length > 0 ? registerPart(buildPart(commonEntries)) : null;
+		const langPartRefs = {};
+		for (const lang of langKeys) {
+			const lp = registerPart(buildPart(langMap[lang]));
+			langPartRefs[lang] = { part: lp.sha, files: lp.files, bytes: lp.bytes };
+		}
+		variantSplitMeta[name] = {
+			...(commonPartObj != null ? { commonPart: { part: commonPartObj.sha, files: commonPartObj.files, bytes: commonPartObj.bytes } } : {}),
+			langParts: langPartRefs,
+		};
+	}
 	console.log(`  shell: ${parts.shell.files} ファイル・${mb(parts.shell.bytes)}・manifest の断片 ${mb(parts.shell.text.length)}`);
 	for (const name of variantNames) {
-		console.log(`  ${name}: ${parts[name].files} ファイル・${mb(parts[name].bytes)}・manifest の断片 ${mb(parts[name].text.length)}`);
+		const split = variantSplitMeta[name];
+		const jaBytes = split?.langParts?.['ja-JP'] != null
+			? (split.commonPart?.bytes ?? 0) + split.langParts['ja-JP'].bytes
+			: null;
+		const langNote = jaBytes != null ? `（ja-JP のみ ${mb(jaBytes)} / 言語: ${Object.keys(split.langParts).join(',')}）` : '';
+		console.log(`  ${name}: ${parts[name].files} ファイル・${mb(parts[name].bytes)}・manifest の断片 ${mb(parts[name].text.length)}${langNote}`);
 	}
 	const avgVariant = variantNames.reduce((n, v) => n + parts[v].text.length, 0) / variantNames.length;
 	const all = parts.shell.text.length + variantNames.reduce((n, v) => n + parts[v].text.length, 0);
@@ -363,7 +406,11 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 		sessionKey: keys.sessionKey,
 		shell: { part: parts.shell.sha, files: parts.shell.files, bytes: parts.shell.bytes },
 		variants: Object.fromEntries(variantNames.map((name) => [name, {
-			part: parts[name].sha, files: parts[name].files, bytes: parts[name].bytes, version: assets.variants[name].version,
+			part: parts[name].sha,
+			files: parts[name].files,
+			bytes: parts[name].bytes,
+			version: assets.variants[name].version,
+			...(variantSplitMeta[name] ?? {}),
 		}])),
 		catalog: {
 			default: assets.default,
@@ -395,7 +442,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 	for (const sha of files.keys()) uploadedShas.add(sha);
 	console.log(`ファイルを上げました: ${missing.length} 件・${mb(uploadedBytes)}（R2 にあった ${files.size - missing.length} 件は上げていません）`);
 
-	const partsToUpload = Object.values(parts).filter((part) => !uploadedParts.has(part.sha));
+	const partsToUpload = [...allPartsBySha.values()].filter((part) => !uploadedParts.has(part.sha));
 	await forEachLimit(partsToUpload, 8, async (part) => {
 		await admin('PUT', `/admin/parts/${part.sha}`, part.text, 'application/json');
 		uploadedParts.add(part.sha);

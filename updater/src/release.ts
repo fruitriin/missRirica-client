@@ -1,12 +1,14 @@
 // 版の選び方（/check）と、版名・設定の検証。KV や R2 に触らない純粋な関数だけを置く
 
-import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type Platform, type Release, type StoreInfo, type UpdaterConfig } from './types';
+import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type PartRef, type Platform, type Release, type StoreInfo, type UpdaterConfig } from './types';
 
 /** 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1） */
 const VERSION_RE = /^(\d+\.\d+\.\d+)\+ota\.(\d{8})\.(\d{1,4})$/;
 const NATIVE_RE = /^\d+\.\d+\.\d+$/;
 /** variant 名（frontends/<flavor> の名前。build-shell の制約と同じく英数字・ドット・ハイフン） */
 const VARIANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/;
+/** 同梱・配信する言語コード（例: ja-JP, en-US, ja-KS） */
+const LANG_RE = /^[a-z]{2,3}-[A-Z]{2,3}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const BUILD_RE = /^[0-9]{1,10}$/;
 
@@ -18,6 +20,7 @@ export function parseVersion(version: string): { native: string; date: string; n
 
 export const isNativeVersion = (v: unknown): v is string => typeof v === 'string' && NATIVE_RE.test(v);
 export const isVariantName = (v: unknown): v is string => typeof v === 'string' && VARIANT_RE.test(v) && !v.includes('..');
+export const isLangCode = (v: unknown): v is string => typeof v === 'string' && LANG_RE.test(v);
 export const isSha256 = (v: unknown): v is string => typeof v === 'string' && SHA256_RE.test(v);
 export const isBuild = (v: unknown): v is string => typeof v === 'string' && BUILD_RE.test(v);
 export const isPlatform = (v: unknown): v is Platform => v === 'ios' || v === 'android';
@@ -151,6 +154,65 @@ export function selectVariants(release: Release, requested: unknown): string[] {
 	return picked;
 }
 
+/**
+ * /manifest で連結する断片を決める（Plan 0022 項目 2）。
+ * - requestedLangs が未指定・空のときは従来の全言語入り断片を返す（2.0.2・2.0.3 シェルとの後方互換）
+ * - requestedLangs が指定され、variant に langParts があるときは共通断片＋要求言語だけを返す
+ *   （要求言語が 1 つも一致しないときは ja-JP → en-US → 先頭言語にフォールバックし、0 言語を防ぐ）
+ * - 要求言語が variant の全言語をカバーする場合は結合済みの従来断片 1 つを使い R2 読み出しを減らす
+ */
+export function selectManifestParts(
+	release: Release,
+	variants: string[],
+	requestedLangs: unknown,
+): { refs: PartRef[]; langs: string[] | null } {
+	const wanted = Array.isArray(requestedLangs) ? [...new Set(requestedLangs.filter(isLangCode))].sort() : [];
+	if (wanted.length === 0) {
+		return { refs: [release.shell, ...variants.map((n) => release.variants[n])], langs: null };
+	}
+	const refs: PartRef[] = [release.shell];
+	const includedLangs = new Set<string>();
+	let usedLangSplit = false;
+	for (const name of variants) {
+		const vr = release.variants[name];
+		const availLangs = vr.langParts != null ? Object.keys(vr.langParts).sort() : [];
+		if (availLangs.length === 0) {
+			refs.push(vr);
+			continue;
+		}
+		usedLangSplit = true;
+		let matched = wanted.filter((l) => Object.hasOwn(vr.langParts!, l));
+		if (matched.length === 0) {
+			matched = Object.hasOwn(vr.langParts!, 'ja-JP')
+				? ['ja-JP']
+				: Object.hasOwn(vr.langParts!, 'en-US')
+					? ['en-US']
+					: [availLangs[0]];
+		}
+		for (const l of matched) includedLangs.add(l);
+		if (matched.length === availLangs.length) {
+			refs.push(vr);
+		} else {
+			if (vr.commonPart != null) refs.push(vr.commonPart);
+			for (const l of matched) refs.push(vr.langParts![l]);
+		}
+	}
+	return { refs, langs: usedLangSplit ? [...includedLangs].sort() : null };
+}
+
+/** 版が参照するすべての R2 断片ハッシュ（重複なし）を返す */
+export function collectReleasePartHashes(release: Release): string[] {
+	const hashes = new Set<string>([release.shell.part]);
+	for (const vr of Object.values(release.variants)) {
+		hashes.add(vr.part);
+		if (vr.commonPart != null) hashes.add(vr.commonPart.part);
+		if (vr.langParts != null) {
+			for (const lp of Object.values(vr.langParts)) hashes.add(lp.part);
+		}
+	}
+	return [...hashes];
+}
+
 const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
 
 /** 管理 API で受け取った版のメタデータを検証する。問題があれば理由を返す */
@@ -170,16 +232,43 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 		return { part: o.part, files: o.files, bytes: o.bytes };
 	};
 	const shell = parsePart(r.shell);
-	if (shell == null) return { error: 'invalid shell part' };
+	if (shell == null || shell.files === 0) return { error: 'invalid shell part' };
 	if (r.variants == null || typeof r.variants !== 'object' || Array.isArray(r.variants)) return { error: 'variants must be an object' };
 	const variants: Release['variants'] = {};
 	for (const [name, v] of Object.entries(r.variants)) {
 		const part = parsePart(v);
-		const ver = (v as { version?: unknown } | null)?.version;
-		if (!isVariantName(name) || part == null || typeof ver !== 'string' || ver === '') {
+		const vrRaw = v as { version?: unknown; commonPart?: unknown; langParts?: unknown } | null;
+		const ver = vrRaw?.version;
+		if (!isVariantName(name) || part == null || part.files === 0 || typeof ver !== 'string' || ver === '') {
 			return { error: `invalid variant: ${name}` };
 		}
-		variants[name] = { ...part, version: ver };
+		let commonPart: PartRef | undefined;
+		if (vrRaw?.commonPart !== undefined) {
+			const parsedCommon = parsePart(vrRaw.commonPart);
+			if (parsedCommon == null || parsedCommon.files === 0) return { error: `invalid commonPart: ${name}` };
+			commonPart = parsedCommon;
+		}
+		let langParts: Record<string, PartRef> | undefined;
+		if (vrRaw?.langParts !== undefined) {
+			if (vrRaw.langParts == null || typeof vrRaw.langParts !== 'object' || Array.isArray(vrRaw.langParts)) {
+				return { error: `invalid langParts: ${name}` };
+			}
+			const parsedLangs: Record<string, PartRef> = {};
+			for (const [lang, lp] of Object.entries(vrRaw.langParts as Record<string, unknown>)) {
+				const parsedLp = parsePart(lp);
+				if (!isLangCode(lang) || parsedLp == null || parsedLp.files === 0) {
+					return { error: `invalid langPart: ${name}/${lang}` };
+				}
+				parsedLangs[lang] = parsedLp;
+			}
+			if (Object.keys(parsedLangs).length > 0) langParts = parsedLangs;
+		}
+		variants[name] = {
+			...part,
+			version: ver,
+			...(commonPart !== undefined ? { commonPart } : {}),
+			...(langParts !== undefined ? { langParts } : {}),
+		};
 	}
 	if (r.catalog == null || typeof r.catalog !== 'object' || Array.isArray(r.catalog)
 		|| typeof r.catalog.default !== 'string' || !Object.hasOwn(variants, r.catalog.default)) {

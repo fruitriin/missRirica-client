@@ -24,6 +24,7 @@
 // 管理 API は読んでから書く（版の一覧・設定）ので、配信のスクリプトを同時に動かさないこと（運用は 1 人の前提）
 
 import {
+	collectReleasePartHashes,
 	compareVersions,
 	decideCheck,
 	decideDelivery,
@@ -37,6 +38,7 @@ import {
 	parseVersion,
 	RECENT_RELEASES,
 	releaseVisibleTo,
+	selectManifestParts,
 	selectVariants,
 	validateRelease,
 	type DeviceQuery,
@@ -157,7 +159,7 @@ async function handleManifest(request: Request, env: Env, ctx?: ExecutionContext
 		return json(404, { error: 'not_found', message: 'no such version for this device' });
 	}
 	const variants = selectVariants(release, body.variants);
-	const refs = [release.shell, ...variants.map((n) => release.variants[n])];
+	const { refs, langs } = selectManifestParts(release, variants, body.langs);
 	const objects = await Promise.all(refs.map((ref) => env.BUCKET.get(`parts/${ref.part}.json`)));
 	if (objects.some((o) => o == null)) {
 		await Promise.allSettled(objects.map((o) => o?.body.cancel()));
@@ -165,11 +167,16 @@ async function handleManifest(request: Request, env: Env, ctx?: ExecutionContext
 	}
 	const files = refs.reduce((n, r) => n + r.files, 0);
 	const bytes = refs.reduce((n, r) => n + r.bytes, 0);
-	console.log(`manifest version=${release.version} variants=${variants.join(',')} files=${files} bytes=${bytes}`);
-	const headBytes = encoder.encode(
-		JSON.stringify({ version: release.version, session_key: release.sessionKey ?? '', variants, files, bytes })
-			.slice(0, -1) + ',"manifest":[',
-	);
+	console.log(`manifest version=${release.version} variants=${variants.join(',')} langs=${langs?.join(',') ?? 'all'} files=${files} bytes=${bytes}`);
+	const headerObj: Record<string, unknown> = {
+		version: release.version,
+		session_key: release.sessionKey ?? '',
+		variants,
+		...(langs != null ? { langs } : {}),
+		files,
+		bytes,
+	};
+	const headBytes = encoder.encode(JSON.stringify(headerObj).slice(0, -1) + ',"manifest":[');
 	const commaBytes = encoder.encode(',');
 	const tailBytes = encoder.encode(']}');
 	const totalLength = headBytes.byteLength
@@ -291,6 +298,22 @@ async function findMissingFiles(env: Env, keyId: string, hashes: string[]): Prom
 	return missing;
 }
 
+/** R2 の parts/ に必要な断片がすべて揃っているか確かめる（30 件超は list で一括確認しサブリクエスト上限を回避） */
+async function allPartsExist(env: Env, partHashes: string[]): Promise<boolean> {
+	if (partHashes.length <= 30) {
+		const heads = await Promise.all(partHashes.map((h) => env.BUCKET.head(`parts/${h}.json`)));
+		return heads.every((h) => h != null);
+	}
+	const existing = new Set<string>();
+	let cursor: string | undefined;
+	do {
+		const listed = await env.BUCKET.list({ prefix: 'parts/', cursor, limit: 1000 });
+		for (const o of listed.objects) existing.add(o.key);
+		cursor = listed.truncated ? listed.cursor : undefined;
+	} while (cursor != null);
+	return partHashes.every((h) => existing.has(`parts/${h}.json`));
+}
+
 async function saveRelease(env: Env, release: Release): Promise<void> {
 	await env.UPDATER.put(`release:${release.version}`, JSON.stringify(release));
 	const index = await loadIndex(env, release.native);
@@ -382,9 +405,10 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 		const checked = validateRelease(await request.json().catch(() => null));
 		if ('error' in checked) return json(400, { error: 'bad_request', message: checked.error });
 		if (checked.release.version !== version) return json(400, { error: 'bad_request', message: 'version mismatch' });
-		const refs = [checked.release.shell, ...Object.values(checked.release.variants)];
-		const heads = await Promise.all(refs.map((r) => env.BUCKET.head(`parts/${r.part}.json`)));
-		if (heads.some((h) => h == null)) return json(400, { error: 'bad_request', message: 'manifest part is missing; upload parts first' });
+		const partHashes = collectReleasePartHashes(checked.release);
+		if (!(await allPartsExist(env, partHashes))) {
+			return json(400, { error: 'bad_request', message: 'manifest part is missing; upload parts first' });
+		}
 		if ((await loadRelease(env, version)) != null) return json(409, { error: 'conflict', message: 'version already exists' });
 		await saveRelease(env, checked.release);
 		return json(200, { ok: true, release: checked.release.version });

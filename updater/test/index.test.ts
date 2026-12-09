@@ -205,6 +205,110 @@ describe('/manifest', () => {
 		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' })).status).toBe(404);
 		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.9' })).status).toBe(404);
 	});
+	it('言語別断片（Plan 0022 項目 2）: langs 指定で必要言語だけ返し、未指定では従来の全ファイルを返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		const shell = partText([entry('index.html', '<html>'), entry('launcher.js', 'log')]);
+		const vCommon = partText([entry('vite/2026.11.1/loader/boot.js', 'boot')]);
+		const vJa = partText([entry('vite/2026.11.1/ja-JP/entry.js', 'ja')]);
+		const vEn = partText([entry('vite/2026.11.1/en-US/entry.js', 'en')]);
+		const vKs = partText([entry('vite/2026.11.1/ja-KS/entry.js', 'ks')]);
+		const vAll = [vCommon, vJa, vEn, vKs].join(',');
+		// langParts の一部（vKs）が未アップロードの間は 400 で拒まれる
+		for (const p of [shell, vCommon, vJa, vEn, vAll]) {
+			expect((await call(env, 'PUT', `/admin/parts/${sha256(p)}`, p, adminToken)).status).toBe(200);
+		}
+		const rel = {
+			version: '2.0.1+ota.20261209.1',
+			native: '2.0.1',
+			channel: 'production',
+			keyId: 'plain',
+			sessionKey: null,
+			shell: { part: sha256(shell), files: 2, bytes: 9 },
+			variants: {
+				'2026.11.1': {
+					part: sha256(vAll),
+					files: 4,
+					bytes: 10,
+					version: '2026.11.1-ririca.0',
+					commonPart: { part: sha256(vCommon), files: 1, bytes: 4 },
+					langParts: {
+						'ja-JP': { part: sha256(vJa), files: 1, bytes: 2 },
+						'en-US': { part: sha256(vEn), files: 1, bytes: 2 },
+						'ja-KS': { part: sha256(vKs), files: 1, bytes: 2 },
+					},
+				},
+			},
+			catalog: { default: '2026.11.1', variants: { '2026.11.1': '2026.11.1-ririca.0' } },
+		};
+		expect((await call(env, 'PUT', '/admin/releases/2.0.1%2Bota.20261209.1', rel, adminToken)).status).toBe(400);
+		// vKs を上げて登録成功
+		expect((await call(env, 'PUT', `/admin/parts/${sha256(vKs)}`, vKs, adminToken)).status).toBe(200);
+		expect((await call(env, 'PUT', '/admin/releases/2.0.1%2Bota.20261209.1', rel, adminToken)).status).toBe(200);
+
+		// 旧シェル（langs なし）→ 全言語返り、応答に langs キーは付かない
+		const legacyRes = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261209.1', variants: ['2026.11.1'] });
+		expect(legacyRes.status).toBe(200);
+		const legacyBody = await legacyRes.json() as { langs?: string[]; files: number; manifest: { file_name: string }[] };
+		expect(legacyBody.langs).toBeUndefined();
+		expect(legacyBody.files).toBe(6);
+		expect(legacyBody.manifest.map((m) => m.file_name)).toEqual([
+			'index.html', 'launcher.js', 'vite/2026.11.1/loader/boot.js',
+			'vite/2026.11.1/ja-JP/entry.js', 'vite/2026.11.1/en-US/entry.js', 'vite/2026.11.1/ja-KS/entry.js',
+		]);
+
+		// 新シェル（ja-JP のみ）→ shell + common + ja-JP のみ
+		const jaRes = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261209.1', variants: ['2026.11.1'], langs: ['ja-JP'] });
+		expect(jaRes.status).toBe(200);
+		const jaBody = await jaRes.json() as { langs?: string[]; files: number; bytes: number; manifest: { file_name: string }[] };
+		expect(jaBody.langs).toEqual(['ja-JP']);
+		expect(jaBody.files).toBe(4);
+		expect(jaBody.bytes).toBe(15);
+		expect(jaBody.manifest.map((m) => m.file_name)).toEqual([
+			'index.html', 'launcher.js', 'vite/2026.11.1/loader/boot.js', 'vite/2026.11.1/ja-JP/entry.js',
+		]);
+
+		// 複数言語（ja-JP + en-US）→ ja-KS だけ省かれる
+		const dualRes = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261209.1', variants: ['2026.11.1'], langs: ['ja-JP', 'en-US'] });
+		expect(dualRes.status).toBe(200);
+		const dualBody = await dualRes.json() as { langs?: string[]; manifest: { file_name: string }[] };
+		expect(dualBody.langs).toEqual(['en-US', 'ja-JP']);
+		expect(dualBody.manifest.map((m) => m.file_name)).toEqual([
+			'index.html', 'launcher.js', 'vite/2026.11.1/loader/boot.js',
+			'vite/2026.11.1/en-US/entry.js', 'vite/2026.11.1/ja-JP/entry.js',
+		]);
+
+		// 未知言語のみ → ja-JP へフォールバック
+		const fallbackRes = await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261209.1', variants: ['2026.11.1'], langs: ['de-DE'] });
+		expect(fallbackRes.status).toBe(200);
+		const fallbackBody = await fallbackRes.json() as { langs?: string[]; manifest: { file_name: string }[] };
+		expect(fallbackBody.langs).toEqual(['ja-JP']);
+		expect(fallbackBody.manifest.map((m) => m.file_name)).toContain('vite/2026.11.1/ja-JP/entry.js');
+	});
+	it('30 件を超える断片を持つ版の登録でも R2 list で欠損検証できる', async () => {
+		const { env, adminToken } = fakeEnv();
+		const shell = partText([entry('index.html', '<html>')]);
+		expect((await call(env, 'PUT', `/admin/parts/${sha256(shell)}`, shell, adminToken)).status).toBe(200);
+		const variants: Record<string, unknown> = {};
+		const catalogVariants: Record<string, string> = {};
+		for (let i = 0; i < 32; i++) {
+			const name = `v${i}`;
+			const p = partText([entry(`vite/${name}/a.js`, `code-${i}`)]);
+			expect((await call(env, 'PUT', `/admin/parts/${sha256(p)}`, p, adminToken)).status).toBe(200);
+			variants[name] = { part: sha256(p), files: 1, bytes: 6, version: `1.0.${i}` };
+			catalogVariants[name] = `1.0.${i}`;
+		}
+		const rel = {
+			version: '2.0.1+ota.20261209.2',
+			native: '2.0.1',
+			channel: 'production',
+			keyId: 'plain',
+			sessionKey: null,
+			shell: { part: sha256(shell), files: 1, bytes: 6 },
+			variants,
+			catalog: { default: 'v0', variants: catalogVariants },
+		};
+		expect((await call(env, 'PUT', '/admin/releases/2.0.1%2Bota.20261209.2', rel, adminToken)).status).toBe(200);
+	});
 });
 
 describe('/manifest の配信の判定（/check と同じ）', () => {
