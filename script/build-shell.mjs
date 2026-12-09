@@ -262,12 +262,14 @@ await esbuild.build({
 	platform: 'browser',
 	target: 'es2022',
 	minify: true,
+	keepNames: true,
 	legalComments: 'none',
 	logLevel: 'warning',
 });
 
-// シェル本体（launcher.js と配下のモジュール 25 本）を esbuild で 1 本にまとめて圧縮する（Plan 0020 Phase 2-B）。
-// 27 本の HTTP モジュール取得を 1 本にし、live-update.js 経由の store-update.js 二重評価も根本解消する
+// シェル本体（launcher.js と配下のモジュール群）を esbuild で 1 本にまとめて圧縮する（Plan 0020 Phase 2-B）。
+// 27 本の HTTP モジュール取得を 1 本にし、live-update.js 経由の store-update.js 二重評価も根本解消する。
+// keepNames: true により Sentry の SHELL_FETCH_FN_RE（nativeFetch / originalFetch / nativeGetJson）とスタック可読性を保つ
 await esbuild.build({
 	entryPoints: [join(shellSrc, 'launcher.js')],
 	outfile: join(wwwDir, 'launcher.js'),
@@ -276,6 +278,7 @@ await esbuild.build({
 	platform: 'browser',
 	target: 'es2022',
 	minify: true,
+	keepNames: true,
 	legalComments: 'none',
 	external: ['/sentry.js'],
 	logLevel: 'warning',
@@ -452,13 +455,12 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 			});
 			const variantOnlyDir = join(frontendsDir, flavor, '_variant_client_assets_');
 			const variantFiles = listFilesPosix(assetsSrc).filter((rel) => isVariantOnlyClientAsset(basename(rel)));
-			if (variantFiles.length > 0) {
-				rmSync(variantOnlyDir, { recursive: true, force: true });
-				for (const rel of variantFiles) {
-					const outFile = join(variantOnlyDir, rel);
-					mkdirSync(dirname(outFile), { recursive: true });
-					cpSync(join(assetsSrc, rel), outFile);
-				}
+			// fork から *.sf2 等が消えた場合にも古いキャッシュが残らないよう毎回作り直す（ref が取れないときはここに来ないのでキャッシュ維持）
+			rmSync(variantOnlyDir, { recursive: true, force: true });
+			for (const rel of variantFiles) {
+				const outFile = join(variantOnlyDir, rel);
+				mkdirSync(dirname(outFile), { recursive: true });
+				cpSync(join(assetsSrc, rel), outFile);
 			}
 			merged.push(flavor);
 		}

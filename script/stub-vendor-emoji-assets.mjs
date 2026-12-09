@@ -45,6 +45,18 @@ for (const rel of wanted) {
 		console.error(`stub-vendor-emoji-assets: ${emojiSrc} に fluent-emoji / twemoji がありません（npm run build:shell を一度実行すると作られます）`);
 		process.exit(1);
 	}
+	const lockPath = join(misskeyDir, 'pnpm-lock.yaml');
+	const escaped = rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const resolutionRe = new RegExp(`resolution: \\{integrity: sha512-[^,\\n]+, tarball: file:${escaped}\\}`, 'g');
+	// tgz を書く前に pnpm-lock.yaml 側の対象行を検証し、失敗時に未整合な tgz を作業ツリーへ残さない
+	if (existsSync(lockPath)) {
+		const preLock = readFileSync(lockPath, 'utf-8');
+		if (!resolutionRe.test(preLock)) {
+			console.error(`stub-vendor-emoji-assets: pnpm-lock.yaml 内で ${rel} の resolution が見つかりませんでした`);
+			process.exit(1);
+		}
+		resolutionRe.lastIndex = 0;
+	}
 	const version = rel.match(/emoji-assets-(.+)\.tgz$/)?.[1] ?? '0.0.0';
 	const work = mkdtempSync(join(tmpdir(), 'ririca-emoji-assets-'));
 	try {
@@ -71,20 +83,21 @@ for (const rel of wanted) {
 		execFileSync('tar', ['-czf', tgz, '-C', work, 'package'], {
 			env: { ...process.env, COPYFILE_DISABLE: '1' },
 		});
+	} catch (error) {
+		rmSync(tgz, { force: true });
+		throw error;
 	} finally {
 		rmSync(work, { recursive: true, force: true });
 	}
 
 	// pnpm-lock.yaml の integrity をこの tgz に合わせる
 	const integrity = `sha512-${createHash('sha512').update(readFileSync(tgz)).digest('base64')}`;
-	const lockPath = join(misskeyDir, 'pnpm-lock.yaml');
 	if (existsSync(lockPath)) {
-		const escaped = rel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-		const re = new RegExp(`resolution: \\{integrity: sha512-[^,\\n]+, tarball: file:${escaped}\\}`, 'g');
 		const lock = readFileSync(lockPath, 'utf-8');
-		const replaced = lock.replace(re, `resolution: {integrity: ${integrity}, tarball: file:${rel}}`);
+		const replaced = lock.replace(resolutionRe, `resolution: {integrity: ${integrity}, tarball: file:${rel}}`);
 		if (replaced === lock && !lock.includes(integrity)) {
-			console.error(`stub-vendor-emoji-assets: pnpm-lock.yaml 内で ${rel} の resolution が見つかりませんでした`);
+			rmSync(tgz, { force: true });
+			console.error(`stub-vendor-emoji-assets: pnpm-lock.yaml 内で ${rel} の resolution を更新できませんでした`);
 			process.exit(1);
 		}
 		writeFileSync(lockPath, replaced);

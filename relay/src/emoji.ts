@@ -111,6 +111,7 @@ export async function resolveCustomEmojiUrl(
 	let definitelyMissing = false;
 	try {
 		const res = await fetch(`${origin}/api/emoji?name=${encodeURIComponent(fullName)}`, {
+			redirect: 'manual',
 			signal: AbortSignal.timeout(EMOJI_FETCH_TIMEOUT_MS),
 		});
 		if (res.ok) {

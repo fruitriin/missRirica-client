@@ -38,7 +38,11 @@ export function categoryOf(notificationType: unknown): FilterCategory {
 	}
 }
 
-/** Misskey の Service Worker 向けサイレント制御イベント（通知表示ではなく既存通知の消去用途） */
+/**
+ * 通知表示ではなく既読同期などの制御用イベント。
+ * 現 Misskey の PushNotificationsTypes で実在するのは readAllNotifications で、
+ * 残りの 6 種は fork や将来拡張による既読系イベント誤発報を防ぐための防御的ガード
+ */
 const SILENT_EVENT_TYPES = new Set([
 	'readAllNotifications',
 	'readNotifications',

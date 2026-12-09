@@ -121,19 +121,20 @@ export function neededVariants(extra = []) {
 }
 
 const availability = new Map();
-/** variant のファイルがこのバンドルにあるか（HEAD で本文転送を避け、非対応の環境だけ GET へフォールバック） */
+/** variant のファイルがこのバンドルにあるか（まず HEAD で本文転送を避け、非 OK・例外時は必ず GET で確かめ直す） */
 export async function isVariantAvailable(name) {
 	if (availability.has(name)) return availability.get(name);
 	let ok = false;
 	try {
 		const res = await fetch(`/vite/${name}/loader/boot.js`, { method: 'HEAD', cache: 'no-store' });
-		if (res.ok) {
-			ok = true;
-		} else if (res.status === 405 || res.status === 501) {
+		if (res.ok) ok = true;
+	} catch { /* HEAD 非対応のスキームハンドラ等は下の GET で確かめ直す */ }
+	if (!ok) {
+		try {
 			const fallback = await fetch(`/vite/${name}/loader/boot.js`, { cache: 'no-store' });
 			ok = fallback.ok;
-		}
-	} catch { ok = false; }
+		} catch { ok = false; }
+	}
 	availability.set(name, ok);
 	return ok;
 }

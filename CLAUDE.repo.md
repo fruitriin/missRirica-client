@@ -88,7 +88,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
 - push 中継（`relay/`、Cloudflare Workers。URL: https://missririca-push-relay.riinsworkspace.workers.dev）:
   `cd relay && npm test`（RFC 8291 テストベクタ等）/ `npm run deploy` / `npm run tail`。
-  FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）
+  FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）。
+  本番 relay は SSRF 防御のため `localhost` / プライベート IP / `http://` の `instanceUrl` を 400 で拒否する。ローカル開発インスタンスで push 購読を検証する場合は `cd relay && npx wrangler dev --env dev`（`ALLOW_LOCAL_DEV=true`）を使う
 - 通知文面シミュレータ: `cd relay && npm run preview:notify` で
   `relay/tools/notify-preview/dist/notify-preview.html` を生成する（relay の buildNotification を
   esbuild でそのまま埋め込む 1 枚の HTML。通知の種類 × タイトル × 内容 × 絵文字除去を一覧表示）。

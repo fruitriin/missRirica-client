@@ -343,7 +343,14 @@ async function subscribePush(entry) {
 			body: JSON.stringify({ fcmToken, instanceUrl: entry.instanceUrl }),
 			signal: AbortSignal.timeout(15_000),
 		});
-		if (!subRes.ok) return;
+		if (!subRes.ok) {
+			if (!relayWarnedOrigins.has(entry.instanceUrl)) {
+				relayWarnedOrigins.add(entry.instanceUrl);
+				const detail = await subRes.text().catch(() => '');
+				console.warn(`push: relay /subscriptions が HTTP ${subRes.status} を返しました（${entry.instanceUrl}）${detail.slice(0, 160)}`);
+			}
+			return;
+		}
 		const sub = await subRes.json();
 
 		let registered = false;
@@ -415,6 +422,7 @@ async function subscribePush(entry) {
 }
 
 let fcmWarned = false;
+const relayWarnedOrigins = new Set();
 
 // 通知の許可を求める（購読はしない）。ダイアログが出るのは OS がまだ確認していないときだけで、
 // 許可・拒否済みなら今の状態を返すだけになる。web（開発プレビュー）では何もしない
@@ -3762,6 +3770,8 @@ async function setupNativeShare() {
 		// 通知のタップで起動した（Android のコールドスタート）
 		const launchTap = freshLaunchUrl ? parseNotificationUrl(launchUrl) : null;
 		if (launchTap != null) {
+			// 先に消費済みの共有ペイロードがあれば失わないよう退避してから通知遷移する
+			stashShare(null, nativeShare);
 			routeNotificationTap(launchTap.data, launchTap.tapId);
 			return;
 		}

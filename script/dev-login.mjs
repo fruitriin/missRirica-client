@@ -10,6 +10,8 @@
 // 使い方: node script/dev-login.mjs [instanceUrl]
 //   既定 instanceUrl: http://dev1.localhost:3080
 //   終了コード: 全ステップ OK なら 0、どこかで NG なら 1
+//   注意: 本番 relay は SSRF 防御のため localhost / http:// の購読登録を 400 で拒否する。
+//         実機・エミュレータからローカル開発ホストの push を検証するときは `cd relay && npx wrangler dev --env dev` を使う
 
 // argv[2] がオプション（--show 等）の場合は既定の接続先にフォールバックする
 const rawInstance = process.argv[2]?.startsWith('--') ? undefined : process.argv[2];
