@@ -357,16 +357,17 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 		});
 	}
 	if (kind === 'files' && request.method === 'PUT' && isKeyId(a) && isSha256(b)) {
+		const fileMeta = { httpMetadata: { cacheControl: 'public, max-age=31536000, immutable', contentType: 'application/octet-stream' } };
 		if (a === 'plain') {
 			const data = await request.arrayBuffer();
 			if ((await sha256Hex(data)) !== b) return json(400, { error: 'hash_mismatch' });
-			await env.BUCKET.put(`files/${a}/${b}`, data);
+			await env.BUCKET.put(`files/${a}/${b}`, data, fileMeta);
 			return json(200, { ok: true });
 		}
 		// 暗号化済みファイルはハッシュ検証をしないため、Content-Length があるときは RAM に溜めず直接ストリームする
 		if (request.body == null) return json(400, { error: 'bad_request', message: 'body required' });
 		const hasLength = request.headers.get('Content-Length') != null;
-		await env.BUCKET.put(`files/${a}/${b}`, hasLength ? request.body : await request.arrayBuffer());
+		await env.BUCKET.put(`files/${a}/${b}`, hasLength ? request.body : await request.arrayBuffer(), fileMeta);
 		return json(200, { ok: true });
 	}
 	if (kind === 'parts' && request.method === 'PUT' && isSha256(a)) {

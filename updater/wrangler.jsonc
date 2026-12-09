@@ -9,9 +9,13 @@
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-01",
 	// 注: limits.cpu_ms は Workers Paid プラン専用のため Free プラン互換で指定しない（現行の既定上限で稼働中）
-	// カスタムドメイン移行（Plan 0020 Phase 3。Cloudflare 側で DNS / R2 カスタムドメイン設定後に有効化）:
-	//   - API: ririca.riinswork.space（/check, /manifest, /admin/*, /capgo/*）
+	// カスタムドメイン移行（Plan 0020 Phase 3。既存 *.workers.dev も併設して無停止移行）:
+	//   - API: ririca.riinswork.space（/check, /manifest, /files/*, /admin/*, /capgo/*, /health）
 	//   - 暗号化ファイル配信: ririca-cdn.riinswork.space（R2 カスタムドメイン直結・Worker 起動 0 回）
+	"workers_dev": true,
+	"routes": [
+		{ "pattern": "ririca.riinswork.space", "custom_domain": true }
+	],
 	"r2_buckets": [
 		{ "binding": "BUCKET", "bucket_name": "missririca-updater" }
 	],

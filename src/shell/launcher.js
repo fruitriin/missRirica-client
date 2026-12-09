@@ -235,7 +235,7 @@ if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(
 // 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
 const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
 // push 中継（Plan 0003。relay/ 参照）
-const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
+const RELAY_URL = 'https://ririca.riinswork.space';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
 // アプリ内でのサインアウト（またはトークン失効による自動サインアウト）とみなす
 // EXPECT_ACCOUNT_KEY は ledger.js から import（台帳操作と共有）

@@ -37,7 +37,8 @@ import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir }
 import { signRules } from './lib/rules-signing.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
-const PRODUCTION_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
+const PRODUCTION_URL = 'https://ririca.riinswork.space';
+const PRODUCTION_CDN_URL = 'https://ririca-cdn.riinswork.space';
 const LOCAL_URL = 'http://localhost:8787';
 const otaDir = join(repoRoot, '.ota');
 
@@ -49,6 +50,7 @@ const { values: cli, positionals: positional } = parseArgs({
 		remote: { type: 'boolean', default: false },
 		server: { type: 'string' },
 		cdn: { type: 'string' },
+		'no-cdn': { type: 'boolean', default: false },
 		'key-dir': { type: 'string' },
 		promote: { type: 'boolean', default: false },
 		variants: { type: 'string' },
@@ -143,8 +145,10 @@ function serverUrl() {
 }
 
 function filesBaseUrl() {
+	if (flag('--no-cdn')) return null;
 	const cdn = value('--cdn') ?? process.env.OTA_CDN_URL;
 	if (cdn != null && cdn.trim() !== '') return cdn.trim().replace(/\/$/, '');
+	if (flag('--remote')) return PRODUCTION_CDN_URL;
 	return null;
 }
 

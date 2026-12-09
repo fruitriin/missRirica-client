@@ -62,7 +62,7 @@ const storeVariants = storeBundle
 	: undefined;
 const onlyVariants = (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
-const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://missririca-updater.riinsworkspace.workers.dev';
+const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://ririca.riinswork.space';
 // Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）
 const sourcemapsDir = cli['sourcemaps-dir'] != null
 	? resolve(cli['sourcemaps-dir'])

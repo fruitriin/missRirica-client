@@ -17,7 +17,7 @@
 // それ以外の経路（innerHTML など）で入ったものは MutationObserver で拾って入れ直す。
 // 判断は純関数に置き、node --test で確かめる（test/shell/embed-relay.test.mjs）。
 
-export const EMBED_RELAY_ORIGIN = 'https://missririca-embed.riinsworkspace.workers.dev';
+export const EMBED_RELAY_ORIGIN = 'https://ririca.riinswork.space';
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 // 中継ページ（embed/src/index.js）と同じ許可リスト。動画 ID とこれ以外は中継ページへ送らない

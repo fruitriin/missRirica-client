@@ -5,6 +5,11 @@
 	"main": "src/index.js",
 	"compatibility_date": "2026-11-01",
 	// 注: limits.cpu_ms は Workers Paid プラン専用のため Free プラン互換で指定しない（現行の既定上限で稼働中）
+	"workers_dev": true,
+	"routes": [
+		{ "pattern": "ririca.riinswork.space/yt/*", "zone_name": "riinswork.space" },
+		{ "pattern": "ririca.riinswork.space/yt-nocookie/*", "zone_name": "riinswork.space" }
+	],
 	// 動画 ID と接続元をログに残さない
 	"observability": { "enabled": false }
 }
