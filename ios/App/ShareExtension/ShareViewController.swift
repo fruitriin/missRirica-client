@@ -438,8 +438,11 @@ class ShareViewController: UIViewController {
 				}
 				let ext = url.pathExtension.isEmpty ? "mov" : url.pathExtension.lowercased()
 				let name = "\(UUID().uuidString).\(ext)"
+				let dest = inbox.appendingPathComponent(name)
 				do {
-					try FileManager.default.copyItem(at: url, to: inbox.appendingPathComponent(name))
+					try FileManager.default.copyItem(at: url, to: dest)
+					// APFS の copyItem は元ファイルの更新日時を引き継ぐため、受け渡し時刻へ更新しておく
+					try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
 					continuation.resume(returning: .saved(name))
 				} catch {
 					continuation.resume(returning: .failed)
@@ -460,8 +463,10 @@ class ShareViewController: UIViewController {
 				}
 				let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension.lowercased()
 				let name = "\(UUID().uuidString).\(ext)"
+				let dest = inbox.appendingPathComponent(name)
 				do {
-					try FileManager.default.copyItem(at: url, to: inbox.appendingPathComponent(name))
+					try FileManager.default.copyItem(at: url, to: dest)
+					try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
 					continuation.resume(returning: name)
 				} catch {
 					continuation.resume(returning: nil)
@@ -474,7 +479,9 @@ class ShareViewController: UIViewController {
 		case let url as URL:
 			let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension.lowercased()
 			let name = "\(UUID().uuidString).\(ext)"
-			if (try? FileManager.default.copyItem(at: url, to: inbox.appendingPathComponent(name))) != nil {
+			let dest = inbox.appendingPathComponent(name)
+			if (try? FileManager.default.copyItem(at: url, to: dest)) != nil {
+				try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: dest.path)
 				return name
 			}
 		case let data as Data:

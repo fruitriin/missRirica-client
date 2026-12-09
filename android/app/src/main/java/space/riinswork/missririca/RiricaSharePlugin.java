@@ -15,11 +15,12 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
-import java.net.URI;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -61,13 +62,21 @@ public class RiricaSharePlugin extends Plugin {
 		return value != null && !value.contains("\r") && !value.contains("\n");
 	}
 
+	private void runIo(Runnable task) {
+		try {
+			ioExecutor.execute(task);
+		} catch (RejectedExecutionException ignored) {
+			// handleOnDestroy 後の遅延コールバックは安全に無視する
+		}
+	}
+
 	private static boolean isValidHttpUrl(String raw) {
 		if (raw == null || raw.isEmpty()) return false;
 		try {
-			URI uri = URI.create(raw);
-			String scheme = uri.getScheme();
-			return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
-				&& uri.getHost() != null && !uri.getHost().isEmpty();
+			URL url = new URL(raw);
+			String protocol = url.getProtocol();
+			return ("https".equalsIgnoreCase(protocol) || "http".equalsIgnoreCase(protocol))
+				&& url.getHost() != null && !url.getHost().isEmpty();
 		} catch (Exception e) {
 			return false;
 		}
@@ -103,7 +112,7 @@ public class RiricaSharePlugin extends Plugin {
 			File inbox = new File(getContext().getFilesDir(), INBOX_DIR);
 			String json = prefs.getString(PAYLOAD_KEY, null);
 			if (json == null) {
-				ioExecutor.execute(() -> sweepStaleInbox(inbox));
+				runIo(() -> sweepStaleInbox(inbox));
 				result.put("share", JSObject.NULL);
 				call.resolve(result);
 				return;
@@ -340,7 +349,7 @@ public class RiricaSharePlugin extends Plugin {
 							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
 							long outSize = out.length();
-							ioExecutor.execute(() -> {
+							runIo(() -> {
 								//noinspection ResultOfMethodCallIgnored
 								file.delete();
 							});
@@ -358,7 +367,7 @@ public class RiricaSharePlugin extends Plugin {
 							if (!finished.compareAndSet(false, true)) return;
 							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
-							ioExecutor.execute(() -> {
+							runIo(() -> {
 								//noinspection ResultOfMethodCallIgnored
 								out.delete();
 							});
@@ -382,7 +391,7 @@ public class RiricaSharePlugin extends Plugin {
 				main.postDelayed(poll[0], 500);
 			} catch (Exception e) {
 				activeTransformer = null;
-				ioExecutor.execute(() -> {
+				runIo(() -> {
 					//noinspection ResultOfMethodCallIgnored
 					out.delete();
 				});

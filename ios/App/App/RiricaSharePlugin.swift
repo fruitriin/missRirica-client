@@ -29,7 +29,8 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 	private static let uploadSession: URLSession = {
 		let config = URLSessionConfiguration.ephemeral
 		config.timeoutIntervalForRequest = 60
-		config.timeoutIntervalForResource = 600
+		// 300MB 級の未圧縮動画アップロード（5Mbps で約 8〜10 分超）が途中で切れないよう 1 時間確保する
+		config.timeoutIntervalForResource = 3600
 		return URLSession(configuration: config)
 	}()
 	/// 消し残り掃除の猶予（進行中の共有・アップロードと衝突しないよう 1 時間以上前のファイルだけ消す）
@@ -37,6 +38,27 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 
 	private let exportLock = NSLock()
 	private var activeExportTasks: [UUID: Task<Void, Never>] = [:]
+	/// consumePendingShare で JS へ引き渡し済み（選択・圧縮・アップロード中）のファイル名。sweepStaleFiles で消さない
+	private var activeInboxNames: Set<String> = []
+
+	private func setActiveInboxNames(_ names: Set<String>) {
+		exportLock.withLock { activeInboxNames = names }
+	}
+
+	private func replaceActiveInboxName(old oldName: String, new newName: String) {
+		exportLock.withLock {
+			activeInboxNames.remove(oldName)
+			activeInboxNames.insert(newName)
+		}
+	}
+
+	private func removeActiveInboxName(_ name: String) {
+		exportLock.withLock { _ = activeInboxNames.remove(name) }
+	}
+
+	private func snapshotActiveInboxNames() -> Set<String> {
+		exportLock.withLock { activeInboxNames }
+	}
 
 	private func registerExportTask(_ id: UUID, _ task: Task<Void, Never>) {
 		exportLock.withLock { activeExportTasks[id] = task }
@@ -87,7 +109,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		guard let json = defaults.string(forKey: Self.payloadKey),
 			  let data = json.data(using: .utf8),
 			  let payload = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else {
-			Self.sweepStaleFiles()
+			Self.sweepStaleFiles(excluding: snapshotActiveInboxNames())
 			call.resolve(["share": NSNull()])
 			return
 		}
@@ -120,6 +142,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 				keep.insert(name)
 			}
 			// 今回の共有以外の消し残り（前回クラッシュ等）は掃除する
+			setActiveInboxNames(keep)
 			if let leftovers = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil) {
 				for url in leftovers where !keep.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
 			}
@@ -139,14 +162,18 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		!value.contains("\r") && !value.contains("\n")
 	}
 
-	private static func sweepStaleFiles() {
+	/// inbox の消し残り掃除。APFS の copyItem は元の写真の contentModificationDate を引き継ぐため、
+	/// addedToDirectoryDate / creationDate を優先し、さらに受け渡し中（activeInboxNames）のファイルは除外する
+	private static func sweepStaleFiles(excluding protectedNames: Set<String>) {
 		let cutoff = Date().addingTimeInterval(-staleFileAge)
+		let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
 		if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
 			let inbox = container.appendingPathComponent(inboxDir, isDirectory: true)
-			if let entries = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: [.contentModificationDateKey]) {
-				for url in entries {
-					if let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate,
-					   mtime < cutoff {
+			if let entries = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: keys) {
+				for url in entries where !protectedNames.contains(url.lastPathComponent) {
+					if let values = try? url.resourceValues(forKeys: Set(keys)),
+					   let placedAt = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate,
+					   placedAt < cutoff {
 						try? FileManager.default.removeItem(at: url)
 					}
 				}
@@ -212,12 +239,13 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 				var request = URLRequest(url: base.appendingPathComponent("api/drive/files/create"))
 				request.httpMethod = "POST"
 				request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
-				request.timeoutInterval = 600
+				request.timeoutInterval = 3600
 				let (data, response) = try await Self.uploadSession.upload(for: request, fromFile: bodyURL)
 				let status = (response as? HTTPURLResponse)?.statusCode ?? 0
 				let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
 				if (200..<300).contains(status), let id = json?["id"] as? String {
 					try? FileManager.default.removeItem(at: fileURL)
+					self.removeActiveInboxName(name)
 					call.resolve(["id": id])
 				} else {
 					let err = json?["error"] as? [String: Any]
@@ -324,6 +352,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 				progressTask.cancel()
 				let size = (try? outURL.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
 				try? FileManager.default.removeItem(at: fileURL)
+				self?.replaceActiveInboxName(old: fileURL.lastPathComponent, new: outName)
 				call.resolve(["name": outName, "size": size, "type": "video/mp4"])
 			} catch {
 				progressTask.cancel()
