@@ -378,24 +378,25 @@ async function nativeInfo() {
 }
 
 const FALLBACK_UPDATER_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
-const DEFAULT_BOOT_FETCH_TIMEOUT_MS = 30_000;
+const DEFAULT_PREPARE_TIMEOUT_MS = 30_000;
+const DEFAULT_STALL_TIMEOUT_MS = 15_000;
 
 function serverUrl() {
 	return deps?.assets?.updater?.url ?? null;
 }
 
-/** 更新サーバーへの問い合わせ。カスタムドメインが通信失敗・5xx のときは workers.dev へ 1 回だけフォールバックする */
-async function fetchUpdater(path, init) {
+/** 更新サーバーへの問い合わせ。カスタムドメインが通信失敗・5xx のときは workers.dev へ 1 回だけ新しいタイムアウトでフォールバックする */
+async function fetchUpdater(path, init, timeoutMs = 15_000) {
 	const base = serverUrl();
 	if (base == null) throw new Error('更新サーバーの URL がありません');
 	const tryFallback = base !== FALLBACK_UPDATER_URL && /^https:\/\/ririca\.riinswork\.space(?:\/|$)/.test(base);
 	try {
-		const res = await fetch(`${base}${path}`, init);
+		const res = await fetch(`${base}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 		if (res.status < 500 || !tryFallback) return res;
 	} catch (error) {
 		if (!tryFallback) throw error;
 	}
-	return fetch(`${FALLBACK_UPDATER_URL}${path}`, init);
+	return fetch(`${FALLBACK_UPDATER_URL}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** 端末の情報（/check と /manifest の両方に渡す。更新サーバーは同じ判定で緊急停止・審査中・channel を見る） */
@@ -421,7 +422,7 @@ async function callCheckOnce() {
 	if (base == null || device == null) return null;
 	const current = await bundleInfo();
 	const params = new URLSearchParams({ ...device, current: current.kind === 'ota' ? current.version : '' });
-	const res = await fetchUpdater(`/check?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+	const res = await fetchUpdater(`/check?${params}`, { cache: 'no-store' }, 15_000);
 	if (!res.ok) return null;
 	const body = await res.json();
 	if (body.version != null && body.catalog != null) {
@@ -479,8 +480,7 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 				variants,
 				...(requestedLangs != null ? { langs: requestedLangs } : {}),
 			}),
-			signal: AbortSignal.timeout(60_000),
-		});
+		}, 60_000);
 		if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
 		manifest = await res.json();
 	} catch (error) {
@@ -774,20 +774,41 @@ function announce(bundle) {
 }
 
 /**
- * 起動を止めて待つ取得（fetchMissingVariant / fetchMissingLang）に合計待ち時間の上限を設ける。
+ * 起動を止めて待つ取得（fetchMissingVariant / fetchMissingLang）の待ち時間制御。
+ * - 準備段階（/check・/manifest）は prepareTimeoutMs（既定 30 秒）
+ * - 取得中（download 進捗）は stallTimeoutMs（variant: 進捗が 15 秒止まったら打ち切り、言語: 全体 30 秒上限）
  * 上限を超えたら false を返して即座にフォールバック起動させ、裏で取得が終わったときは set() ではなく next()＋トーストで案内する。
  */
-async function raceBootFetch(timeoutMs, run) {
-	const state = { timedOut: false };
-	const job = Promise.resolve().then(() => run(state));
-	if (!(timeoutMs > 0)) return job;
+async function raceBootFetch({ prepareTimeoutMs = DEFAULT_PREPARE_TIMEOUT_MS, stallTimeoutMs = null }, run) {
+	const state = { timedOut: false, touchProgress: () => {} };
 	let timer = null;
+	let lastPercent = -1;
 	const timeout = new Promise((resolve) => {
-		timer = window.setTimeout(() => {
-			state.timedOut = true;
-			resolve(false);
-		}, timeoutMs);
+		const arm = (ms) => {
+			if (timer != null) window.clearTimeout(timer);
+			if (!(ms > 0)) return;
+			timer = window.setTimeout(() => {
+				state.timedOut = true;
+				resolve(false);
+			}, ms);
+		};
+		arm(prepareTimeoutMs);
+		if (stallTimeoutMs != null && stallTimeoutMs > 0) {
+			state.touchProgress = (p) => {
+				if (state.timedOut) return;
+				if (p?.phase === 'download') {
+					const pct = Math.round(Number(p.percent) || 0);
+					if (pct > lastPercent) {
+						lastPercent = pct;
+						arm(stallTimeoutMs);
+					}
+				} else if (p?.phase === 'open') {
+					arm(stallTimeoutMs);
+				}
+			};
+		}
 	});
+	const job = Promise.resolve().then(() => run(state));
 	try {
 		return await Promise.race([job, timeout]);
 	} finally {
@@ -797,14 +818,20 @@ async function raceBootFetch(timeoutMs, run) {
 
 /**
  * 手元にない variant を、その variant を足した版を取得して開き直す（新しいサーバーの追加など）。
- * 取得できれば set() で読み直すので戻らない。取得できなければ（または timeoutMs 超過時は裏で続行して）false。
+ * 取得できれば set() で読み直すので戻らない。準備 30 秒超過または取得中の進捗が 15 秒停止したら裏で続行して false。
  * onProgress には { phase: 'prepare' | 'download' | 'open', percent? } を渡す（取得中の表示。Plan 0019）
  */
-export async function fetchMissingVariant(name, onProgress, { timeoutMs = DEFAULT_BOOT_FETCH_TIMEOUT_MS } = {}) {
+export async function fetchMissingVariant(name, onProgress, {
+	prepareTimeoutMs = DEFAULT_PREPARE_TIMEOUT_MS,
+	stallTimeoutMs = DEFAULT_STALL_TIMEOUT_MS,
+} = {}) {
 	if (!isNative()) return false;
-	return raceBootFetch(timeoutMs, async (state) => {
+	return raceBootFetch({ prepareTimeoutMs, stallTimeoutMs }, async (state) => {
 		try {
-			const notifyProgress = (p) => { if (!state.timedOut) onProgress?.(p); };
+			const notifyProgress = (p) => {
+				state.touchProgress(p);
+				if (!state.timedOut) onProgress?.(p);
+			};
 			notifyProgress({ phase: 'prepare' });
 			// 保存済みのカタログの版は使わず、今の /check の結果に従う（緊急停止中・審査中のビルド・取り下げなら取得しない）
 			const result = await callCheck();
@@ -845,9 +872,9 @@ export async function fetchMissingVariant(name, onProgress, { timeoutMs = DEFAUL
  * 手元にない言語データを、その言語を足した版を取得して開き直す（Plan 0022 項目 2）。
  * 取得できれば set() で読み直すので戻らない。取得できなければ（または timeoutMs 超過時は裏で続行して）false。
  */
-export async function fetchMissingLang(variantName, lang, onProgress, { timeoutMs = DEFAULT_BOOT_FETCH_TIMEOUT_MS } = {}) {
+export async function fetchMissingLang(variantName, lang, onProgress, { timeoutMs = DEFAULT_PREPARE_TIMEOUT_MS } = {}) {
 	if (!isNative()) return false;
-	return raceBootFetch(timeoutMs, async (state) => {
+	return raceBootFetch({ prepareTimeoutMs: timeoutMs, stallTimeoutMs: null }, async (state) => {
 		try {
 			const notifyProgress = (p) => { if (!state.timedOut) onProgress?.(p); };
 			notifyProgress({ phase: 'prepare' });
