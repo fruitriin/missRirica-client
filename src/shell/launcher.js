@@ -1820,15 +1820,18 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				return nativeGetFailure(kind, error, target);
 			});
 		};
+		const variantClientAssets = Array.isArray(variant.clientAssets) && variant.clientAssets.length > 0
+			? { variant: variantName, files: variant.clientAssets }
+			: null;
 		window.fetch = function (input, init) {
 			try {
 				const raw = typeof input === 'string' ? input
 					: (input instanceof Request ? input.url : String(input));
-				const rewrite = instanceRewrite(raw, window.location.href, instanceUrl);
+				const rewrite = instanceRewrite(raw, window.location.href, instanceUrl, variantClientAssets);
 				if (rewrite?.kind === 'blocked') {
 					return Promise.resolve(new Response(null, { status: 204 }));
 				}
-				if (rewrite?.kind === 'api') {
+				if (rewrite?.kind === 'local' || rewrite?.kind === 'api') {
 					return nativeFetch(input instanceof Request ? new Request(rewrite.target, input) : rewrite.target, init);
 				}
 				if (rewrite?.kind === 'summaly' || rewrite?.kind === 'note-json') {

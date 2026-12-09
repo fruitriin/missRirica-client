@@ -148,7 +148,7 @@ function walkFiles(root) {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name);
 			if (entry.isDirectory()) walk(full);
-			else if (entry.isFile() && entry.name !== '.DS_Store' && entry.name !== 'ota-builtin-hashes.json') {
+			else if (entry.isFile() && entry.name !== '.DS_Store' && !entry.name.startsWith('._') && entry.name !== 'ota-builtin-hashes.json') {
 				out.push(relative(root, full).split(sep).join('/'));
 			}
 		}
