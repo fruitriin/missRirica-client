@@ -9,6 +9,10 @@ import Capacitor
 class ViewController: CAPBridgeViewController {
 	private var themeColorObservation: NSKeyValueObservation?
 	private var contentSizeObservation: NSKeyValueObservation?
+	private var isLoadingObservation: NSKeyValueObservation?
+	private var lastObservedCacheEpoch: String?
+
+	private static let webCacheEpochDefaultsKey = "ririca:webCacheEpoch"
 
 	override func viewDidLoad() {
 		super.viewDidLoad()
@@ -61,8 +65,52 @@ class ViewController: CAPBridgeViewController {
 		}
 	}
 
+	private func currentCacheEpoch() -> String {
+		let info = Bundle.main.infoDictionary
+		let shortVer = info?["CFBundleShortVersionString"] as? String ?? ""
+		let buildVer = info?["CFBundleVersion"] as? String ?? ""
+		return "\(shortVer)+\(buildVer):\(getServerBasePath())"
+	}
+
+	/// アプリ版または Capgo OTA バンドルのパスが変わったときに、WKWebView の HTTP キャッシュ（メモリ・ディスク）だけを掃除する。
+	/// Plan 0022 項目 1（安定チャンク名）で同一 URL の中身が更新された際に古い JS が残るのを防ぐ。
+	/// localStorage / IndexedDB / Cookie は消さない。
+	private func purgeWebCacheIfEpochChanged(reloadAfterPurge: Bool) {
+		let epoch = currentCacheEpoch()
+		if epoch == lastObservedCacheEpoch {
+			return
+		}
+		lastObservedCacheEpoch = epoch
+		let defaults = UserDefaults.standard
+		let stored = defaults.string(forKey: Self.webCacheEpochDefaultsKey)
+		guard stored != epoch else {
+			return
+		}
+		defaults.set(epoch, forKey: Self.webCacheEpochDefaultsKey)
+		URLCache.shared.removeAllCachedResponses()
+		let hadPreviousEpoch = stored != nil
+		let cacheTypes: Set<String> = [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache]
+		WKWebsiteDataStore.default().removeData(ofTypes: cacheTypes, modifiedSince: .distantPast) { [weak self] in
+			guard reloadAfterPurge && hadPreviousEpoch else { return }
+			DispatchQueue.main.async {
+				guard let webView = self?.webView, webView.url != nil else { return }
+				webView.reloadFromOrigin()
+			}
+		}
+	}
+
 	override func capacitorDidLoad() {
 		super.capacitorDidLoad()
+		// 起動直前（loadWebView の前）に版・OTA パスの変化を検出し、必要なら HTTP キャッシュを掃除する
+		purgeWebCacheIfEpochChanged(reloadAfterPurge: true)
+		// 起動中の OTA バンドル切替（CapacitorUpdater.set / reload）でもパス変化を検出してキャッシュ掃除＋再読込する
+		if let webView {
+			isLoadingObservation = webView.observe(\.isLoading, options: [.new]) { [weak self] _, change in
+				guard change.newValue == true else { return }
+				let check: () -> Void = { self?.purgeWebCacheIfEpochChanged(reloadAfterPurge: true) }
+				if Thread.isMainThread { check() } else { DispatchQueue.main.async(execute: check) }
+			}
+		}
 		// アプリ内ローカルプラグインは自動登録されない（Capacitor 7）ため、ここで明示登録する
 		bridge?.registerPluginInstance(RiricaSharePlugin())
 		// 通知のタップで起動したとき、ブリッジができる前に届いたタップを渡す（AppDelegate.swift）

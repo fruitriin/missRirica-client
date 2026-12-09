@@ -3,6 +3,8 @@ package space.riinswork.missririca;
 import android.content.ClipData;
 import android.content.ContentResolver;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Color;
@@ -17,6 +19,7 @@ import android.webkit.WebView;
 
 import androidx.activity.EdgeToEdge;
 import androidx.core.content.IntentCompat;
+import androidx.core.content.pm.PackageInfoCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
@@ -62,9 +65,41 @@ public class MainActivity extends BridgeActivity {
 			getWindow().setNavigationBarColor(Color.TRANSPARENT);
 		}
 		applySafeAreaInsets();
+		// アプリ版または Capgo OTA バンドル切替時に WebView の HTTP キャッシュだけを掃除する（Plan 0022 項目 1）
+		purgeWebCacheIfEpochChanged(bridge != null ? bridge.getWebView() : null);
 		// SystemBars は load 時に端末のテーマで塗る処理をメインスレッドへ post する。その後に塗る
 		getWindow().getDecorView().post(() -> applyThemeColor(themeColor));
 		watchThemeColor();
+	}
+
+	private static final String WEB_CACHE_PREFS = "ririca_web_cache";
+	private static final String WEB_CACHE_EPOCH_KEY = "epoch";
+	private String lastObservedCacheEpoch = null;
+
+	private String currentCacheEpoch() {
+		long versionCode = 0;
+		try {
+			PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+			versionCode = PackageInfoCompat.getLongVersionCode(info);
+		} catch (Exception ignored) { /* 取得できないときは 0 のままパスだけで判定 */ }
+		String basePath = bridge != null ? bridge.getServerBasePath() : "";
+		return versionCode + ":" + (basePath != null ? basePath : "");
+	}
+
+	/**
+	 * アプリ版または Capgo OTA バンドルのパスが変わったときに、WebView の HTTP キャッシュ（RAM・ディスク）
+	 * だけを掃除する（Plan 0022 項目 1）。localStorage / IndexedDB / Cookie は消さない。
+	 */
+	private void purgeWebCacheIfEpochChanged(WebView webView) {
+		if (webView == null) return;
+		String epoch = currentCacheEpoch();
+		if (epoch.equals(lastObservedCacheEpoch)) return;
+		lastObservedCacheEpoch = epoch;
+		SharedPreferences prefs = getSharedPreferences(WEB_CACHE_PREFS, MODE_PRIVATE);
+		String stored = prefs.getString(WEB_CACHE_EPOCH_KEY, null);
+		if (epoch.equals(stored)) return;
+		prefs.edit().putString(WEB_CACHE_EPOCH_KEY, epoch).apply();
+		webView.clearCache(true);
 	}
 
 	/** Riricaメニュー（シェル）の theme-color。ページから色が届くまではこの色で塗る（iOS の launcherColor と同じ） */
@@ -160,6 +195,11 @@ public class MainActivity extends BridgeActivity {
 	private void watchThemeColor() {
 		if (bridge == null) return;
 		bridge.addWebViewListener(new WebViewListener() {
+			@Override
+			public void onPageStarted(WebView webView) {
+				purgeWebCacheIfEpochChanged(webView);
+			}
+
 			@Override
 			public void onPageLoaded(WebView webView) {
 				webView.evaluateJavascript(THEME_COLOR_WATCHER, null);
