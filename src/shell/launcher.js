@@ -29,12 +29,16 @@ import { describeProbeResponse, nativeGetFailure, postJson } from './native-http
 import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
+	availableVariantLangs,
 	availableVariants,
 	bundleInfo,
 	checkForUpdate,
 	confirmAppReady,
+	fetchMissingLang,
 	fetchMissingVariant,
 	isVariantAvailable,
+	isVariantLangAvailable,
+	markLangUsed,
 	markVariantUsed,
 	refreshCatalog,
 	resetToBuiltin,
@@ -43,6 +47,7 @@ import {
 	storeUpdate,
 	variantRules,
 } from './live-update.js';
+import { pickFallbackLang, resolveBootLang } from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
@@ -712,14 +717,14 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion) {
 	return fallback;
 }
 
-// 手元に無い variant を取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019）。
+// 手元に無い variant や言語データを取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019 / Plan 0022）。
 // 取得の前の /check・/manifest や、ほかの取得の順番待ちのあいだは「準備しています」にして、0% で止まって見えないようにする
-function showVariantProgress(name) {
+function showVariantProgress(name, subject = `このサーバー用の画面（${name}）`) {
 	const el = document.createElement('div');
 	el.id = 'ririca-ota-progress';
 	el.setAttribute('role', 'status');
 	const text = document.createElement('p');
-	text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
+	text.textContent = `${subject}を準備しています…`;
 	const bar = document.createElement('progress');
 	bar.max = 100;
 	// value を付けないと、端から端へ動く「待ち」の棒になる（準備中）
@@ -733,21 +738,46 @@ function showVariantProgress(name) {
 		update(state) {
 			if (state?.phase === 'download') {
 				const percent = Math.max(0, Math.min(100, Math.round(Number(state.percent) || 0)));
-				text.textContent = `このサーバー用の画面（${name}）を取得しています…`;
+				text.textContent = `${subject}を取得しています…`;
 				bar.value = percent;
 				percentEl.textContent = `${percent}%`;
 			} else if (state?.phase === 'open') {
-				text.textContent = `このサーバー用の画面（${name}）を開いています…`;
+				text.textContent = `${subject}を開いています…`;
 				bar.value = 100;
 				percentEl.textContent = '100%';
 			} else {
-				text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
+				text.textContent = `${subject}を準備しています…`;
 				bar.removeAttribute('value');
 				percentEl.textContent = '';
 			}
 		},
 		remove() { el.remove(); },
 	};
+}
+
+/**
+ * 起動先の言語データがこのバンドルにあるか確かめる（Plan 0022 項目 2）。
+ * - 使う言語を記録し、他 variant を取得するときもあらかじめ一緒に取れるようにする
+ * - 手元に無ければ OTA で追加取得して開き直す（取得できれば null を返す）
+ * - オフライン等で取得できなければ手元にある言語へフォールバックし、トーストで知らせる
+ */
+async function ensureBootLang(variantName, variant) {
+	const wantedLang = resolveBootLang(localStorage.getItem('lang'), navigator.language, variant?.langs);
+	markLangUsed(wantedLang);
+	if (await isVariantLangAvailable(variantName, wantedLang, variant)) return wantedLang;
+	confirmAppReady();
+	const overlay = showVariantProgress(variantName, `言語データ（${wantedLang}）`);
+	const fetched = await fetchMissingLang(variantName, wantedLang, (state) => overlay.update(state));
+	overlay.remove();
+	if (fetched) return null; // set() で読み直している
+	const available = await availableVariantLangs(variantName, variant);
+	const fallback = pickFallbackLang(wantedLang, available);
+	if (fallback != null && fallback !== wantedLang) {
+		try { localStorage.setItem('lang', fallback); } catch { /* 保存できなくても続ける */ }
+		window.setTimeout(() => showSystemToast(`言語データ（${wantedLang}）を取得できなかったため、手元の ${fallback} で開きました。通信できるところで再度切り替えると取得します`), 1500);
+		return fallback;
+	}
+	return wantedLang;
 }
 
 // サーバーの版と、起動した同梱 variant の元の版が食い違っていたらシステムトーストで知らせる
@@ -1592,6 +1622,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// account の書き込みより先に行うこと（プロファイル復元が上書きしないように）
 		await switchStorageProfile(localStorage.getItem(LAST_BOOT_KEY), instanceUrl);
 		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
+
+		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック。Plan 0022 項目 2）
+		const bootLang = await ensureBootLang(variantName, variant);
+		if (bootLang == null) return; // 言語データを足した版で読み直している
 
 		// frontend のログイン状態（本家 accounts.ts の login() と同じ形式）。
 		// frontend がモジュール評価で読む前に揃える。復元されたプロファイルの

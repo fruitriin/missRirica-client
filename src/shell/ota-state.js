@@ -97,6 +97,7 @@ export function normalizeDownloadRecords(saved, now) {
 		.map((r) => ({
 			version: r.version,
 			variants: r.variants.filter((v) => typeof v === 'string'),
+			...(Array.isArray(r.langs) ? { langs: r.langs.filter((l) => typeof l === 'string') } : {}),
 			id: typeof r.id === 'string' && r.id !== '' ? r.id : null,
 			at: r.at,
 			seen: Number.isFinite(r.seen) ? Math.max(r.seen, r.at) : r.at,
@@ -104,9 +105,16 @@ export function normalizeDownloadRecords(saved, now) {
 		.slice(-RECORD_KEEP);
 }
 
-/** 取得を始めた記録を足す（id はまだ無い） */
-export function addDownloadRecord(records, { version, variants }, now) {
-	return [...records, { version, variants: [...variants], id: null, at: now, seen: now }].slice(-RECORD_KEEP);
+/** 取得を始めた記録を足す（id はまだ無い）。langs が未指定・null のときは全言語入り（従来互換） */
+export function addDownloadRecord(records, { version, variants, langs = null }, now) {
+	return [...records, {
+		version,
+		variants: [...variants],
+		...(Array.isArray(langs) ? { langs: [...langs] } : {}),
+		id: null,
+		at: now,
+		seen: now,
+	}].slice(-RECORD_KEEP);
 }
 
 /** 取得が終わった記録に id を入れる（同じ版の、id の無い最新の記録）。その id の記録がすでにあれば何もしない */
@@ -190,6 +198,14 @@ export function variantsOfBundle(bundle, records) {
 	return pendingRecordFor(bundle, records)?.variants ?? null;
 }
 
+/** バンドルに含まれる言語の一覧（記録から引く）。null は全言語入り（旧版・言語分割なし）を表す */
+export function langsOfBundle(bundle, records) {
+	const byId = records.find((r) => r.id === bundle.id);
+	if (byId != null) return Array.isArray(byId.langs) ? byId.langs : null;
+	const pending = pendingRecordFor(bundle, records);
+	return Array.isArray(pending?.langs) ? pending.langs : null;
+}
+
 /** 記録の最後の便り（seen が無い古い形・手で作った記録は at） */
 function seenOf(record) {
 	return Number.isFinite(record.seen) ? record.seen : record.at;
@@ -210,7 +226,7 @@ const READY_STATUSES = new Set(['pending', 'success']);
  * @param {{ version: string, needed: string[], currentId: string | null, records: object[], now: number }} options
  * @returns {{ adopt: object | null, waiting: boolean }} waiting は、同じ版をまだ取得中（DOWNLOAD_STALE_MS 以内）のとき true
  */
-export function pickAdoptableBundle(bundles, { version, needed, currentId, records, now }) {
+export function pickAdoptableBundle(bundles, { version, needed, neededLangs = [], currentId, records, now }) {
 	let waiting = false;
 	const candidates = [];
 	for (const b of bundles ?? []) {
@@ -222,7 +238,10 @@ export function pickAdoptableBundle(bundles, { version, needed, currentId, recor
 		if (b.status != null && !READY_STATUSES.has(b.status)) continue;
 		const variants = variantsOfBundle(b, records);
 		if (variants == null) continue;
-		if (needed.every((v) => variants.includes(v))) candidates.push(b);
+		if (!needed.every((v) => variants.includes(v))) continue;
+		const langs = langsOfBundle(b, records);
+		if (langs != null && neededLangs.length > 0 && !neededLangs.every((l) => langs.includes(l))) continue;
+		candidates.push(b);
 	}
 	// 新しく取得したものを優先する
 	candidates.sort((a, b) => String(b.downloaded ?? '').localeCompare(String(a.downloaded ?? '')));

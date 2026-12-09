@@ -125,6 +125,29 @@ test('複数あれば新しく取得したものを選ぶ', () => {
 	assert.equal(pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], currentId: null, records, now: NOW }).adopt.id, 'new');
 });
 
+test('言語が足りないバンドルは拾い直さない（langs が null の旧記録は全言語入りとみなす）', () => {
+	const bundles = [
+		{ id: 'ja-only', version: 'v2', status: 'pending', downloaded: '2026-12-08T11:00:00Z' },
+		{ id: 'legacy-all', version: 'v2', status: 'pending', downloaded: '2026-12-08T10:00:00Z' },
+	];
+	const records = [
+		{ version: 'v2', variants: ['io'], langs: ['ja-JP'], id: 'ja-only', at: NOW },
+		{ version: 'v2', variants: ['io'], langs: null, id: 'legacy-all', at: NOW },
+	];
+	assert.equal(
+		pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], neededLangs: ['ja-JP'], currentId: null, records, now: NOW }).adopt.id,
+		'ja-only',
+	);
+	assert.equal(
+		pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], neededLangs: ['ja-JP', 'en-US'], currentId: null, records, now: NOW }).adopt.id,
+		'legacy-all',
+	);
+	assert.equal(
+		pickAdoptableBundle([bundles[0]], { version: 'v2', needed: ['io'], neededLangs: ['ja-JP', 'en-US'], currentId: null, records, now: NOW }).adopt,
+		null,
+	);
+});
+
 // ---- 片付け ----
 
 test('片付け: 最後の /check の版の取得済みの版は拾い直す候補として残す', () => {

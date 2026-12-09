@@ -21,6 +21,11 @@ import { parseStoreInfo, storeUpdateFor } from './store-update.js';
 import { verifySignedRules } from './rules-signature.js';
 import { downloadPercentOf } from './updater-event.js';
 import {
+	DEFAULT_BUNDLED_LANGS,
+	collectNeededLangs,
+	recordUsedLang,
+} from './lang-delivery.js';
+import {
 	addDownloadRecord,
 	appendOtaLog,
 	bundlesToDelete,
@@ -30,6 +35,7 @@ import {
 	dropPendingRecord,
 	failureState,
 	formatOtaLogEntry,
+	langsOfBundle,
 	normalizeDownloadRecords,
 	normalizeFailures,
 	pickAdoptableBundle,
@@ -41,6 +47,7 @@ import {
 	sizeBucket,
 	takeReportSlot,
 	touchDownloadRecord,
+	variantsOfBundle,
 } from './ota-state.js';
 
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
@@ -235,17 +242,77 @@ export function neededVariants(extra = []) {
 	return [...names].sort();
 }
 
+/** 同梱・配信対象として知られている言語の一覧（ririca-assets.json から集め、無ければ既定の 3 言語） */
+function knownSupportedLangs() {
+	const set = new Set();
+	for (const v of Object.values(deps?.assets?.variants ?? {})) {
+		if (Array.isArray(v?.langs)) {
+			for (const l of v.langs) if (typeof l === 'string' && l !== '') set.add(l);
+		}
+	}
+	return set.size > 0 ? [...set].sort() : DEFAULT_BUNDLED_LANGS;
+}
+
+/** 言語を使った記録（ririca:usedLangs。他 variant 取得時の事前取得にも使う） */
+export function markLangUsed(lang) {
+	return recordUsedLang(localStorage, lang, knownSupportedLangs(), Date.now());
+}
+
+/** この端末が使う言語（現在の言語・他サーバー／他 variant のプロファイルの言語・30 日以内の使用履歴） */
+export function neededLangs(extra = []) {
+	return collectNeededLangs({
+		storage: localStorage,
+		navigatorLang: typeof navigator !== 'undefined' ? navigator.language : '',
+		supportedLangs: knownSupportedLangs(),
+		extra,
+		now: Date.now(),
+	});
+}
+
+async function probeLocalAsset(url) {
+	try {
+		const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+		if (res.ok) return true;
+	} catch { /* HEAD 非対応環境（一部 WebView スキームハンドラ等）は GET で確かめ直す */ }
+	try {
+		const res = await fetch(url, { cache: 'no-store' });
+		return res.ok;
+	} catch {
+		return false;
+	}
+}
+
 const availability = new Map();
 /** variant のファイルがこのバンドルにあるか（OTA の版の ririca-assets.json は全 variant を載せるので、実物で確かめる） */
 export async function isVariantAvailable(name) {
 	if (availability.has(name)) return availability.get(name);
-	let ok = false;
-	try {
-		const res = await fetch(`/vite/${name}/loader/boot.js`, { cache: 'no-store' });
-		ok = res.ok;
-	} catch { ok = false; }
+	const ok = await probeLocalAsset(`/vite/${name}/loader/boot.js`);
 	availability.set(name, ok);
 	return ok;
+}
+
+const langAvailability = new Map();
+/** variant の指定言語がこのバンドルにあるか（locale-inlined の entry と square 型の locale.json の両方を確かめる） */
+export async function isVariantLangAvailable(name, lang, variant = deps?.assets?.variants?.[name]) {
+	if (typeof name !== 'string' || typeof lang !== 'string' || lang === '') return false;
+	const key = `${name}/${lang}`;
+	if (langAvailability.has(key)) return langAvailability.get(key);
+	let ok = false;
+	if (typeof variant?.clientEntry === 'string' && variant.clientEntry.includes('scripts/')) {
+		ok = await probeLocalAsset(`/vite/${name}/${variant.clientEntry.replace('scripts', lang)}`);
+	}
+	if (!ok) {
+		ok = await probeLocalAsset(`/vite/${name}/${lang}/locale.json`);
+	}
+	langAvailability.set(key, ok);
+	return ok;
+}
+
+/** このバンドルで指定 variant が実際に持っている言語の一覧（オフライン時のフォールバック用） */
+export async function availableVariantLangs(name, variant = deps?.assets?.variants?.[name]) {
+	const candidates = Array.isArray(variant?.langs) && variant.langs.length > 0 ? variant.langs : knownSupportedLangs();
+	const results = await Promise.all(candidates.map(async (l) => [l, await isVariantLangAvailable(name, l, variant)]));
+	return results.filter(([, ok]) => ok).map(([l]) => l);
 }
 
 /** このバンドルで起動できる variant の名前 */
@@ -373,22 +440,28 @@ export async function storeUpdate() {
  * 版を取得する（/manifest → download()）。取得は 1 本ずつ（withDownloadLock）。
  * onProgress には { phase: 'prepare' } → { phase: 'download', percent } を渡す（取得中の表示用。Plan 0019）
  */
-function downloadRelease(version, variants, onProgress) {
+function downloadRelease(version, variants, langs, onProgress) {
 	onProgress?.({ phase: 'prepare' });
-	return withDownloadLock(() => downloadReleaseNow(version, variants, onProgress));
+	return withDownloadLock(() => downloadReleaseNow(version, variants, langs, onProgress));
 }
 
-async function downloadReleaseNow(version, variants, onProgress) {
+async function downloadReleaseNow(version, variants, langs, onProgress) {
 	const U = updater();
 	const base = serverUrl();
 	const device = await deviceParams();
 	if (device == null) throw stageError('manifest', new Error('端末の情報が取れません'), { version, requested: variants });
+	const requestedLangs = Array.isArray(langs) && langs.length > 0 ? langs : null;
 	let manifest;
 	try {
 		const res = await fetch(`${base}/manifest`, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ ...device, version, variants }),
+			body: JSON.stringify({
+				...device,
+				version,
+				variants,
+				...(requestedLangs != null ? { langs: requestedLangs } : {}),
+			}),
 			signal: AbortSignal.timeout(60_000),
 		});
 		if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
@@ -397,10 +470,11 @@ async function downloadReleaseNow(version, variants, onProgress) {
 		throw stageError('manifest', error, { version, requested: variants });
 	}
 	const got = Array.isArray(manifest.variants) ? manifest.variants : variants;
-	const info = { version: manifest.version, variants: got, requested: variants, files: manifest.files, bytes: manifest.bytes };
-	trail('download start', { version: manifest.version, variants: got, files: manifest.files, bytes: manifest.bytes });
-	// 取得の記録（中身の variant）。取得の途中で画面が読み直されても、取得済みの版を拾い直せるように先に書く
-	updateRecords((records) => addDownloadRecord(records, { version: manifest.version, variants: got }, Date.now()));
+	const gotLangs = Array.isArray(manifest.langs) ? manifest.langs : null;
+	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes };
+	trail('download start', { version: manifest.version, variants: got, langs: gotLangs ?? 'all', files: manifest.files, bytes: manifest.bytes });
+	// 取得の記録（中身の variant・言語）。取得の途中で画面が読み直されても、取得済みの版を拾い直せるように先に書く
+	updateRecords((records) => addDownloadRecord(records, { version: manifest.version, variants: got, langs: gotLangs }, Date.now()));
 	let listener = null;
 	let milestone = null;
 	// プラグイン 9.x はすべてのイベントを 'updaterEvent'（{ type, data }）1 本で送る（'download' などの個別の名前は 9.0.0 で廃止。iOS・Android とも）。
@@ -430,7 +504,7 @@ async function downloadReleaseNow(version, variants, onProgress) {
 		});
 		updateRecords((records) => completeDownloadRecord(records, manifest.version, bundle.id));
 		trail('download done', { version: bundle.version, status: bundle.status });
-		return { bundle, variants: got, info };
+		return { bundle, variants: got, langs: gotLangs, info };
 	} catch (error) {
 		updateRecords((records) => dropPendingRecord(records, manifest.version));
 		throw stageError('download', error, info);
@@ -455,7 +529,7 @@ async function setNext(bundle, how) {
  * （2026-12-05 の調査。以前はそのあと片付けで消され、毎回取り直していた）。
  * @returns {Promise<object | 'waiting' | null>} next() にした版。同じ版をまだ取得中なら 'waiting'。無ければ null
  */
-async function adoptDownloaded(version, needed, currentId) {
+async function adoptDownloaded(version, needed, langs, currentId) {
 	let bundles;
 	try {
 		({ bundles } = await updater().list());
@@ -463,7 +537,7 @@ async function adoptDownloaded(version, needed, currentId) {
 		return null;
 	}
 	const records = loadRecords();
-	const { adopt, waiting } = pickAdoptableBundle(bundles, { version, needed, currentId, records, now: Date.now() });
+	const { adopt, waiting } = pickAdoptableBundle(bundles, { version, needed, neededLangs: langs, currentId, records, now: Date.now() });
 	if (waiting) {
 		trail('download in progress', { version });
 		return 'waiting';
@@ -500,9 +574,10 @@ async function hasAdoptionCandidate() {
 		const next = await updater().getNextBundle().catch(() => null);
 		if (next?.version === latest) return false;
 		const { bundles } = await updater().list();
-		// 拾い直しと同じ条件（中身の variant が分かり、使う variant を含む）で見る。採用されない候補で毎回確かめ直さないため
+		// 拾い直しと同じ条件（中身の variant・言語が分かり、使う分を含む）で見る。採用されない候補で毎回確かめ直さないため
 		const needed = neededVariants().filter((v) => saved.catalog?.variants?.[v] != null);
-		const { adopt } = pickAdoptableBundle(bundles, { version: latest, needed, currentId: current.id, records: loadRecords(), now: Date.now() });
+		const langs = neededLangs();
+		const { adopt } = pickAdoptableBundle(bundles, { version: latest, needed, neededLangs: langs, currentId: current.id, records: loadRecords(), now: Date.now() });
 		return adopt != null;
 	} catch {
 		return false;
@@ -604,11 +679,24 @@ export function checkForUpdate({ force = false } = {}) {
 				return 'none';
 			}
 			const variants = neededVariants();
+			const langs = neededLangs();
+			const needed = variants.filter((v) => result.catalog?.variants?.[v] != null);
 			if (result.version === result.current.version) {
-				// 同じ版でも、使う variant が手元に揃っていなければ取り直す
+				// 同じ版でも、使う variant や他サーバーで使っている言語が手元に揃っていなければ取り直す
 				const missing = [];
-				for (const v of variants) {
-					if (result.catalog?.variants?.[v] != null && !(await isVariantAvailable(v))) missing.push(v);
+				for (const v of needed) {
+					if (!(await isVariantAvailable(v))) {
+						missing.push(v);
+						continue;
+					}
+					const vAsset = deps?.assets?.variants?.[v];
+					const vLangs = Array.isArray(vAsset?.langs) ? langs.filter((l) => vAsset.langs.includes(l)) : [];
+					for (const lang of vLangs) {
+						if (!(await isVariantLangAvailable(v, lang, vAsset))) {
+							missing.push(`${v}:${lang}`);
+							break;
+						}
+					}
 				}
 				if (missing.length === 0) {
 					trail('check', { latest: result.version, current: currentVersion, state: 'up-to-date' });
@@ -617,12 +705,18 @@ export function checkForUpdate({ force = false } = {}) {
 			}
 			const next = await U.getNextBundle().catch(() => null);
 			if (next?.version === result.version && next.id !== result.current.id) {
-				trail('check', { latest: result.version, current: currentVersion, state: 'next-pending' });
-				return 'none'; // 取得済みで切り替え待ち
+				const records = loadRecords();
+				const nextVars = variantsOfBundle(next, records);
+				const nextLangs = langsOfBundle(next, records);
+				const coversVariants = nextVars == null || needed.every((v) => nextVars.includes(v));
+				const coversLangs = nextLangs == null || langs.every((l) => nextLangs.includes(l));
+				if (coversVariants && coversLangs) {
+					trail('check', { latest: result.version, current: currentVersion, state: 'next-pending' });
+					return 'none'; // 取得済みで切り替え待ち
+				}
 			}
 			// 取得済みで next() にしていない版があれば、取り直さずに使う
-			const needed = variants.filter((v) => result.catalog?.variants?.[v] != null);
-			const adopted = await adoptDownloaded(result.version, needed, result.current.id);
+			const adopted = await adoptDownloaded(result.version, needed, langs, result.current.id);
 			if (adopted === 'waiting') return 'none';
 			if (adopted != null) {
 				announce(adopted);
@@ -630,7 +724,7 @@ export function checkForUpdate({ force = false } = {}) {
 				return 'downloaded';
 			}
 			trail('check', { latest: result.version, current: currentVersion, state: 'download' });
-			const { bundle } = await downloadRelease(result.version, variants);
+			const { bundle } = await downloadRelease(result.version, variants, langs);
 			protectedIds.add(bundle.id);
 			await setNext(bundle, 'download');
 			console.log(`[ota] ${bundle.version} を取得しました（次に裏に回ったときに切り替わります）`);
@@ -681,8 +775,9 @@ export async function fetchMissingVariant(name, onProgress) {
 			trail('skip failed version', { version: result.version, failures: failure.count, for: name });
 			return false;
 		}
-		trail('fetch variant', { version: result.version, variant: name });
-		const { bundle, variants } = await downloadRelease(result.version, neededVariants([name]), onProgress);
+		const targetLangs = neededLangs();
+		trail('fetch variant', { version: result.version, variant: name, langs: targetLangs });
+		const { bundle, variants } = await downloadRelease(result.version, neededVariants([name]), targetLangs, onProgress);
 		if (!variants.includes(name)) return false;
 		protectedIds.add(bundle.id);
 		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
@@ -694,6 +789,42 @@ export async function fetchMissingVariant(name, onProgress) {
 		console.log(`[ota] ${name} を取得できませんでした: ${String(error?.message ?? error)}`);
 		if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
 		else trail('fetch variant error', { variant: name, message: sanitizeOtaMessage(error?.message ?? error) });
+		return false;
+	}
+}
+
+/**
+ * 手元にない言語データを、その言語を足した版を取得して開き直す（Plan 0022 項目 2）。
+ * 取得できれば set() で読み直すので戻らない。取得できなければ false（launcher.js が手元の言語で開く）。
+ */
+export async function fetchMissingLang(variantName, lang, onProgress) {
+	if (!isNative()) return false;
+	try {
+		onProgress?.({ phase: 'prepare' });
+		const result = await callCheck();
+		if (result?.version == null || result.catalog?.variants?.[variantName] == null) return false;
+		localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+		const failure = failureState(loadFailures(), result.version, Date.now());
+		if (failure.blocked) {
+			trail('skip failed version', { version: result.version, failures: failure.count, for: `${variantName}:${lang}` });
+			return false;
+		}
+		const targetLangs = neededLangs([lang]);
+		trail('fetch lang', { version: result.version, variant: variantName, lang, langs: targetLangs });
+		const { bundle, variants, langs } = await downloadRelease(result.version, neededVariants([variantName]), targetLangs, onProgress);
+		if (!variants.includes(variantName)) return false;
+		// サーバーが langParts に対応して langs を返したのに要求言語が入っていなければ、再読込ループを避ける
+		if (langs != null && !langs.includes(lang)) return false;
+		protectedIds.add(bundle.id);
+		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		onProgress?.({ phase: 'open' });
+		trail('set', { version: bundle.version, for: `${variantName}:${lang}` });
+		await updater().set({ id: bundle.id });
+		return true;
+	} catch (error) {
+		console.log(`[ota] ${variantName}/${lang} を取得できませんでした: ${String(error?.message ?? error)}`);
+		if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
+		else trail('fetch lang error', { variant: variantName, lang, message: sanitizeOtaMessage(error?.message ?? error) });
 		return false;
 	}
 }
