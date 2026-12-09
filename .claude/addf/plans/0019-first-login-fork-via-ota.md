@@ -53,3 +53,7 @@
   dev1（MISTEMS）に初めてログインすると、本番の更新サーバーから mistems を含む版（2.0.3+ota.20261206.3）を取って mistems で開いた
 - 途中で見つけた不具合: プラグイン 9.x はイベントを `updaterEvent`（{ type, data }）1 本で送るため、`addListener('download')` には何も届かず、
   「準備しています」のまま % が出なかった。updaterEvent で受けるように直した（src/shell/updater-event.js）
+
+## 関連 Plan（追記）
+
+- [Plan 0022: OTA の差分と配信の作り直し](0022-ota-delta-and-delivery-redesign.md) — 言語ごとの配信で「準備・取得 NN%」の表示を使う
