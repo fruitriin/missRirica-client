@@ -46,8 +46,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
-- `npm run sync:store` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
-  fastlane の `ios beta` はこれを使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前もこれを実行する**（`npm run sync` のままだと全 variant が入り、アプリが大きくなる）。
+- `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
+  fastlane の `ios beta` は `npm run sync:store:ios`（iOS のみ同期）を使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前は `npm run sync:store:android`（または `npm run sync:store`）を実行する**（`sync:store:ios` だけでは Android の assets は更新されず、`npm run sync` だと全 variant が入ってアプリが大きくなる）。
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
