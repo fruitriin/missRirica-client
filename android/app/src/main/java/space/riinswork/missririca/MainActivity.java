@@ -267,7 +267,8 @@ public class MainActivity extends BridgeActivity {
 						.putString(RiricaSharePlugin.PAYLOAD_KEY, finalPayloadJson)
 						.apply();
 				}
-				setIntent(viewIntent);
+				// Capacitor 9 の Bridge.onNewIntent 経由の appUrlOpen（retainUntilConsumed）で 1 回だけ届ける。
+				// setIntent(viewIntent) はプロセス復元時に共有ダイアログを再発火させる恐れがあるため呼ばない
 				if (bridge != null) {
 					bridge.onNewIntent(viewIntent);
 				}

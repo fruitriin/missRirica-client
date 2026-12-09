@@ -41,8 +41,8 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 	/// consumePendingShare で JS へ引き渡し済み（選択・圧縮・アップロード中）のファイル名。sweepStaleFiles で消さない
 	private var activeInboxNames: Set<String> = []
 
-	private func setActiveInboxNames(_ names: Set<String>) {
-		exportLock.withLock { activeInboxNames = names }
+	private func addActiveInboxNames(_ names: Set<String>) {
+		exportLock.withLock { activeInboxNames.formUnion(names) }
 	}
 
 	private func replaceActiveInboxName(old oldName: String, new newName: String) {
@@ -142,9 +142,10 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 				keep.insert(name)
 			}
 			// 今回の共有以外の消し残り（前回クラッシュ等）は掃除する
-			setActiveInboxNames(keep)
+			addActiveInboxNames(keep)
+			let protected = snapshotActiveInboxNames()
 			if let leftovers = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: nil) {
-				for url in leftovers where !keep.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
+				for url in leftovers where !protected.contains(url.lastPathComponent) { try? FileManager.default.removeItem(at: url) }
 			}
 		}
 		Self.sweepStaleTempUploads()
@@ -162,8 +163,9 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		!value.contains("\r") && !value.contains("\n")
 	}
 
-	/// inbox の消し残り掃除。APFS の copyItem は元の写真の contentModificationDate を引き継ぐため、
-	/// addedToDirectoryDate / creationDate を優先し、さらに受け渡し中（activeInboxNames）のファイルは除外する
+	/// inbox の消し残り掃除。APFS の copyItem は元ファイルの creationDate / contentModificationDate を
+	/// 引き継ぐことがあるため、addedToDirectoryDate / creationDate / contentModificationDate の最新日時で判定し、
+	/// さらに受け渡し中（activeInboxNames）のファイルは除外する
 	private static func sweepStaleFiles(excluding protectedNames: Set<String>) {
 		let cutoff = Date().addingTimeInterval(-staleFileAge)
 		let keys: [URLResourceKey] = [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey]
@@ -171,10 +173,13 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 			let inbox = container.appendingPathComponent(inboxDir, isDirectory: true)
 			if let entries = try? FileManager.default.contentsOfDirectory(at: inbox, includingPropertiesForKeys: keys) {
 				for url in entries where !protectedNames.contains(url.lastPathComponent) {
-					if let values = try? url.resourceValues(forKeys: Set(keys)),
-					   let placedAt = values.addedToDirectoryDate ?? values.creationDate ?? values.contentModificationDate,
-					   placedAt < cutoff {
-						try? FileManager.default.removeItem(at: url)
+					if let values = try? url.resourceValues(forKeys: Set(keys)) {
+						let newest = [values.addedToDirectoryDate, values.creationDate, values.contentModificationDate]
+							.compactMap { $0 }
+							.max()
+						if let newest, newest < cutoff {
+							try? FileManager.default.removeItem(at: url)
+						}
 					}
 				}
 			}

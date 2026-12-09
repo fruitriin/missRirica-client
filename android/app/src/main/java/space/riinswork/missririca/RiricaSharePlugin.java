@@ -62,11 +62,23 @@ public class RiricaSharePlugin extends Plugin {
 		return value != null && !value.contains("\r") && !value.contains("\n");
 	}
 
-	private void runIo(Runnable task) {
+	private boolean runIo(Runnable task) {
 		try {
 			ioExecutor.execute(task);
+			return true;
 		} catch (RejectedExecutionException ignored) {
 			// handleOnDestroy 後の遅延コールバックは安全に無視する
+			return false;
+		}
+	}
+
+	private void deleteAsyncOrFallback(File target) {
+		if (!runIo(() -> {
+			//noinspection ResultOfMethodCallIgnored
+			target.delete();
+		})) {
+			//noinspection ResultOfMethodCallIgnored
+			target.delete();
 		}
 	}
 
@@ -180,7 +192,7 @@ public class RiricaSharePlugin extends Plugin {
 			call.reject("共有されたファイルが見つかりません");
 			return;
 		}
-		ioExecutor.execute(() -> {
+		if (!runIo(() -> {
 			java.net.HttpURLConnection conn = null;
 			try {
 				String boundary = "ririca-" + java.util.UUID.randomUUID();
@@ -235,7 +247,9 @@ public class RiricaSharePlugin extends Plugin {
 			} finally {
 				if (conn != null) conn.disconnect();
 			}
-		});
+		})) {
+			call.reject("アップロードを開始できませんでした");
+		}
 	}
 
 	// ---- 共有動画の圧縮（アップロード前） ----
@@ -267,7 +281,7 @@ public class RiricaSharePlugin extends Plugin {
 			call.reject("共有されたファイルが見つかりません");
 			return;
 		}
-		ioExecutor.execute(() -> {
+		if (!runIo(() -> {
 			android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
 			try {
 				retriever.setDataSource(file.getAbsolutePath());
@@ -298,7 +312,9 @@ public class RiricaSharePlugin extends Plugin {
 			} finally {
 				try { retriever.release(); } catch (Exception ignored) { }
 			}
-		});
+		})) {
+			call.reject("動画の情報を読めませんでした");
+		}
 	}
 
 	private static long parseLong(String value) {
@@ -349,10 +365,7 @@ public class RiricaSharePlugin extends Plugin {
 							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
 							long outSize = out.length();
-							runIo(() -> {
-								//noinspection ResultOfMethodCallIgnored
-								file.delete();
-							});
+							deleteAsyncOrFallback(file);
 							JSObject done = new JSObject();
 							done.put("name", out.getName());
 							done.put("size", outSize);
@@ -367,10 +380,7 @@ public class RiricaSharePlugin extends Plugin {
 							if (!finished.compareAndSet(false, true)) return;
 							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
-							runIo(() -> {
-								//noinspection ResultOfMethodCallIgnored
-								out.delete();
-							});
+							deleteAsyncOrFallback(out);
 							call.reject("圧縮に失敗しました: " + exception.getMessage());
 						}
 					})
@@ -391,10 +401,7 @@ public class RiricaSharePlugin extends Plugin {
 				main.postDelayed(poll[0], 500);
 			} catch (Exception e) {
 				activeTransformer = null;
-				runIo(() -> {
-					//noinspection ResultOfMethodCallIgnored
-					out.delete();
-				});
+				deleteAsyncOrFallback(out);
 				call.reject("圧縮を始められませんでした: " + e.getMessage());
 			}
 		});
