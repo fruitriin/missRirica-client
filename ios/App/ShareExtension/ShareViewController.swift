@@ -1,8 +1,9 @@
 import UIKit
+import ImageIO
 import UniformTypeIdentifiers
 
 /// 共有シートから受けたテキスト / URL / 画像を App Group に置き、本体アプリを
-/// missririca://share で開く（Plan 0012 Phase B）。
+/// missririca://share で開く（Plan 0012 Phase B / Plan 0020 Phase 1-C 最適化）。
 /// 本体側の読み出しは App/RiricaSharePlugin.swift（consumePendingShare）。
 ///
 /// 送り先アカウントはシート内で選ぶ（オーナー要望 2026-12-02: 「シートの中で送り先を
@@ -12,12 +13,13 @@ import UniformTypeIdentifiers
 /// 本体を開けなかった環境では「MissRirica を開くと投稿画面になります」の案内に退避する
 /// （本体は起動時・復帰時にも App Group を確認するので、手動で開いても着地する）。
 class ShareViewController: UIViewController {
-	static let appGroup = "group.space.riinswork.missririca"
+	nonisolated static let appGroup = "group.space.riinswork.missririca"
 	static let payloadKey = "pendingShare"
 	static let accountsKey = "shareAccounts"
 	static let lastAccountKey = "shareLastAccount"
-	static let inboxDir = "share-inbox"
-	private let maxImages = 4
+	nonisolated static let inboxDir = "share-inbox"
+	nonisolated private static let maxImages = 4
+	nonisolated private static let maxAvatarDownloadBytes = 2_000_000
 
 	private struct ShareAccount {
 		let id: String
@@ -29,8 +31,10 @@ class ShareViewController: UIViewController {
 	private let card = UIView()
 	private let statusLabel = UILabel()
 	private let spinner = UIActivityIndicatorView(style: .medium)
-	/// 共有内容の取り出し（画像の保存を含む）。選択 UI と並行して進める
+	/// 共有内容の取り出し（画像の保存を含む）。@MainActor 外で選択 UI と並行して進める
 	private var collectTask: Task<[String: Any]?, Never>?
+	private var avatarTasks: [Task<Void, Never>] = []
+	private var isFinishing = false
 
 	override func viewDidLoad() {
 		super.viewDidLoad()
@@ -46,15 +50,28 @@ class ShareViewController: UIViewController {
 			card.widthAnchor.constraint(equalTo: view.widthAnchor, multiplier: 0.86),
 		])
 
-		collectTask = Task { await self.collectPayload() }
+		let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
+		collectTask = Task.detached(priority: .userInitiated) {
+			await Self.collectPayload(items: items)
+		}
 
 		let accounts = Self.loadAccounts()
 		if accounts.count >= 2 {
 			showAccountPicker(accounts)
 		} else {
 			// 0件: 本体側でログイン後に着地 / 1件: 選ぶまでもないので直行
+			isFinishing = true
 			showProgress()
-			Task { await self.forward(accountId: accounts.first?.id) }
+			Task { [weak self] in await self?.forward(accountId: accounts.first?.id) }
+		}
+	}
+
+	override func viewWillDisappear(_ animated: Bool) {
+		super.viewWillDisappear(animated)
+		// 下スワイプ等でキャンセルボタンを経ずに閉じられたときも、途中タスクと保存済みファイルを片付ける
+		if isBeingDismissed && !isFinishing {
+			isFinishing = true
+			cancelBackgroundWorkAndCleanup()
 		}
 	}
 
@@ -104,9 +121,11 @@ class ShareViewController: UIViewController {
 		var cancelConfig = UIButton.Configuration.plain()
 		cancelConfig.title = "キャンセル"
 		let cancel = UIButton(configuration: cancelConfig, primaryAction: UIAction { [weak self] _ in
-			Task { await self?.cancel() }
+			self?.cancel()
 		})
-		stack.setCustomSpacing(10, after: stack.arrangedSubviews.last!)
+		if let lastRow = stack.arrangedSubviews.last {
+			stack.setCustomSpacing(10, after: lastRow)
+		}
 		stack.addArrangedSubview(cancel)
 
 		// アカウントが多いときに画面からはみ出さないようスクロールさせる
@@ -145,26 +164,21 @@ class ShareViewController: UIViewController {
 			config.baseBackgroundColor = UIColor.tintColor.withAlphaComponent(0.15)
 		}
 		let button = UIButton(configuration: config, primaryAction: UIAction { [weak self] _ in
-			Task { await self?.choose(account) }
+			Task { [weak self] in await self?.choose(account) }
 		})
 		button.contentHorizontalAlignment = .leading
 
 		if let avatarUrl = account.avatarUrl {
-			Task { [weak button] in
-				guard let (data, _) = try? await URLSession.shared.data(from: avatarUrl),
-					  let image = UIImage(data: data) else { return }
-				let size = CGSize(width: 36, height: 36)
-				let rounded = UIGraphicsImageRenderer(size: size).image { _ in
-					UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).addClip()
-					image.draw(in: CGRect(origin: .zero, size: size))
-				}
-				await MainActor.run {
-					guard let button else { return }
-					var updated = button.configuration
-					updated?.image = rounded
-					button.configuration = updated
-				}
+			let task = Task { @MainActor [weak button] in
+				let rounded = await Task.detached(priority: .utility) {
+					await Self.fetchRoundedAvatar(avatarUrl)
+				}.value
+				guard let rounded, !Task.isCancelled, let button else { return }
+				var updated = button.configuration
+				updated?.image = rounded
+				button.configuration = updated
 			}
+			avatarTasks.append(task)
 		}
 		return button
 	}
@@ -172,8 +186,11 @@ class ShareViewController: UIViewController {
 	// MARK: - 流れ
 
 	private func choose(_ account: ShareAccount) async {
+		guard !isFinishing else { return }
+		isFinishing = true
+		cancelAvatarTasks()
 		UserDefaults(suiteName: Self.appGroup)?.set(account.id, forKey: Self.lastAccountKey)
-		await MainActor.run { showProgress() }
+		showProgress()
 		await forward(accountId: account.id)
 	}
 
@@ -192,62 +209,78 @@ class ShareViewController: UIViewController {
 		defaults.set(json, forKey: Self.payloadKey)
 
 		if await openContainerApp("missririca://share") {
-			await finish(message: nil)
+			await finish(message: nil, delay: 0)
 		} else {
 			await finish(message: "MissRirica を開くと投稿画面になります", delay: 1.6)
 		}
 	}
 
-	private func cancel() async {
-		// 先に保存した画像を片付けてから閉じる
-		if let payload = await collectTask?.value,
-		   let names = payload["images"] as? [String],
-		   let inbox = Self.inboxURL() {
-			for name in names { try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name)) }
-		}
-		await MainActor.run {
-			extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+	private func cancel() {
+		guard !isFinishing else { return }
+		isFinishing = true
+		cancelBackgroundWorkAndCleanup()
+		extensionContext?.cancelRequest(withError: NSError(domain: NSCocoaErrorDomain, code: NSUserCancelledError))
+	}
+
+	private func cancelAvatarTasks() {
+		for t in avatarTasks { t.cancel() }
+		avatarTasks.removeAll()
+	}
+
+	private func cancelBackgroundWorkAndCleanup() {
+		cancelAvatarTasks()
+		let task = collectTask
+		collectTask = nil
+		task?.cancel()
+		// 動画コピー中でもキャンセル操作をブロックしないよう、掃除はバックグラウンドで行う
+		Task.detached(priority: .utility) {
+			if let payload = await task?.value,
+			   let names = payload["images"] as? [String],
+			   let inbox = Self.inboxURL() {
+				for name in names { try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name)) }
+			}
 		}
 	}
 
-	/// 共有内容を取り出し、画像は App Group の inbox に保存する。中身が無ければ nil
-	private func collectPayload() async -> [String: Any]? {
+	/// 共有内容を取り出し、画像は App Group の inbox に保存する（@MainActor 外で実行）。中身が無ければ nil
+	nonisolated private static func collectPayload(items: [NSExtensionItem]) async -> [String: Any]? {
 		var text: String?
 		var urlString: String?
 		var imageNames: [String] = []
 
-		let inbox = Self.inboxURL()
+		let inbox = inboxURL()
 		if let inbox { try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true) }
 
-		let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
 		for item in items {
+			if Task.isCancelled { break }
 			if text == nil, let attributed = item.attributedContentText?.string, !attributed.isEmpty {
 				text = attributed
 			}
 			for provider in item.attachments ?? [] {
+				if Task.isCancelled { break }
 				if provider.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
 					// 動画: 写真アプリからの共有（2026-12-03 オーナー要望）。画像と同じ inbox に置き、
 					// 本体がドライブにアップロードして添付する
 					if imageNames.count < maxImages, let inbox {
-						switch await Self.saveMovie(provider: provider, inbox: inbox) {
+						switch await saveMovie(provider: provider, inbox: inbox) {
 						case .saved(let name): imageNames.append(name)
 						case .failed: break
 						}
 					}
 				} else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
 					if imageNames.count < maxImages, let inbox,
-					   let name = await Self.saveImage(provider: provider, inbox: inbox) {
+					   let name = await saveImage(provider: provider, inbox: inbox) {
 						imageNames.append(name)
 					}
 				} else if provider.hasItemConformingToTypeIdentifier(UTType.url.identifier) {
 					if urlString == nil,
-					   let url = await Self.loadItem(provider: provider, type: UTType.url.identifier) as? URL,
+					   let url = await loadItem(provider: provider, type: UTType.url.identifier) as? URL,
 					   url.scheme == "http" || url.scheme == "https" {
 						urlString = url.absoluteString
 					}
 				} else if provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
 					if text == nil,
-					   let value = await Self.loadItem(provider: provider, type: UTType.plainText.identifier) as? String,
+					   let value = await loadItem(provider: provider, type: UTType.plainText.identifier) as? String,
 					   !value.isEmpty {
 						text = value
 					}
@@ -262,10 +295,45 @@ class ShareViewController: UIViewController {
 		return payload.isEmpty ? nil : payload
 	}
 
+	/// アバター画像を @MainActor 外でダウンロード＋ImageIO ダウンサンプリングして丸アイコン化する
+	nonisolated private static func fetchRoundedAvatar(_ url: URL) async -> UIImage? {
+		guard url.scheme?.lowercased() == "https" else { return nil }
+		let config = URLSessionConfiguration.ephemeral
+		config.timeoutIntervalForRequest = 5
+		config.timeoutIntervalForResource = 8
+		config.urlCache = nil
+		config.httpCookieStorage = nil
+		let session = URLSession(configuration: config)
+		defer { session.finishTasksAndInvalidate() }
+		guard let (data, response) = try? await session.data(from: url),
+			  !Task.isCancelled,
+			  (response as? HTTPURLResponse)?.statusCode == 200,
+			  data.count <= maxAvatarDownloadBytes else { return nil }
+		let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
+		guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts as CFDictionary) else { return nil }
+		let thumbOpts: [CFString: Any] = [
+			kCGImageSourceCreateThumbnailFromImageAlways: true,
+			kCGImageSourceCreateThumbnailWithTransform: true,
+			kCGImageSourceShouldCacheImmediately: false,
+			kCGImageSourceThumbnailMaxPixelSize: 108, // 36pt @3x
+		]
+		guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else { return nil }
+		let image = UIImage(cgImage: cgImage)
+		let size = CGSize(width: 36, height: 36)
+		let format = UIGraphicsImageRendererFormat()
+		format.opaque = false
+		return UIGraphicsImageRenderer(size: size, format: format).image { _ in
+			UIBezierPath(ovalIn: CGRect(origin: .zero, size: size)).addClip()
+			image.draw(in: CGRect(origin: .zero, size: size))
+		}
+	}
+
 	@MainActor
 	private func finish(message: String?, delay: TimeInterval = 0.4) async {
 		if let message { statusLabel.text = message }
-		try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+		if delay > 0 {
+			try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+		}
 		extensionContext?.completeRequest(returningItems: nil)
 	}
 
@@ -310,12 +378,12 @@ class ShareViewController: UIViewController {
 
 	// MARK: - 添付の取り出し
 
-	static func inboxURL() -> URL? {
+	nonisolated static func inboxURL() -> URL? {
 		FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup)?
 			.appendingPathComponent(inboxDir, isDirectory: true)
 	}
 
-	static func loadItem(provider: NSItemProvider, type: String) async -> NSSecureCoding? {
+	nonisolated static func loadItem(provider: NSItemProvider, type: String) async -> NSSecureCoding? {
 		await withCheckedContinuation { continuation in
 			provider.loadItem(forTypeIdentifier: type, options: nil) { value, _ in
 				continuation.resume(returning: value)
@@ -323,10 +391,26 @@ class ShareViewController: UIViewController {
 		}
 	}
 
+	nonisolated private static func sniffImageExtension(_ data: Data) -> String {
+		if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return "png" }
+		if data.starts(with: [0xFF, 0xD8, 0xFF]) { return "jpg" }
+		if data.starts(with: [0x47, 0x49, 0x46]) { return "gif" }
+		if data.count >= 12,
+		   data.starts(with: [0x52, 0x49, 0x46, 0x46]),
+		   data[8] == 0x57, data[9] == 0x45, data[10] == 0x42, data[11] == 0x50 {
+			return "webp"
+		}
+		if data.count >= 12,
+		   data[4] == 0x66, data[5] == 0x74, data[6] == 0x79, data[7] == 0x70 {
+			return "heic"
+		}
+		return "img"
+	}
+
 	enum MovieSaveResult { case saved(String), failed }
 
 	/// 動画を App Group の inbox にコピーしてファイル名を返す（拡張子は元のまま。MIME は本体が判定）
-	static func saveMovie(provider: NSItemProvider, inbox: URL) async -> MovieSaveResult {
+	nonisolated static func saveMovie(provider: NSItemProvider, inbox: URL) async -> MovieSaveResult {
 		await withCheckedContinuation { continuation in
 			provider.loadFileRepresentation(forTypeIdentifier: UTType.movie.identifier) { url, _ in
 				guard let url else {
@@ -346,16 +430,16 @@ class ShareViewController: UIViewController {
 	}
 
 	/// 画像を App Group の inbox に保存してファイル名を返す。
-	/// まず file representation（拡張子つきの実ファイル）を試し、駄目なら Data で受けて
-	/// 種別不明のまま保存する（MIME は本体側で拡張子から推定する）
-	static func saveImage(provider: NSItemProvider, inbox: URL) async -> String? {
+	/// まず file representation（拡張子つきの実ファイル）を試し、駄目なら 1 回の loadItem で
+	/// URL / Data / UIImage を振り分けて保存する（マジックバイトで拡張子を推定）
+	nonisolated static func saveImage(provider: NSItemProvider, inbox: URL) async -> String? {
 		if let copied: String = await withCheckedContinuation({ continuation in
 			provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, _ in
 				guard let url else {
 					continuation.resume(returning: nil)
 					return
 				}
-				let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension
+				let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension.lowercased()
 				let name = "\(UUID().uuidString).\(ext)"
 				do {
 					try FileManager.default.copyItem(at: url, to: inbox.appendingPathComponent(name))
@@ -367,14 +451,24 @@ class ShareViewController: UIViewController {
 		}) {
 			return copied
 		}
-		if let data = await loadItem(provider: provider, type: UTType.image.identifier) as? Data {
-			let name = "\(UUID().uuidString).img"
+		switch await loadItem(provider: provider, type: UTType.image.identifier) {
+		case let url as URL:
+			let ext = url.pathExtension.isEmpty ? "img" : url.pathExtension.lowercased()
+			let name = "\(UUID().uuidString).\(ext)"
+			if (try? FileManager.default.copyItem(at: url, to: inbox.appendingPathComponent(name))) != nil {
+				return name
+			}
+		case let data as Data:
+			let ext = sniffImageExtension(data)
+			let name = "\(UUID().uuidString).\(ext)"
 			if (try? data.write(to: inbox.appendingPathComponent(name))) != nil { return name }
-		}
-		if let image = await loadItem(provider: provider, type: UTType.image.identifier) as? UIImage,
-		   let data = image.jpegData(compressionQuality: 0.9) {
-			let name = "\(UUID().uuidString).jpg"
-			if (try? data.write(to: inbox.appendingPathComponent(name))) != nil { return name }
+		case let image as UIImage:
+			if let data = image.jpegData(compressionQuality: 0.9) {
+				let name = "\(UUID().uuidString).jpg"
+				if (try? data.write(to: inbox.appendingPathComponent(name))) != nil { return name }
+			}
+		default:
+			break
 		}
 		return nil
 	}
