@@ -96,7 +96,7 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 - [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212` + `dcd75b9`・本番 `missririca-updater` Version ID `2d1cbab2-ac89-4bfd-8cd6-eee8df684fde` デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93` + `0470d56`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋希望言語保留付きフォールバック）を実装・全テスト通過
 - [x] 項目3: オーナー判断により現状維持でクローズ（全クライアント共通領域に 1 コピーのみのため同梱維持）
 - [ ] 項目4: `RIRICA_FRONTEND_ONLY_BUILD=1` でのビルド成果物が従来と一致し時間が短くなることを io・2026.3.2・mewl・signalsky・juice で実測してから既定化
-- [ ] fork `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信（注: 2.0.2/2.0.3 には WebView キャッシュ掃除が入っていないため、`FRONTEND_STABLE_CHUNKS=1` の OTA は `release/2.0.4` 以降向けとする） <!-- human-judgment -->
+- [ ] fork `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信（注: 2.0.2/2.0.3 には WebView キャッシュ掃除が入っていないため、`FRONTEND_STABLE_CHUNKS=1` の OTA は `release/2.0.4` 以降向けとする。Android 向けに出す前に Android エミュレータでも `no-cache` メモリキャッシュ挙動を確認する。また `download_url` は公開時点で `ririca-cdn.riinswork.space` に固定されるため、`workers.dev` フォールバックの対象は `/check` と `/manifest` のみ） <!-- human-judgment -->
 
 ## 一次実測ログ（2026-12-09）
 

@@ -214,18 +214,18 @@ function serverUrl() {
 	return deps?.assets?.updater?.url ?? null;
 }
 
-/** 更新サーバーへの問い合わせ。カスタムドメインが通信失敗・5xx のときは workers.dev へ 1 回だけフォールバックする */
-async function fetchUpdater(path, init) {
+/** 更新サーバーへの問い合わせ。カスタムドメインが通信失敗・5xx のときは workers.dev へ 1 回だけ新しいタイムアウトでフォールバックする */
+async function fetchUpdater(path, init, timeoutMs = 15_000) {
 	const base = serverUrl();
 	if (base == null) throw new Error('更新サーバーの URL がありません');
 	const tryFallback = base !== FALLBACK_UPDATER_URL && /^https:\/\/ririca\.riinswork\.space(?:\/|$)/.test(base);
 	try {
-		const res = await fetch(`${base}${path}`, init);
+		const res = await fetch(`${base}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 		if (res.status < 500 || !tryFallback) return res;
 	} catch (error) {
 		if (!tryFallback) throw error;
 	}
-	return fetch(`${FALLBACK_UPDATER_URL}${path}`, init);
+	return fetch(`${FALLBACK_UPDATER_URL}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
 }
 
 /** 端末の情報（/check と /manifest の両方に渡す。更新サーバーは同じ判定で緊急停止・審査中・channel を見る） */
@@ -251,7 +251,7 @@ async function callCheckOnce() {
 	if (base == null || device == null) return null;
 	const current = await bundleInfo();
 	const params = new URLSearchParams({ ...device, current: current.kind === 'ota' ? current.version : '' });
-	const res = await fetchUpdater(`/check?${params}`, { cache: 'no-store', signal: AbortSignal.timeout(15_000) });
+	const res = await fetchUpdater(`/check?${params}`, { cache: 'no-store' }, 15_000);
 	if (!res.ok) return null;
 	const body = await res.json();
 	if (body.version != null && body.catalog != null) {
@@ -301,8 +301,7 @@ async function downloadReleaseNow(version, variants, onProgress) {
 		method: 'POST',
 		headers: { 'Content-Type': 'application/json' },
 		body: JSON.stringify({ ...device, version, variants }),
-		signal: AbortSignal.timeout(60_000),
-	});
+	}, 60_000);
 	if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
 	const manifest = await res.json();
 	let listener = null;
