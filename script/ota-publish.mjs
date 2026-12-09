@@ -29,7 +29,7 @@
 
 import { createCipheriv, createHash, privateEncrypt, constants } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -84,31 +84,49 @@ function fail(message) {
 	process.exit(1);
 }
 
-/** 同時実行で KV の版一覧・設定が競合しないようロックファイルを取る */
+/** 同時実行で KV の版一覧・設定が競合しないようロックファイルを取る（一時ファイル＋linkSync で原子的に作成） */
 function withPublishLock(fn) {
 	mkdirSync(otaDir, { recursive: true });
 	const lockPath = join(otaDir, '.publish.lock');
+	const tmpLock = join(otaDir, `.publish.lock.${process.pid}.tmp`);
 	const tryAcquire = () => {
-		const fd = openSync(lockPath, 'wx');
-		writeFileSync(fd, `${process.pid}\n${new Date().toISOString()}\n`);
-		closeSync(fd);
+		writeFileSync(tmpLock, `${process.pid}\n${new Date().toISOString()}\n`);
+		try {
+			linkSync(tmpLock, lockPath);
+		} finally {
+			try { unlinkSync(tmpLock); } catch { /* ignore */ }
+		}
 	};
 	try {
 		tryAcquire();
 	} catch (err) {
 		if (err?.code !== 'EEXIST') throw err;
-		// 既存ロックの PID が死んでいれば古いロックとみなして掃除する
-		const pid = Number(readFileSync(lockPath, 'utf-8').split('\n')[0]);
-		let alive = false;
-		if (Number.isInteger(pid) && pid > 0) {
-			try { process.kill(pid, 0); alive = true; } catch { alive = false; }
+		// 既存ロックの PID が読めない（空・破損等）場合は誤削除せず止める。明確に終了済み PID のときだけ回収する
+		let content = '';
+		try { content = readFileSync(lockPath, 'utf-8'); } catch { content = ''; }
+		const pidStr = content.split('\n')[0]?.trim() ?? '';
+		if (!/^\d+$/.test(pidStr)) {
+			fail(`既存のロックファイル ${lockPath} を確認できません。他プロセスが動いていないか確認してください`);
 		}
+		const pid = Number(pidStr);
+		let alive = false;
+		try { process.kill(pid, 0); alive = true; } catch { alive = false; }
 		if (alive) fail(`別の ota-publish.mjs（PID ${pid}）が実行中です。完了を待ってから実行してください`);
 		rmSync(lockPath, { force: true });
 		tryAcquire();
 	}
-	const release = () => { try { rmSync(lockPath, { force: true }); } catch { /* ignore */ } };
-	return Promise.resolve().then(fn).finally(release);
+	let released = false;
+	const release = () => {
+		if (released) return;
+		released = true;
+		try { rmSync(lockPath, { force: true }); } catch { /* ignore */ }
+	};
+	// fail() の process.exit(1) は finally を通らないため exit イベントでも確実に解放する
+	process.once('exit', release);
+	return Promise.resolve().then(fn).finally(() => {
+		process.off('exit', release);
+		release();
+	});
 }
 
 function writeJsonAtomic(filePath, data) {
@@ -243,7 +261,7 @@ async function findMissingHashes(keyId, allHashes) {
 			const qs = cursor != null ? `?keyId=${encodeURIComponent(keyId)}&cursor=${encodeURIComponent(cursor)}` : `?keyId=${encodeURIComponent(keyId)}`;
 			const page = await admin('GET', `/admin/files/list${qs}`);
 			for (const h of page.hashes ?? []) existing.add(h);
-			cursor = page.truncated ? page.cursor : null;
+			cursor = page.cursor ?? null;
 		} while (cursor != null);
 		return allHashes.filter((h) => !existing.has(h));
 	} catch (err) {
@@ -260,7 +278,7 @@ async function findMissingHashes(keyId, allHashes) {
 	}
 }
 
-async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts }) {
+async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures }) {
 	const version = await decideVersion(native, dryRun);
 	if (!new RegExp(`^${native.replaceAll('.', '\\.')}\\+ota\\.\\d{8}\\.\\d{1,4}$`).test(version)) fail(`版名の形が違います: ${version}`);
 	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}${cdnBase != null ? `、CDN ${cdnBase}` : ''}）`);
@@ -381,7 +399,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 	await admin('PUT', `/admin/releases/${encodeURIComponent(version)}`, release);
 	console.log(`版 ${version} を ${release.channel} に出しました`);
 
-	// 4. Sentry のソースマップ（--sentry 時は失敗したら非ゼロで落とす）
+	// 4. Sentry のソースマップ（複数 --native 時は他の native の配信を止めず最後にまとめて失敗報告する）
 	if (flag('--sentry')) {
 		const sentryArgs = [
 			join(repoRoot, 'script', 'upload-sourcemaps.mjs'),
@@ -390,7 +408,11 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 		];
 		if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
 		const uploaded = spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' });
-		if (uploaded.status !== 0) fail(`Sentry ソースマップのアップロードに失敗しました（終了コード ${uploaded.status}）`);
+		if (uploaded.status !== 0) {
+			const msg = `版 ${version}: Sentry ソースマップのアップロードに失敗しました（終了コード ${uploaded.status}）`;
+			console.error(msg);
+			sentryFailures.push(msg);
+		}
 	} else {
 		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps && node script/upload-sourcemaps.mjs --release missririca@${version}`);
 	}
@@ -413,9 +435,13 @@ async function publish() {
 	const cache = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf-8')) : {};
 	const uploadedShas = new Set();
 	const uploadedParts = new Set();
+	const sentryFailures = [];
 
 	for (const native of natives) {
-		await publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts });
+		await publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures });
+	}
+	if (sentryFailures.length > 0) {
+		fail(`一部の Sentry ソースマップのアップロードに失敗しました:\n${sentryFailures.join('\n')}`);
 	}
 }
 

@@ -12,7 +12,10 @@
 	// 本番では SSRF 防御のため ALLOW_LOCAL_DEV は設定しない。開発時は `npx wrangler dev --env dev` を使う
 	"env": {
 		"dev": {
-			"vars": { "ALLOW_LOCAL_DEV": "true" }
+			"vars": { "ALLOW_LOCAL_DEV": "true" },
+			"kv_namespaces": [
+				{ "binding": "SUBS", "id": "4d8177d729694de983652dc0301adbac", "preview_id": "4d8177d729694de983652dc0301adbac" }
+			]
 		}
 	}
 }

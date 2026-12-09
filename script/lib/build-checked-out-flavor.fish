@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# チェックアウト済みの misskey/（ririca-main-<flavor>）を依存解決 → frontend のみビルド →
+# チェックアウト済みの misskey/（ririca-main-<flavor>）を依存解決 → ビルド →
 # legacy loader / ソースマップ収集 → frontends/<flavor>/ 退避まで行う共通ステップ。
 # build-frontend-flavor.sh と build-flavor-only.sh から呼ばれる。
 # 使い方: fish script/lib/build-checked-out-flavor.fish <flavor>
@@ -11,10 +11,12 @@ if test -z "$flavor"
 end
 
 set -l root (pwd)
-# script/flavors.json に nodeVersion が指定されていれば mise の Node 版を上書きする（例: pie）
+# script/flavors.json に nodeVersion が指定されていれば env 引数として pnpm へ渡す（例: pie）。
+# fish の `if` ブロック内で `set -lx` するとブロック終了時に消えるため、配列で明示的に env へ渡す
 set -l node_override (node -e "const d = JSON.parse(require('fs').readFileSync('script/flavors.json','utf8')); const f = d.flavors.find(x => x.flavor === process.argv[1]); if (f?.nodeVersion) console.log(f.nodeVersion);" -- $flavor 2>/dev/null)
+set -l node_env
 if test -n "$node_override"
-    set -lx MISE_NODE_VERSION $node_override
+    set node_env MISE_NODE_VERSION=$node_override
     echo "[$flavor] MISE_NODE_VERSION=$node_override を適用します"
 end
 
@@ -24,21 +26,22 @@ cd $root/misskey; or exit 1
 # verify-deps-before-run を .npmrc で切り、install の成否は build に委ねる
 printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
 fish $root/script/pnpm-compat-fixups.sh
-env CI=true pnpm install --frozen-lockfile; or begin
+env $node_env CI=true pnpm install --frozen-lockfile; or begin
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
-    env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
+    env $node_env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end
 
 # 前の flavor の成果物を消してから組む（vite は emptyOutDir: false のため）
 rm -rf built/_frontend_vite_ built/_sourcemaps_
 
-# Plan 0022 項目 4: backend/sw/frontend-embed を省き frontend とその依存だけを組む（RIRICA_FULL_MISSKEY_BUILD=1 で全ビルドへ戻せる）
+# Plan 0022 項目 4（検証用オプトイン）: RIRICA_FRONTEND_ONLY_BUILD=1 で backend を省いた frontend のみビルドを試せる。
+# 全 31 本での成果物一致が確認できるまでは既定で従来の `pnpm build` を使う
 # FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（Plan 0013 項目 4）
 set -l build_ok 0
-if test "$RIRICA_FULL_MISSKEY_BUILD" = "1"
-    env FRONTEND_SOURCEMAP=hidden pnpm build; and set build_ok 1
+if test "$RIRICA_FRONTEND_ONLY_BUILD" = "1"
+    env $node_env FRONTEND_SOURCEMAP=hidden pnpm build-pre; and env $node_env FRONTEND_SOURCEMAP=hidden pnpm --filter ./packages/frontend... build; and set build_ok 1
 else
-    env FRONTEND_SOURCEMAP=hidden pnpm build-pre; and env FRONTEND_SOURCEMAP=hidden pnpm --filter ./packages/frontend... build; and set build_ok 1
+    env $node_env FRONTEND_SOURCEMAP=hidden pnpm build; and set build_ok 1
 end
 
 rm -f .npmrc
@@ -47,7 +50,7 @@ test -d vendor; and git clean -fdXq vendor
 cd $root
 
 if test $build_ok -ne 1
-    echo "[$flavor] frontend ビルドに失敗しました。" >&2
+    echo "[$flavor] ビルドに失敗しました。" >&2
     exit 1
 end
 

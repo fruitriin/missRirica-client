@@ -116,8 +116,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
        このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
        `script/collect-sourcemaps-step.fish` が言語別バンドル（locale inliner の出力）に合わせた
        マップを `frontends/<flavor>/_sourcemaps_/` に取り出し、built からは .map を消す
-    2. `npm run build:shell` が www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
-       マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない）
+    2. `npm run build:shell -- --sourcemaps` で www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
+       マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない。`--sourcemaps` を付けない通常の `build:shell` では古いマップ誤送信防止のため対象 flavor の `sourcemaps/<flavor>/` を掃除する）
     3. `node script/upload-sourcemaps.mjs [<flavor>...]` で Sentry に上げる。release は
        `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
        （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。

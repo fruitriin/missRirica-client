@@ -234,10 +234,8 @@ if (cleanBuild || !existsSync(wwwDir)) {
 		rmSync(join(wwwDir, entry.name), { recursive: true, force: true });
 	}
 }
-if (buildSourcemaps) {
-	// 入れる variant のマップだけを作り直す（--variants で絞ったときに、ほかの variant のマップを消さない）
-	for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
-}
+// --sourcemaps 未指定時も対象 flavor の古い sourcemaps/<flavor> を消して、古いマップが新 release 名で誤送信されるのを防ぐ
+for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
 // シェルの JS は下の esbuild で 1 本にまとめる。ririca-hero.png はマーケティング素材用（アプリは ririca-hero.webp を使用）
 cpSync(shellSrc, wwwDir, {
 	recursive: true,
@@ -402,10 +400,12 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 		: null;
 	const cachedAssetsStamp = existsSync(assetsCacheStampPath) ? readFileSync(assetsCacheStampPath, 'utf-8').trim() : null;
 	// 全体ビルドかつ全 tree OID がキャッシュと一致するなら 31 本の git archive | tar を丸ごと省略できる
+	const variantAssetsRoot = join(frontendsDir, '_variant-client-assets');
 	const canReuseAssetsCache = !isFilteredBuild && combinedTreeStamp != null
-		&& cachedAssetsStamp === combinedTreeStamp && existsSync(assetsCache);
+		&& cachedAssetsStamp === combinedTreeStamp && existsSync(assetsCache) && existsSync(variantAssetsRoot);
 	const canReuseFilteredWwwAssets = isFilteredBuild && !cleanBuild && combinedTreeStamp != null
-		&& prevOutState.clientAssetsStamp === combinedTreeStamp && existsSync(join(wwwDir, 'client-assets'));
+		&& prevOutState.clientAssetsStamp === combinedTreeStamp && existsSync(join(wwwDir, 'client-assets'))
+		&& existsSync(variantAssetsRoot);
 
 	let activeClientAssetsStamp = combinedTreeStamp ?? cachedAssetsStamp;
 	if (canReuseFilteredWwwAssets) {
@@ -453,9 +453,10 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 					return !isMacJunkName(name) && !isVariantOnlyClientAsset(name);
 				},
 			});
-			const variantOnlyDir = join(frontendsDir, flavor, '_variant_client_assets_');
+			// variant 専用素材（*.sf2 等）は frontends/<flavor>/ の外（frontends/_variant-client-assets/<flavor>/）に置き、
+			// flavor 再ビルド（archive-flavor-output.mjs による frontends/<flavor> 作り直し）で消えないようにする
+			const variantOnlyDir = join(variantAssetsRoot, flavor);
 			const variantFiles = listFilesPosix(assetsSrc).filter((rel) => isVariantOnlyClientAsset(basename(rel)));
-			// fork から *.sf2 等が消えた場合にも古いキャッシュが残らないよう毎回作り直す（ref が取れないときはここに来ないのでキャッシュ維持）
 			rmSync(variantOnlyDir, { recursive: true, force: true });
 			for (const rel of variantFiles) {
 				const outFile = join(variantOnlyDir, rel);
@@ -523,9 +524,11 @@ for (const flavor of flavorNames) {
 
 	const bootPath = join(viteBuilt, 'loader', 'boot.js');
 	const bootText = existsSync(bootPath) ? readFileSync(bootPath, 'utf-8') : '';
+	const stylePath = join(viteBuilt, 'loader', 'style.css');
+	const styleText = existsSync(stylePath) ? readFileSync(stylePath, 'utf-8') : '';
 	const usesLocaleInlined = bootText !== '' && usesLocaleInlinedBoot(bootText);
 
-	const variantOnlyDir = join(frontendsDir, flavor, '_variant_client_assets_');
+	const variantOnlyDir = join(frontendsDir, '_variant-client-assets', flavor);
 	const clientAssets = listFilesPosix(variantOnlyDir);
 	const langs = [];
 	for (const entry of readdirSync(viteBuilt, { withFileTypes: true })) {
@@ -536,10 +539,13 @@ for (const flavor of flavorNames) {
 		}
 	}
 
+	// build-shell.mjs の展開・書き換えロジックを変更したときは v を上げてキャッシュを無効化する
 	const flavorStamp = shortHash(JSON.stringify({
-		v: 2,
+		v: 3,
 		metaRaw,
 		manifestRaw,
+		bootSha: shortHash(bootText),
+		styleSha: shortHash(styleText),
 		usesLocaleInlined,
 		langs,
 		clientAssets,

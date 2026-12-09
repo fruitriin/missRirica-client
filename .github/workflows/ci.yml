@@ -5,6 +5,9 @@ on:
     branches: ['2.0', 'release/**']
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   lint-and-test:
     runs-on: ubuntu-latest

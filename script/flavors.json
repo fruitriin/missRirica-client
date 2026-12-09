@@ -1,29 +1,62 @@
 {
-	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。",
+	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
-		{ "flavor": "io", "base": "io/main", "notes": "MiAuth・手動トークン時のメール登録必須バナー抑止コミットあり" },
+		{
+			"flavor": "io",
+			"base": "io/main",
+			"notes": "統合後に io 独自のメール登録必須バナー（ui/_common_/announcements.vue）を MiAuth・手動トークンで出さない手直しコミット（a4690fd0c1 等）を旧 ririca-main-io から cherry-pick し直すこと（/api/i に email が含まれず常に未登録に見えるため）"
+		},
 		{ "flavor": "tempura", "base": "tempura/master" },
 		{ "flavor": "taiyme", "base": "taiyme/develop" },
 		{ "flavor": "anatawa12", "base": "anatawa12/vmimi-relay-timeline/releases" },
 		{ "flavor": "yami", "base": "yami/master" },
 		{ "flavor": "shrimpia", "base": "shrimpia/empire" },
 		{ "flavor": "maniakey", "base": "maniakey/main" },
-		{ "flavor": "nijimiss", "base": "nijimiss/nijimiss", "notes": "io と同じメール登録必須バナー抑止コミットあり" },
+		{
+			"flavor": "nijimiss",
+			"base": "nijimiss/nijimiss",
+			"notes": "2026.7.0 から MisskeyIO の host を取り込んでおり nijimiss.moe は emailRequiredForSignup=true。作り直し時は旧 ririca-main-nijimiss（または io の a4690fd0c1）からバナー抑止コミットを cherry-pick し直すこと"
+		},
 		{ "flavor": "ikaskey", "base": "ikaskey/ikaskey" },
 		{ "flavor": "mashiro", "base": "mashiro/main_mashiro-site" },
-		{ "flavor": "hanami", "base": "hanami/hanami", "notes": "standalone LP/登録ポップアップ抑止・<版>-hanami.<rev-count> 合わせコミットあり" },
-		{ "flavor": "juice", "base": "juice/juice/main", "notes": "起動ログ #tty 抑止コミットあり" },
+		{
+			"flavor": "hanami",
+			"base": "hanami/hanami",
+			"notes": "統合後に (1) standalone で独自の LP・登録ポップアップを出さない手直しコミット、(2) package.json の版を <本家の版>-hanami.<git rev-list --count hanami/hanami> に合わせるコミット（MISSRIRICA-1Y）を旧 ririca-main-hanami から cherry-pick・数え直しすること"
+		},
+		{
+			"flavor": "juice",
+			"base": "juice/juice/main",
+			"notes": "統合後に起動ログ（#tty）を消す手直しコミットを旧 ririca-main-juice から cherry-pick し直すこと"
+		},
 		{ "flavor": "kakurega", "base": "kakurega/dev-kakurega" },
 		{ "flavor": "kinel", "base": "kinel/develop" },
-		{ "flavor": "pie", "base": "pie/master", "nodeVersion": "26.13.1", "notes": ".tool-versions が古い Node 22.11.0 を指すため MISE_NODE_VERSION で上書き" },
+		{
+			"flavor": "pie",
+			"base": "pie/master",
+			"nodeVersion": "26.13.1",
+			"notes": ".tool-versions が古い Node 22.11.0 を指し mise が .node-version より優先するため MISE_NODE_VERSION=26.13.1 で上書きする"
+		},
 		{ "flavor": "voskey", "base": "voskey/main" },
 		{ "flavor": "design", "base": "design/main" },
 		{ "flavor": "inokashiraskey", "base": "inokashiraskey/main" },
 		{ "flavor": "haibala", "base": "haibala/master" },
-		{ "flavor": "square", "base": "square/yuriha-master", "notes": "legacy-frontend-loader.mjs で locale 取得先を差し替え" },
-		{ "flavor": "mewl", "base": "mewl-gitea/vmimi_nasubi", "notes": "vendor/misskey-dev-emoji-assets は stub-vendor-emoji-assets.mjs で補完" },
-		{ "flavor": "signalsky", "base": "signalsky/develop", "notes": "locales/index.d.ts 再生成コミットあり" },
+		{
+			"flavor": "square",
+			"base": "square/yuriha-master",
+			"notes": "frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので legacy-frontend-loader.mjs が差し替える"
+		},
+		{
+			"flavor": "mewl",
+			"base": "mewl-gitea/vmimi_nasubi",
+			"notes": "ベースは Gitea（mewl-gitea = https://gitea.hs-sh.net/misskey/misskey.git）。vendor/misskey-dev-emoji-assets-*.tgz は pnpm-compat-fixups.sh → stub-vendor-emoji-assets.mjs で補完。pnpm 10 系 flavor（signalsky・haibala 等）の直後に組むと packages/*/node_modules/.bin/tsc 残留で失敗するため `rm -rf misskey/node_modules misskey/packages/*/node_modules` してから build-flavor-only.sh mewl でやり直す"
+		},
+		{
+			"flavor": "signalsky",
+			"base": "signalsky/develop",
+			"notes": "二重連結で壊れている locales/index.d.ts を `node -e \"import('./locales/generateDTS.js').then(m=>m.default())\"` で再生成するコミットを統合後に積むこと（frontend-shared の tsc 通過に必要）"
+		},
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
 		{ "flavor": "2026.10.1", "base": "2026.10.1" },
 		{ "flavor": "2026.9.1", "base": "2026.9.1" },
@@ -31,6 +64,10 @@
 		{ "flavor": "2026.6.0", "base": "2026.6.0" },
 		{ "flavor": "2026.5.4", "base": "2026.5.4" },
 		{ "flavor": "2026.3.2", "base": "2026.3.2" },
-		{ "flavor": "2025.12.2", "base": "2025.12.2", "notes": "misskey.cloud 向け" }
+		{
+			"flavor": "2025.12.2",
+			"base": "2025.12.2",
+			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）"
+		}
 	]
 }

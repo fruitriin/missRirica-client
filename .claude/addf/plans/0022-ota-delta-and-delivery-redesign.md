@@ -1,6 +1,6 @@
 # Plan 0022: OTA の差分を小さくし、端末が取る量を減らす
 
-## 実装状況: 一部着手（項目 4 の frontend のみビルド対応を先行導入済み。項目 1〜3 はオーナー方針確認待ち）
+## 実装状況: 一部着手（項目 4 の frontend のみビルドを `RIRICA_FRONTEND_ONLY_BUILD=1` で検証可能な形で準備済み。既定切替・項目 1〜3 は検証＆オーナー方針確認待ち）
 
 owner_feedback: 待ち
 feedback_ask: どの項目から進めるか、項目2 の代わりに ja-KS を外すだけにするか
@@ -97,7 +97,7 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 - [ ] 項目1: fork の小さな変更で変わるファイルが数十件に収まることを実測する
 - [ ] 項目2: 端末が使う言語の分だけを取ることを、シミュレータで確かめる
 - [ ] 項目3: fluent を使わない端末が fluent-emoji を取らないことを確かめる
-- [x] 項目4（先行実装）: `script/lib/build-checked-out-flavor.fish` を `pnpm build-pre && pnpm --filter ./packages/frontend... build` に切替済み（所要時間・ハッシュ一致の実測は次回 variant ビルド時に確認）
+- [ ] 項目4: `RIRICA_FRONTEND_ONLY_BUILD=1` でのビルド成果物が従来と一致し時間が短くなることを io・2026.3.2・mewl・signalsky・juice で実測してから既定化
 - [ ] OTA の配信と更新サーバーのデプロイ <!-- human-judgment -->
 
 ## AI 実装時間見積もり
