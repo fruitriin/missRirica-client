@@ -68,14 +68,22 @@ export function confirmAppReady() {
 	});
 }
 
-/** 今動いているバンドル。{ kind: 'builtin' | 'ota', version, id } */
+let bundleInfoCache = null;
+let nativeInfoCache = null;
+
+/** 今動いているバンドル。{ kind: 'builtin' | 'ota', version, id }（同一ページ内で不変なのでキャッシュする） */
 export async function bundleInfo() {
+	if (bundleInfoCache != null) return bundleInfoCache;
 	const U = updater();
-	if (!isNative() || U == null) return { kind: 'builtin', version: deps?.assets?.shellVersion ?? null, id: 'builtin' };
+	if (!isNative() || U == null) {
+		bundleInfoCache = { kind: 'builtin', version: deps?.assets?.shellVersion ?? null, id: 'builtin' };
+		return bundleInfoCache;
+	}
 	try {
 		const { bundle } = await U.current();
 		const builtin = bundle == null || bundle.id === 'builtin';
-		return { kind: builtin ? 'builtin' : 'ota', version: builtin ? (deps?.assets?.shellVersion ?? bundle?.version) : bundle.version, id: bundle?.id ?? 'builtin' };
+		bundleInfoCache = { kind: builtin ? 'builtin' : 'ota', version: builtin ? (deps?.assets?.shellVersion ?? bundle?.version) : bundle.version, id: bundle?.id ?? 'builtin' };
+		return bundleInfoCache;
 	} catch {
 		return { kind: 'builtin', version: deps?.assets?.shellVersion ?? null, id: 'builtin' };
 	}
@@ -97,11 +105,15 @@ export function neededVariants(extra = []) {
 	}
 	const usage = readJson(VARIANT_USAGE_KEY, {});
 	const now = Date.now();
+	let pruned = false;
 	for (const [name, at] of Object.entries(usage)) {
 		if (now - Number(at) <= VARIANT_GRACE_MS) names.add(name);
-		else delete usage[name];
+		else {
+			delete usage[name];
+			pruned = true;
+		}
 	}
-	writeJson(VARIANT_USAGE_KEY, usage);
+	if (pruned) writeJson(VARIANT_USAGE_KEY, usage);
 	const catalogDefault = readJson(CATALOG_KEY, null)?.catalog?.default;
 	if (catalogDefault != null) names.add(catalogDefault);
 	if (deps?.assets?.default != null) names.add(deps.assets.default);
@@ -109,13 +121,18 @@ export function neededVariants(extra = []) {
 }
 
 const availability = new Map();
-/** variant のファイルがこのバンドルにあるか（OTA の版の ririca-assets.json は全 variant を載せるので、実物で確かめる） */
+/** variant のファイルがこのバンドルにあるか（HEAD で本文転送を避け、非対応の環境だけ GET へフォールバック） */
 export async function isVariantAvailable(name) {
 	if (availability.has(name)) return availability.get(name);
 	let ok = false;
 	try {
-		const res = await fetch(`/vite/${name}/loader/boot.js`, { cache: 'no-store' });
-		ok = res.ok;
+		const res = await fetch(`/vite/${name}/loader/boot.js`, { method: 'HEAD', cache: 'no-store' });
+		if (res.ok) {
+			ok = true;
+		} else if (res.status === 405 || res.status === 501) {
+			const fallback = await fetch(`/vite/${name}/loader/boot.js`, { cache: 'no-store' });
+			ok = fallback.ok;
+		}
 	} catch { ok = false; }
 	availability.set(name, ok);
 	return ok;
@@ -167,8 +184,13 @@ export async function refreshCatalog({ maxAgeMs = 10 * 60 * 1000, timeoutMs = 50
 	const at = Number(localStorage.getItem(CATALOG_AT_KEY) ?? '0');
 	if (Date.now() - at < maxAgeMs && serverCatalog() != null) return true;
 	const call = callCheck().then((result) => result != null).catch(() => false);
-	const timeout = new Promise((resolve) => window.setTimeout(() => resolve(false), timeoutMs));
-	return Promise.race([call, timeout]);
+	let timer = null;
+	const timeout = new Promise((resolve) => { timer = window.setTimeout(() => resolve(false), timeoutMs); });
+	try {
+		return await Promise.race([call, timeout]);
+	} finally {
+		if (timer != null) window.clearTimeout(timer);
+	}
 }
 
 /** OTA の取得を 1 本ずつ行う。前の取得が終わる（成否は問わない）のを待ってから task を実行する */
@@ -179,8 +201,10 @@ function withDownloadLock(task) {
 }
 
 async function nativeInfo() {
+	if (nativeInfoCache != null) return nativeInfoCache;
 	const info = await appPlugin()?.getInfo?.();
-	return { native: info?.version ?? null, build: String(info?.build ?? '') };
+	nativeInfoCache = { native: info?.version ?? null, build: String(info?.build ?? '') };
+	return nativeInfoCache;
 }
 
 function serverUrl() {
@@ -354,11 +378,9 @@ export function checkForUpdate({ force = false } = {}) {
 			const variants = neededVariants();
 			if (result.version === result.current.version) {
 				// 同じ版でも、使う variant が手元に揃っていなければ取り直す
-				const missing = [];
-				for (const v of variants) {
-					if (result.catalog?.variants?.[v] != null && !(await isVariantAvailable(v))) missing.push(v);
-				}
-				if (missing.length === 0) return 'none';
+				const checkTargets = variants.filter((v) => result.catalog?.variants?.[v] != null);
+				const avail = await Promise.all(checkTargets.map((v) => isVariantAvailable(v)));
+				if (avail.every(Boolean)) return 'none';
 			}
 			const next = await U.getNextBundle().catch(() => null);
 			if (next?.version === result.version && next.id !== result.current.id) return 'none'; // 取得済みで切り替え待ち

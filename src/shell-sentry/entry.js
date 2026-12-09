@@ -28,16 +28,29 @@ const repeatLimiter = createRepeatLimiter();
 
 // 最後に前面に戻った時刻（visibilitychange で visible・App の resume）。通信の失敗を送るかの判定に使う
 let lastForegroundAt = null;
+let teardownForeground = null;
+let teardownGlobalListeners = null;
 
 function trackForeground() {
+	if (teardownForeground != null) return;
 	const mark = () => { lastForegroundAt = Date.now(); };
-	globalThis.document?.addEventListener('visibilitychange', () => {
-		if (globalThis.document.visibilityState === 'visible') mark();
-	});
+	const onVis = () => {
+		if (globalThis.document?.visibilityState === 'visible') mark();
+	};
+	globalThis.document?.addEventListener('visibilitychange', onVis);
+	let appHandle = null;
 	try {
-		const handle = globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', mark);
-		handle?.catch?.(() => { /* App プラグインが無くても visibilitychange で足りる */ });
+		const p = globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', mark);
+		if (p != null && typeof p.then === 'function') {
+			p.then((h) => { appHandle = h; }, () => { /* App プラグインが無くても visibilitychange で足りる */ });
+		}
 	} catch { /* 同上 */ }
+	teardownForeground = () => {
+		globalThis.document?.removeEventListener('visibilitychange', onVis);
+		try { appHandle?.remove?.(); } catch { /* 無視 */ }
+		appHandle = null;
+		teardownForeground = null;
+	};
 }
 
 // Misskey の画面の起動を始めたか・接続先の API が 1 件でも成功したかを返す関数（launcher.js が initSentry に渡す。
@@ -147,7 +160,9 @@ function rewriteFrame(frame) {
 		if (m != null) path = m[1];
 	}
 	if (path != null) {
-		frame.filename = `app://${path}`;
+		// キャッシュバスタ（?v=...）を外してソースマップの URL と一致させる
+		const cleanPath = path.replace(/[?#][\s\S]*$/, '');
+		frame.filename = `app://${cleanPath}`;
 		frame.in_app = true;
 	}
 	return frame;
@@ -161,14 +176,22 @@ function rewriteFrame(frame) {
  * Sentry の handler がまだ付いている間は何もしない。同じエラーを 2 回送ることは SDK が防ぐ
  */
 function installGlobalListeners() {
-	window.addEventListener('error', (event) => {
+	if (teardownGlobalListeners != null) return;
+	const onError = (event) => {
 		if (window.onerror?.__SENTRY_INSTRUMENTED__ === true || event.error == null) return;
 		Sentry.captureException(event.error, { mechanism: { type: 'auto.browser.global_handlers.onerror', handled: false } });
-	});
-	window.addEventListener('unhandledrejection', (event) => {
+	};
+	const onRejection = (event) => {
 		if (window.onunhandledrejection?.__SENTRY_INSTRUMENTED__ === true) return;
 		Sentry.captureException(event.reason, { mechanism: { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false } });
-	});
+	};
+	window.addEventListener('error', onError);
+	window.addEventListener('unhandledrejection', onRejection);
+	teardownGlobalListeners = () => {
+		window.removeEventListener('error', onError);
+		window.removeEventListener('unhandledrejection', onRejection);
+		teardownGlobalListeners = null;
+	};
 }
 
 /**
@@ -295,5 +318,7 @@ export async function sendFeedback({ kind, title, body, contact, tags = {} }) {
 }
 
 export async function closeSentry() {
+	teardownGlobalListeners?.();
+	teardownForeground?.();
 	await Sentry.close(2000);
 }

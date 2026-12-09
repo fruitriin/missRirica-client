@@ -74,32 +74,51 @@ const STORE_NOTICE_SHOWN_KEY = 'ririca:storeNoticeShown'; // 同じ起動のあ�
 let sentryModule = null;
 // エラー報告がオフの端末で「バグ報告・要望」を送るために、フィードバック専用で初期化したか
 let sentryFeedbackOnly = false;
-async function loadSentry({ feedbackOnly }) {
-	try {
-		const mod = await import('/sentry.js');
-		let release = 'missririca';
+// 初期化の二重実行を防ぐ（コールド起動で複数箇所からほぼ同時に呼ばれるため）
+let sentryLoadPromise = null;
+let sentryLoadingFeedbackOnly = null;
+// 版を問わず使うメタ情報（ririca-assets.json）。ライブアップデートの版では全 variant の情報と版名が入っている
+const assetsPromise = fetch('/ririca-assets.json').then((r) => r.json());
+
+function loadSentry({ feedbackOnly }) {
+	if (sentryLoadPromise != null && sentryLoadingFeedbackOnly === feedbackOnly) return sentryLoadPromise;
+	const prev = sentryLoadPromise;
+	sentryLoadingFeedbackOnly = feedbackOnly;
+	const task = (async () => {
+		if (prev != null) await prev.catch(() => null);
+		if (sentryModule != null && sentryFeedbackOnly === feedbackOnly) return sentryModule;
+		if (sentryModule != null) {
+			await sentryModule.closeSentry().catch(() => {});
+			sentryModule = null;
+		}
 		try {
-			const assets = await (await fetch('/ririca-assets.json')).json();
-			release = `missririca@${assets.shellVersion}`;
-		} catch { /* 版が取れなくても送信はする */ }
-		const platform = window.Capacitor?.getPlatform?.() ?? 'web';
-		mod.initSentry({ release, environment: platform, feedbackOnly, bootApiState });
-		sentryModule = mod;
-		sentryFeedbackOnly = feedbackOnly;
-	} catch (error) {
-		sentryModule = null;
-		console.log(`エラー報告の初期化に失敗しました: ${String(error)}`);
-	}
-	return sentryModule;
+			const mod = await import('/sentry.js');
+			let release = 'missririca';
+			try {
+				const assets = await assetsPromise;
+				if (assets?.shellVersion) release = `missririca@${assets.shellVersion}`;
+			} catch { /* 版が取れなくても送信はする */ }
+			const platform = window.Capacitor?.getPlatform?.() ?? 'web';
+			mod.initSentry({ release, environment: platform, feedbackOnly, bootApiState });
+			sentryModule = mod;
+			sentryFeedbackOnly = feedbackOnly;
+		} catch (error) {
+			sentryModule = null;
+			console.log(`エラー報告の初期化に失敗しました: ${String(error)}`);
+		}
+		return sentryModule;
+	})().finally(() => {
+		if (sentryLoadPromise === task) {
+			sentryLoadPromise = null;
+			sentryLoadingFeedbackOnly = null;
+		}
+	});
+	sentryLoadPromise = task;
+	return task;
 }
 async function startErrorReporting() {
 	if (localStorage.getItem(ERROR_REPORTING_KEY) === 'off') return null;
 	if (sentryModule != null && !sentryFeedbackOnly) return sentryModule;
-	if (sentryModule != null) {
-		// フィードバック専用で初期化したあとにエラー報告をオンにした: 初期化し直す
-		await sentryModule.closeSentry();
-		sentryModule = null;
-	}
 	return loadSentry({ feedbackOnly: false });
 }
 // 「バグ報告・要望」の送信用。エラー報告がオンならそのまま、オフならフィードバックだけを送る形で初期化する
@@ -107,9 +126,12 @@ async function sentryForFeedback() {
 	if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off') return startErrorReporting();
 	return sentryModule ?? loadSentry({ feedbackOnly: true });
 }
-startErrorReporting();
-// 版を問わず使うメタ情報（ririca-assets.json）。ライブアップデートの版では全 variant の情報と版名が入っている
-const assetsPromise = fetch('/ririca-assets.json').then((r) => r.json());
+// 初期ブート（起動 URL・variant 解決）のクリティカルパスを塞がないよう、アイドル/マイクロタスク後に Sentry を読む
+if (typeof window.requestIdleCallback === 'function') {
+	window.requestIdleCallback(() => { startErrorReporting(); }, { timeout: 1500 });
+} else {
+	window.setTimeout(() => { startErrorReporting(); }, 0);
+}
 // シェルがネイティブ（CapacitorHttp）で送る通信の User-Agent（`MissRirica/<版> (<OS> <版>; Capacitor)`。
 // user-agent.js）。Web では null で、ブラウザの UA のまま送る
 let shellUserAgentPromise = null;
@@ -257,19 +279,44 @@ function isValidEntry(entry) {
 	}
 }
 
+let accountsCacheRaw = undefined;
+let accountsCache = null;
+
 function loadAccounts() {
+	const raw = localStorage.getItem(ACCOUNTS_KEY) ?? '[]';
+	if (accountsCache != null && raw === accountsCacheRaw) {
+		return accountsCache.map((a) => ({ ...a }));
+	}
 	try {
-		const parsed = JSON.parse(localStorage.getItem(ACCOUNTS_KEY) ?? '[]');
+		const parsed = JSON.parse(raw);
 		// 壊れた要素は捨てる（1件の破損で起動不能にならないように）
-		return Array.isArray(parsed) ? parsed.filter(isValidEntry) : [];
+		accountsCache = Array.isArray(parsed) ? parsed.filter(isValidEntry) : [];
+		accountsCacheRaw = raw;
+		return accountsCache.map((a) => ({ ...a }));
 	} catch {
+		accountsCache = [];
+		accountsCacheRaw = raw;
 		return [];
 	}
 }
 
 function saveAccounts(accounts) {
-	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
+	const raw = JSON.stringify(accounts);
+	localStorage.setItem(ACCOUNTS_KEY, raw);
+	accountsCache = accounts.filter(isValidEntry);
+	accountsCacheRaw = raw;
 	mirrorAccountsForShareSheet(accounts);
+}
+
+function upsertAccountsBatch(entries) {
+	if (!Array.isArray(entries) || entries.length === 0) return;
+	const accounts = loadAccounts();
+	for (const entry of entries) {
+		const index = accounts.findIndex((a) => a.id === entry.id);
+		if (index >= 0) accounts[index] = entry;
+		else accounts.push(entry);
+	}
+	saveAccounts(accounts);
 }
 
 // iOS の共有シート（Share Extension）で送り先を選べるよう、台帳の表示用情報を
@@ -317,7 +364,10 @@ function moveServer(instanceUrl, delta) {
 }
 
 function removeAccount(id) {
-	saveAccounts(loadAccounts().filter((a) => a.id !== id));
+	const before = loadAccounts();
+	const removed = before.find((a) => a.id === id);
+	const after = before.filter((a) => a.id !== id);
+	saveAccounts(after);
 	if (localStorage.getItem(ACTIVE_KEY) === id) {
 		localStorage.removeItem(ACTIVE_KEY);
 	}
@@ -325,6 +375,13 @@ function removeAccount(id) {
 	if (localStorage.getItem(EXPECT_ACCOUNT_KEY) === id) {
 		localStorage.removeItem('account');
 		localStorage.removeItem(EXPECT_ACCOUNT_KEY);
+	}
+	// そのサーバーの最後のアカウントを消したら、孤立したプロファイル（localStorage・IDB）も片付ける
+	if (removed != null && !after.some((a) => a.instanceUrl === removed.instanceUrl)) {
+		localStorage.removeItem(PROFILE_PREFIX + removed.instanceUrl);
+		if (window.indexedDB?.deleteDatabase != null) {
+			try { window.indexedDB.deleteDatabase(IDB_PROFILE_PREFIX + removed.instanceUrl); } catch { /* 無視 */ }
+		}
 	}
 }
 
@@ -775,18 +832,16 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
 async function detectVariant(instanceUrl, assets) {
-	// 初回ログインでも同梱に無い fork を選べるよう、OTA で取れる variant の一覧と最新の規則を先に取り直す
-	// （10 分以内に取っていれば省く。通信できなければ最大 5 秒で諦め、手元の情報で選ぶ。Plan 0019）
-	await refreshCatalog({ timeoutMs: 5000 }).catch(() => false);
-	try {
-		const { status, json: meta } = await shellPost({
-			url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
-		});
-		if (status < 200 || status >= 300) return null;
-		return recommendVariant(meta?.version, assets, meta?.repositoryUrl);
-	} catch {
-		return null;
-	}
+	// 初回ログインでも同梱に無い fork を選べるよう、OTA カタログ更新（最大 5 秒）と /api/meta を並列に待つ（Plan 0019 / 0020）
+	const metaPromise = shellPost({
+		url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
+	}).catch(() => null);
+	const [, metaResult] = await Promise.all([
+		refreshCatalog({ timeoutMs: 5000 }).catch(() => false),
+		metaPromise,
+	]);
+	if (metaResult == null || metaResult.status < 200 || metaResult.status >= 300) return null;
+	return recommendVariant(metaResult.json?.version, assets, metaResult.json?.repositoryUrl);
 }
 
 // ---- インスタンス別ストレージ分離（オーナー指示 2026-12-01） ----------------
@@ -805,13 +860,18 @@ const PROFILE_PREFIX = 'ririca:profile:';
  * localStorage の ririca:screenshotHostAlias に {"dev1.localhost:3080": "missririca.com"} の形で入れたときだけ効く。
  * 通信やデータには影響しない（表示だけ）
  */
+let hostAliasCacheRaw = undefined;
+let hostAliasCache = null;
+
 function displayHost(instanceUrl) {
 	let host = '';
 	try { host = new URL(instanceUrl).host; } catch { return ''; }
-	try {
-		const alias = JSON.parse(localStorage.getItem('ririca:screenshotHostAlias') ?? 'null');
-		if (alias != null && typeof alias[host] === 'string') return alias[host];
-	} catch { /* 不正な値は無視 */ }
+	const raw = localStorage.getItem('ririca:screenshotHostAlias');
+	if (raw !== hostAliasCacheRaw) {
+		hostAliasCacheRaw = raw;
+		try { hostAliasCache = raw == null ? null : JSON.parse(raw); } catch { hostAliasCache = null; }
+	}
+	if (hostAliasCache != null && typeof hostAliasCache[host] === 'string') return hostAliasCache[host];
 	return host;
 }
 
@@ -828,8 +888,9 @@ function snapshotFrontendStorage(instanceUrl) {
 	const data = {};
 	for (const key of listFrontendKeys()) data[key] = localStorage.getItem(key);
 	const profileKey = PROFILE_PREFIX + instanceUrl;
+	const serialized = JSON.stringify(data);
 	try {
-		localStorage.setItem(profileKey, JSON.stringify(data));
+		localStorage.setItem(profileKey, serialized);
 	} catch (error) {
 		// 容量超過時は他インスタンスのプロファイルを古いもの扱いで消して空ける
 		for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -837,7 +898,7 @@ function snapshotFrontendStorage(instanceUrl) {
 			if (key == null || !key.startsWith(PROFILE_PREFIX) || key === profileKey) continue;
 			localStorage.removeItem(key);
 			try {
-				localStorage.setItem(profileKey, JSON.stringify(data));
+				localStorage.setItem(profileKey, serialized);
 				return;
 			} catch { /* まだ足りなければ次を消す */ }
 		}
@@ -876,6 +937,7 @@ function idbOpen(name) {
 		};
 		req.onsuccess = () => resolve(req.result);
 		req.onerror = () => reject(req.error);
+		req.onblocked = () => reject(new Error(`IndexedDB blocked: ${name}`));
 	});
 }
 
@@ -887,6 +949,7 @@ function idbReadAll(db) {
 		const valsReq = store.getAll();
 		tx.oncomplete = () => resolve([keysReq.result, valsReq.result]);
 		tx.onerror = () => reject(tx.error);
+		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB read aborted'));
 	});
 }
 
@@ -898,6 +961,7 @@ function idbReplaceAll(db, keys, vals) {
 		for (let i = 0; i < keys.length; i++) store.put(vals[i], keys[i]);
 		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
+		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
 	});
 }
 
@@ -934,6 +998,8 @@ async function wipeOtherIdbDatabases() {
 
 async function switchIdbProfile(prevInstanceUrl, nextInstanceUrl) {
 	if (window.indexedDB?.open == null) return;
+	// 他 DB の掃除は keyval-store / プロファイル DB と独立なので並列に走らせる
+	const wipePromise = wipeOtherIdbDatabases();
 	try {
 		if (prevInstanceUrl != null) await idbCopy(IDB_MAIN_DB, IDB_PROFILE_PREFIX + prevInstanceUrl);
 	} catch (error) {
@@ -949,7 +1015,7 @@ async function switchIdbProfile(prevInstanceUrl, nextInstanceUrl) {
 			req.onsuccess = req.onerror = req.onblocked = () => resolve();
 		});
 	}
-	await wipeOtherIdbDatabases();
+	await wipePromise;
 }
 
 // ---- 初回追加時のオンボーディング省略（オーナー要望 2026-12-02） -------------------
@@ -974,6 +1040,7 @@ function idbUpdate(db, key, update) {
 		req.onsuccess = () => store.put(update(req.result ?? {}), key);
 		tx.oncomplete = () => resolve();
 		tx.onerror = () => reject(tx.error);
+		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB update aborted'));
 	});
 }
 
@@ -1329,15 +1396,26 @@ const permissionHint = createPermissionHint();
 	}
 }
 
-/** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う） */
+/** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
 const bootFailures = [];
-window.addEventListener('unhandledrejection', (e) => {
+const onBootRejection = (e) => {
 	if (bootFailures.length < 6) bootFailures.push(`[promise] ${describeFailure(e.reason)}`);
-});
-window.addEventListener('error', (e) => {
+};
+const onBootError = (e) => {
 	if (e.message == null || bootFailures.length >= 6) return;
 	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
-});
+};
+window.addEventListener('unhandledrejection', onBootRejection);
+window.addEventListener('error', onBootError);
+
+/** 起動エラー監視（installBootErrorRescue）の解除関数。正常マウント後に呼んで永久 MutationObserver を防ぐ */
+let teardownBootErrorRescue = null;
+function releaseBootWatchers() {
+	teardownBootErrorRescue?.();
+	teardownBootErrorRescue = null;
+	window.removeEventListener('unhandledrejection', onBootRejection);
+	window.removeEventListener('error', onBootError);
+}
 
 /**
  * variant の画面が #misskey_app（全 variant 共通の描画先）に描かれたら confirmAppReady() を呼ぶ。
@@ -1348,6 +1426,7 @@ window.addEventListener('error', (e) => {
 function confirmWhenMounted() {
 	const mounted = () => (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
 	if (mounted()) {
+		releaseBootWatchers();
 		confirmAppReady();
 		return;
 	}
@@ -1356,12 +1435,14 @@ function confirmWhenMounted() {
 		if (!mounted()) return;
 		observer.disconnect();
 		window.clearTimeout(timer);
+		releaseBootWatchers();
 		confirmAppReady();
 	});
 	observer.observe(document.body, { childList: true, subtree: true });
 	timer = window.setTimeout(() => {
 		observer.disconnect();
 		if (mounted()) {
+			releaseBootWatchers();
 			confirmAppReady();
 			return;
 		}
@@ -1459,18 +1540,29 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 	} catch { /* 読めなければ読み直しではないとみなす */ }
 	// (a) 裏で起動した・起動中に裏に回った（Android は裏に回ったアプリの通信を止める）
 	let wasHidden = document.visibilityState === 'hidden';
-	document.addEventListener('visibilitychange', () => {
+	const onVisChange = () => {
 		if (document.visibilityState === 'hidden') wasHidden = true;
-	});
+	};
+	document.addEventListener('visibilitychange', onVisChange);
 	const appPlugin = window.Capacitor?.Plugins?.App;
-	try { appPlugin?.addListener?.('pause', () => { wasHidden = true; }); } catch { /* 無ければ visibilitychange だけで見る */ }
+	let pauseHandle = null;
+	try {
+		const p = appPlugin?.addListener?.('pause', () => { wasHidden = true; });
+		if (p != null && typeof p.then === 'function') p.then((h) => { pauseHandle = h; }, () => {});
+	} catch { /* 無ければ visibilitychange だけで見る */ }
 
 	let handled = false;
+	const cleanup = () => {
+		observer.disconnect();
+		document.removeEventListener('visibilitychange', onVisChange);
+		try { pauseHandle?.remove?.(); } catch { /* 無視 */ }
+		pauseHandle = null;
+	};
 	const observer = new MutationObserver(() => {
 		const info = document.getElementById('errorInfo');
 		if (info == null || handled) return;
 		handled = true;
-		observer.disconnect();
+		cleanup();
 		// 少し待って、続けて追加されるエラーと API の失敗をまとめて見る
 		window.setTimeout(async () => {
 			const decide = () => decideNetworkWait({
@@ -1495,6 +1587,7 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 		}, 1500);
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
+	teardownBootErrorRescue = cleanup;
 }
 
 /** 走っている通信の診断（probeOriginNatively）を最大 6 秒待つ */
@@ -1723,10 +1816,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}));
 		}
 		// 入力イベントのトレース: click 合成が止まる不具合の切り分け用。
-		// フリーズ中にタップ → 3本指診断で、click/pointer が発火しているかを見る
+		// 毎タップでの Date.toISOString() 文字列生成を避け、数値時刻のみをリングバッファへ記録して診断表示時に整形する
 		const riricaInputTrace = [];
 		const pushTrace = (text) => {
-			riricaInputTrace.push(`${new Date().toISOString().slice(14, 23)} ${text}`);
+			riricaInputTrace.push([Date.now(), text]);
 			if (riricaInputTrace.length > 24) riricaInputTrace.shift();
 		};
 		for (const type of ['touchstart', 'touchend', 'touchcancel']) {
@@ -1751,13 +1844,16 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
 				const bodyLast = [...document.body.children].slice(-3)
 					.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
+				const formattedTrace = riricaInputTrace.length > 0
+					? [...riricaInputTrace].reverse().map(([at, text]) => `${new Date(at).toISOString().slice(14, 23)} ${text}`)
+					: ['(なし)'];
 				window.alert([
 					`診断 ${location.pathname}`,
 					`アプリの版: ${bundle.version}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
 					`中央最前面: ${centerDesc}`,
 					`body末尾: ${bodyLast}`,
 					'--- 入力イベント（新しい順）---',
-					...(riricaInputTrace.length > 0 ? [...riricaInputTrace].reverse() : ['(なし)']),
+					...formattedTrace,
 					'--- 直近のエラー ---',
 					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
 				].join('\n'));
@@ -1847,12 +1943,23 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// 指の微小なブレ（30px まで）は touchmove でもキャンセルしない
 		let longPressTimer = null;
 		let startTouches = null;
+		const onTwoFingerMove = (e) => {
+			if (startTouches == null) return;
+			const moved = [...e.touches].some((t, i) => {
+				const s = startTouches[i];
+				return s == null || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 30;
+			});
+			if (moved) cancelLongPress();
+		};
 		const cancelLongPress = () => {
 			if (longPressTimer != null) {
 				window.clearTimeout(longPressTimer);
 				longPressTimer = null;
 			}
-			startTouches = null;
+			if (startTouches != null) {
+				startTouches = null;
+				window.removeEventListener('touchmove', onTwoFingerMove, { capture: true });
+			}
 		};
 		window.addEventListener('touchstart', (e) => {
 			if (e.touches.length === 2) {
@@ -1861,7 +1968,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				const active = document.activeElement;
 				if (active != null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
 				startTouches = [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
+				window.addEventListener('touchmove', onTwoFingerMove, { passive: true, capture: true });
 				longPressTimer = window.setTimeout(() => {
+					cancelLongPress();
 					if (window.confirm('Riricaメニュー（接続設定）を開きますか？ページを再読み込みします。')) {
 						window.__ririca.openLauncher();
 					}
@@ -1869,14 +1978,6 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			} else if (e.touches.length > 2) {
 				cancelLongPress();
 			}
-		}, { passive: true, capture: true });
-		window.addEventListener('touchmove', (e) => {
-			if (startTouches == null) return;
-			const moved = [...e.touches].some((t, i) => {
-				const s = startTouches[i];
-				return s == null || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 30;
-			});
-			if (moved) cancelLongPress();
 		}, { passive: true, capture: true });
 		for (const type of ['touchend', 'touchcancel']) {
 			window.addEventListener(type, cancelLongPress, { passive: true, capture: true });
@@ -1977,8 +2078,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			document.addEventListener = originalAddEventListener;
 		}
 
-		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ
+		// ここまで来ればアプリ側（boot.js の renderError 含む）が画面を引き継ぐ。
+		// Riricaメニュー専用の CSS も DOM から外して Misskey のスタイル計算を軽くする
 		launcherEl.remove();
+		document.getElementById('ririca-launcher-css')?.remove();
 		showingMisskey = account != null;
 		// variant の画面が描かれたら、この版（ライブアップデートの版）を「成功」にする（Plan 0017）
 		confirmWhenMounted();
@@ -2025,7 +2128,6 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				if (meta == null) return;
 				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl);
 				const reselected = reselectAutoVariants(loadAccounts(), instanceUrl, recommended);
-				for (const entry of reselected) upsertAccount(entry);
 				if (reselected.length > 0) console.log(`[variant] ${instanceUrl} の動作バージョンを ${recommended} に選び直しました（次の起動から）`);
 				// 次の起動から別の variant で開くなら、今回の版の不一致は知らせない（次の起動で解消する見込み）
 				if (!(reselected.length > 0 && recommended !== variantName)) {
@@ -2033,14 +2135,18 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				}
 				startErrorReporting().then((mod) => mod?.setRiricaTags({ server_version: meta.version }));
 				const iconUrl = meta.iconUrl != null ? new URL(meta.iconUrl, instanceUrl).href : null;
+				const reselectedById = new Map(reselected.map((e) => [e.id, e]));
+				const updates = [];
 				for (const entry of loadAccounts()) {
-					if (entry.instanceUrl !== instanceUrl) continue;
-					entry.instanceName = meta.name ?? null;
-					entry.instanceShortName = meta.shortName ?? null;
-					entry.instanceIconUrl = iconUrl;
-					entry.instanceThemeColor = meta.themeColor ?? null;
-					upsertAccount(entry);
+					const merged = reselectedById.get(entry.id) ?? entry;
+					if (merged.instanceUrl !== instanceUrl) continue;
+					merged.instanceName = meta.name ?? null;
+					merged.instanceShortName = meta.shortName ?? null;
+					merged.instanceIconUrl = iconUrl;
+					merged.instanceThemeColor = meta.themeColor ?? null;
+					updates.push(merged);
 				}
+				upsertAccountsBatch(updates);
 			}).catch(() => { /* 取得できなくても起動には影響しない */ });
 		}
 
@@ -2144,15 +2250,17 @@ async function patchNotifyStyle(entry, style) {
 async function applyNotifyStyleDefault(style) {
 	localStorage.setItem(NOTIFY_STYLE_DEFAULT_KEY, JSON.stringify(style));
 	let failed = 0;
+	const updated = [];
 	for (const entry of loadAccounts()) {
 		if (entry.push == null || entry.notifyStyleCustom === true) continue;
 		try {
 			await patchNotifyStyle(entry, style);
-			upsertAccount(entry);
+			updated.push(entry);
 		} catch {
 			failed++;
 		}
 	}
+	upsertAccountsBatch(updated);
 	return failed;
 }
 
@@ -2375,7 +2483,8 @@ function buildVariantPicker(instanceUrl, entries) {
 	select.addEventListener('change', () => {
 		warning.hidden = select.value === '';
 		const value = select.value;
-		for (const entry of loadAccounts().filter((a) => a.instanceUrl === instanceUrl)) {
+		const targets = loadAccounts().filter((a) => a.instanceUrl === instanceUrl);
+		for (const entry of targets) {
 			if (value === '') {
 				// 自動に戻す: 次の起動で接続先の版から判定し直す
 				delete entry.frontendVariant;
@@ -2384,8 +2493,8 @@ function buildVariantPicker(instanceUrl, entries) {
 				entry.frontendVariant = value;
 				entry.frontendVariantManual = true;
 			}
-			upsertAccount(entry);
 		}
+		upsertAccountsBatch(targets);
 		showSystemToast(value === '' ? '動作バージョンを自動に戻しました（次に開いたときに判定します）' : `動作バージョンを ${value} にしました（次に開いたときから使います）`);
 	});
 	row.append(caption, select);
@@ -3016,9 +3125,11 @@ function setupServerSuggest() {
 		instanceInput.setAttribute('aria-expanded', 'true');
 	};
 
+	let inputDebounceTimer = null;
 	const update = async () => {
 		const raw = instanceInput.value;
-		if (suggestQueryOf(raw).query === '') {
+		const { query } = suggestQueryOf(raw);
+		if (query === '') {
 			close();
 			return;
 		}
@@ -3028,7 +3139,7 @@ function setupServerSuggest() {
 		if (mySeq !== seq || document.activeElement !== instanceInput) return;
 		const list = suggestServers(raw, servers, { known: ledgerServers() });
 		// 欄の値がそのまま 1 件目と同じなら、選び終えたものとして出さない
-		if (list.length === 1 && list[0].host.toLowerCase() === suggestQueryOf(raw).query) {
+		if (list.length === 1 && list[0].host.toLowerCase() === query) {
 			close();
 			return;
 		}
@@ -3037,7 +3148,15 @@ function setupServerSuggest() {
 
 	instanceInput.addEventListener('input', () => {
 		if (suppressNext) return;
-		update();
+		if (inputDebounceTimer != null) window.clearTimeout(inputDebounceTimer);
+		if (instanceInput.value.trim() === '') {
+			close();
+			return;
+		}
+		inputDebounceTimer = window.setTimeout(() => {
+			inputDebounceTimer = null;
+			update();
+		}, 80);
 	});
 	// 欄を開いたら一覧を読み始める（最初の候補を待たせない）
 	instanceInput.addEventListener('focus', () => {
@@ -4133,7 +4252,10 @@ async function setupNativeShare() {
 		appPlugin.addListener('resume', async () => {
 			if (stashShare(null, await collectNativeShare())) routeShare();
 		});
-		const launch = await appPlugin.getLaunchUrl?.();
+		const [launch, nativeShare] = await Promise.all([
+			appPlugin.getLaunchUrl?.() ?? Promise.resolve(null),
+			collectNativeShare(),
+		]);
 		const launchUrl = launch?.url ?? '';
 		// getLaunchUrl は同じセッション中ずっと同じ URL を返すので、一度扱った
 		// 起動 URL はリロードを跨いで無視する（/share 遷移後の再発火を防ぐ）
@@ -4146,7 +4268,7 @@ async function setupNativeShare() {
 			return;
 		}
 		const urlShare = freshLaunchUrl ? parseShareUrl(launchUrl) : null;
-		stashShare(urlShare, await collectNativeShare());
+		stashShare(urlShare, nativeShare);
 	} catch { /* 共有が拾えなくても通常起動は続ける */ }
 }
 
@@ -4533,9 +4655,11 @@ function startShell() {
 	setupAndroidBackButton({ launcherEl });
 	// Android の WebView はクリップボードを読めないので、readText をネイティブ経由にする（clipboard.js）
 	setupAndroidClipboardRead();
-	await setupNativeShare();
-	// 通知のタップ（iOS はここで足すリスナーに、コールドスタートのタップも届く）
-	await setupNotificationTap();
+	// 共有の起動 URL・App Group と、通知タップのリスナー登録を並列に行う
+	await Promise.all([
+		setupNativeShare(),
+		setupNotificationTap(),
+	]);
 	// 保持されていたタップのイベントがすぐ届いたときは、ここで拾って二度起動しない（間に合わなければ
 	// ブートの途中で開き直す）
 	await new Promise((resolve) => window.setTimeout(resolve, 0));

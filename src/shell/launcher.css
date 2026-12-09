@@ -1,133 +1,4 @@
-/* ランチャ画面（アプリ本体のブート後は DOM ごと消える）のスタイルと、
-   シェルが body 直下に出す要素（システムトースト）のスタイル。
-
-   NOTE: 上側セーフエリアは CSS ではなくネイティブ側で解決している
-   （ios/App/App/ViewController.swift — WebView を safe area の下から開始し、
-   ステータスバー帯は meta theme-color に追従）。CSS の containing block 方式は
-   100dvh 系（universal.vue のルート等）が env(top) 分だけ下にはみ出し、
-   ボトムナビのセーフエリアパディングが画面外に落ちる副作用があったため撤去した。
-   Android は WebView が元からステータスバーの下に置かれるため対処不要 */
-
-/* 起動時のシステムトースト（Misskey の通知ポップアップ風。シェルが body 直下に出す） */
-/* 本家の通知ポップアップ（common.vue .notifications の rightBottom 配置）と同じ枠に出す:
-   右下・ボトムナビの上（--MI-minBottomSpacing + --MI-margin）・パネル背景・右からスライドイン */
-/* 位置はスタック（縦に積むコンテナ）が持つ。複数のトーストは下から上へ積まれる */
-#ririca-toast-stack {
-	position: fixed;
-	right: var(--MI-margin, 12px);
-	/* --MI-minBottomSpacing はモバイル時 72px + セーフエリア。変数が取れない場合の
-	   フォールバックは入れ子 calc/max を避けて固定値にする（WebKit がプロパティごと
-	   無効化して bottom が落ち、トーストが画面外に流れるため） */
-	bottom: calc(var(--MI-minBottomSpacing, 118px) + var(--MI-margin, 12px));
-	display: flex;
-	flex-direction: column;
-	gap: 8px;
-	z-index: 3900000;
-	pointer-events: none;
-}
-
-.ririca-system-toast {
-	width: min(320px, calc(100vw - 24px));
-	box-sizing: border-box;
-	display: flex;
-	gap: 10px;
-	align-items: center;
-	padding: 12px 14px;
-	background: var(--MI_THEME-panel, #2b3830);
-	color: var(--MI_THEME-fg, #dfddcc);
-	border-radius: var(--MI-radius, 12px);
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.3);
-	opacity: 0;
-	transform: translateX(250px);
-	transition: opacity 0.3s, transform 0.3s cubic-bezier(0, 0.5, 0.5, 1);
-	pointer-events: none;
-	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-}
-
-.ririca-system-toast.visible {
-	opacity: 1;
-	transform: none;
-}
-
-.ririca-system-toast img {
-	width: 42px;
-	height: 42px;
-	border-radius: 8px;
-	flex-shrink: 0;
-}
-
-.ririca-system-toast .toast-text {
-	min-width: 0;
-}
-
-.ririca-system-toast .toast-header {
-	font-weight: 700;
-	font-size: 0.9em;
-}
-
-.ririca-system-toast .toast-body {
-	font-size: 0.85em;
-	opacity: 0.9;
-}
-
-/* 操作のボタン付きのトースト（ライブアップデートの「今すぐ再読み込み」。Plan 0017） */
-.ririca-system-toast.has-action {
-	pointer-events: auto;
-}
-.ririca-system-toast .toast-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-	margin-top: 8px;
-}
-.ririca-system-toast .toast-action {
-	padding: 6px 12px;
-	border: 0;
-	border-radius: 999px;
-	background: var(--MI_THEME-accent, #86b300);
-	color: var(--MI_THEME-fgOnAccent, #fff);
-	font: inherit;
-	font-size: 0.85em;
-	font-weight: 700;
-}
-/* 副の操作（ストアの更新のお知らせの「閉じる」） */
-.ririca-system-toast .toast-action.secondary {
-	background: transparent;
-	color: inherit;
-	box-shadow: inset 0 0 0 1px currentColor;
-	font-weight: 400;
-	opacity: 0.85;
-}
-
-/* 手元に無い variant を取得している間の表示（Plan 0017 項目 8） */
-#ririca-ota-progress {
-	position: fixed;
-	inset: 0;
-	z-index: 3800000;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	padding: 24px;
-	background: #1f2d23;
-	color: #dfddcc;
-	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-	text-align: center;
-}
-#ririca-ota-progress progress {
-	width: min(280px, 80vw);
-}
-#ririca-ota-progress p {
-	margin: 0;
-}
-/* 取得の進み具合（Plan 0019）。数字が変わっても幅が揺れないよう等幅の数字にする */
-#ririca-ota-progress .ota-progress-percent {
-	min-height: 1.4em;
-	font-size: 1.1em;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}
+/* Riricaメニュー画面専用のスタイル（Misskey 起動後は DOM から link ごと外す。常駐要素は toast.css） */
 
 #launcher {
 	position: fixed;
@@ -154,7 +25,7 @@
 	content: '';
 	position: fixed;
 	inset: 0;
-	background: url('./ririca-hero.png') no-repeat
+	background: url('./ririca-hero.webp') no-repeat
 		right calc(var(--hero-size) * -0.086) bottom calc(var(--hero-size) * -0.103)
 		/ var(--hero-size) var(--hero-size);
 	opacity: 0.16;
@@ -174,12 +45,6 @@
 	margin: 0 0 4px;
 	font-size: 1.6em;
 	color: #a6d442;
-}
-
-.launcher-desc {
-	margin: 0 0 24px;
-	font-size: 0.9em;
-	opacity: 0.8;
 }
 
 #launcher-form label {

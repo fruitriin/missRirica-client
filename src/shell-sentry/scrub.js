@@ -15,6 +15,7 @@ const ABSOLUTE_URL_RE = /^[a-z][a-z0-9+.-]*:/i;
  */
 export function scrubUrl(value) {
 	if (typeof value !== 'string') return value;
+	if (!value.includes('?') && !value.includes('#') && !value.includes('@')) return value;
 	if (ABSOLUTE_URL_RE.test(value)) {
 		try {
 			const u = new URL(value);
@@ -26,16 +27,18 @@ export function scrubUrl(value) {
 	return value.replace(/[?#][\s\S]*$/, '');
 }
 
-/** オブジェクトの中のトークンらしき値を伏せる（深さ 5 まで） */
-export function scrubObject(value, depth = 0) {
+/** オブジェクトの中のトークンらしき値を伏せる（深さ 5 まで・循環参照ガード付き） */
+export function scrubObject(value, depth = 0, seen = new WeakSet()) {
 	if (value == null || typeof value !== 'object' || depth > 5) return value;
+	if (seen.has(value)) return value;
+	seen.add(value);
 	for (const key of Object.keys(value)) {
 		if (SECRET_KEY_RE.test(key)) {
 			value[key] = '[伏せ字]';
 		} else if (typeof value[key] === 'string' && /^https?:\/\//.test(value[key])) {
 			value[key] = scrubUrl(value[key]);
 		} else {
-			scrubObject(value[key], depth + 1);
+			scrubObject(value[key], depth + 1, seen);
 		}
 	}
 	return value;

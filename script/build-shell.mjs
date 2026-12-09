@@ -14,6 +14,7 @@
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { parseChangelog } from '../src/shell/changelog.js';
 import { spkiBase64FromPem } from './lib/rules-signing.mjs';
@@ -183,34 +184,28 @@ function listFilesPosix(root) {
 	return out.sort();
 }
 
+const shortHash = (content) => createHash('sha256').update(content).digest('hex').slice(0, 8);
+
 rmSync(wwwDir, { recursive: true, force: true });
 mkdirSync(wwwDir, { recursive: true });
 // 入れる variant のマップだけを作り直す（--variants で絞ったときに、ほかの variant のマップを消さない）
 for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
-cpSync(shellSrc, wwwDir, { recursive: true, filter: noMacJunk });
+// シェルの JS は下の esbuild で 1 本にまとめる。ririca-hero.png はマーケティング素材用（アプリは ririca-hero.webp を使用）
+cpSync(shellSrc, wwwDir, {
+	recursive: true,
+	filter: (src) => {
+		const name = basename(src);
+		if (isMacJunkName(name)) return false;
+		if (name === 'ririca-hero.png') return false;
+		if (name.endsWith('.js') && dirname(src) === shellSrc) return false;
+		return true;
+	},
+});
 
 // チェンジログ（Riricaメニューの「システムメッセージ」タブで見せる。src/shell/changelog.js）
 writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'))));
 
-// WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
-// （2026-12-02 にシミュレータで実害を確認）。参照にビルドごとのクエリを付けて無効化する
-{
-	const indexPath = join(wwwDir, 'index.html');
-	const stamp = `${shellVersion}-${Date.now().toString(36)}`;
-	const html = readFileSync(indexPath, 'utf-8')
-		.replace('href="/launcher.css"', `href="/launcher.css?v=${stamp}"`)
-		.replace('src="/launcher.js"', `src="/launcher.js?v=${stamp}"`);
-	writeFileSync(indexPath, html);
-	// launcher.js が import するシェルのモジュール（./variant-select.js など）にも同じクエリを付ける
-	const launcherPath = join(wwwDir, 'launcher.js');
-	// 同梱のデータ（サーバーの欄の候補の一覧 src/shell/data/server-list.json）も同じく
-	writeFileSync(launcherPath, readFileSync(launcherPath, 'utf-8')
-		.replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${stamp}'`)
-		.replace("'/data/server-list.json'", `'/data/server-list.json?v=${stamp}'`));
-}
-
-// Sentry の SDK（Plan 0013）: シェルはバンドラ無しなので、SDK だけを ES モジュール 1 本にまとめる。
-// launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
+// Sentry の SDK（Plan 0013）: launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
 await esbuild.build({
 	entryPoints: [join(repoRoot, 'src', 'shell-sentry', 'entry.js')],
 	outfile: join(wwwDir, 'sentry.js'),
@@ -222,6 +217,54 @@ await esbuild.build({
 	legalComments: 'none',
 	logLevel: 'warning',
 });
+
+// シェル本体（launcher.js と配下のモジュール 25 本）を esbuild で 1 本にまとめて圧縮する（Plan 0020 Phase 2-B）。
+// 27 本の HTTP モジュール取得を 1 本にし、live-update.js 経由の store-update.js 二重評価も根本解消する
+await esbuild.build({
+	entryPoints: [join(shellSrc, 'launcher.js')],
+	outfile: join(wwwDir, 'launcher.js'),
+	bundle: true,
+	format: 'esm',
+	platform: 'browser',
+	target: 'es2022',
+	minify: true,
+	legalComments: 'none',
+	external: ['/sentry.js'],
+	logLevel: 'warning',
+});
+
+// シェルの CSS（toast.css / launcher.css）も圧縮する
+for (const cssName of ['toast.css', 'launcher.css']) {
+	const cssPath = join(wwwDir, cssName);
+	if (!existsSync(cssPath)) continue;
+	const { code } = await esbuild.transform(readFileSync(cssPath, 'utf-8'), { loader: 'css', minify: true });
+	writeFileSync(cssPath, code);
+}
+
+// WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
+// （2026-12-02 にシミュレータで実害を確認）。各ファイルの内容ハッシュで決定的クエリを付けて無効化する
+{
+	const sentryHash = shortHash(readFileSync(join(wwwDir, 'sentry.js')));
+	const serverListPath = join(wwwDir, 'data', 'server-list.json');
+	const serverListHash = existsSync(serverListPath) ? shortHash(readFileSync(serverListPath)) : shortHash(shellVersion);
+	const launcherPath = join(wwwDir, 'launcher.js');
+	const rewrittenLauncher = readFileSync(launcherPath, 'utf-8')
+		.replaceAll('"/sentry.js"', `"/sentry.js?v=${sentryHash}"`)
+		.replaceAll("'/sentry.js'", `'/sentry.js?v=${sentryHash}'`)
+		.replaceAll('"/data/server-list.json"', `"/data/server-list.json?v=${serverListHash}"`)
+		.replaceAll("'/data/server-list.json'", `'/data/server-list.json?v=${serverListHash}'`);
+	writeFileSync(launcherPath, rewrittenLauncher);
+
+	const toastHash = shortHash(readFileSync(join(wwwDir, 'toast.css')));
+	const launcherCssHash = shortHash(readFileSync(join(wwwDir, 'launcher.css')));
+	const launcherJsHash = shortHash(rewrittenLauncher);
+	const indexPath = join(wwwDir, 'index.html');
+	const html = readFileSync(indexPath, 'utf-8')
+		.replace('href="/toast.css"', `href="/toast.css?v=${toastHash}"`)
+		.replace('href="/launcher.css"', `href="/launcher.css?v=${launcherCssHash}"`)
+		.replace('src="/launcher.js"', `src="/launcher.js?v=${launcherJsHash}"`);
+	writeFileSync(indexPath, html);
+}
 
 // 絵文字アセットの同梱（twemoji / fluent-emoji）: frontend はルート相対の
 // /twemoji/*.svg・/fluent-emoji/*.png を参照し、standalone ではシェルオリジンに来る。

@@ -67,3 +67,10 @@ test('scrubObject: トークンらしきキーを伏せ、http(s) の URL のク
 	const value = scrubObject({ i: 'token', nested: { link: 'https://a.example/p?q=1', keep: 'text' } });
 	assert.deepEqual(value, { i: '[伏せ字]', nested: { link: 'https://a.example/p', keep: 'text' } });
 });
+
+test('scrubObject: 循環参照オブジェクトでも無限再帰せずトークンを伏せる', () => {
+	const cyclic = { token: 'secret' };
+	cyclic.self = cyclic;
+	assert.doesNotThrow(() => scrubObject(cyclic));
+	assert.equal(cyclic.token, '[伏せ字]');
+});
