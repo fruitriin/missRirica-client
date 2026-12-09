@@ -3,12 +3,16 @@ import test from 'node:test';
 import {
 	LANG_GRACE_MS,
 	USED_LANGS_KEY,
+	clearDeferredWantedLang,
+	collectDeferredWantedLangs,
 	collectNeededLangs,
 	collectProfileLangs,
 	normalizeBundledLang,
 	pickFallbackLang,
 	recordUsedLang,
 	resolveBootLang,
+	resolveDesiredBootLang,
+	saveDeferredWantedLang,
 } from '../../src/shell/lang-delivery.js';
 
 function memoryStorage(initial = {}) {
@@ -91,4 +95,29 @@ test('pickFallbackLang: 同じ主言語 → ja-JP → en-US → 先頭の順で�
 	assert.equal(pickFallbackLang('ja-JP', ['en-US']), 'en-US');
 	assert.equal(pickFallbackLang('ja-JP', ['ja-KS']), 'ja-KS');
 	assert.equal(pickFallbackLang('ja-JP', []), null);
+});
+
+test('一時フォールバック時の希望言語保留: 元の選択を失わず次回再試行し、手動変更時は解除する', () => {
+	const storage = memoryStorage({ lang: 'ja-JP' });
+	const url = 'https://misskey.io';
+	saveDeferredWantedLang(storage, url, 'ja-KS', 'ja-JP');
+	// 裏の OTA 更新用に保留中の希望言語も collectNeededLangs に含まれる
+	assert.deepEqual(collectDeferredWantedLangs(storage), ['ja-KS']);
+	assert.deepEqual(collectNeededLangs({ storage, navigatorLang: 'ja-JP' }), ['ja-JP', 'ja-KS']);
+	// localStorage.lang が一時フォールバック（ja-JP）のままなら、次回起動時に元の希望言語（ja-KS）を再試行する
+	assert.deepEqual(resolveDesiredBootLang({ storage, instanceUrl: url, navigatorLang: 'ja-JP' }), {
+		wantedLang: 'ja-KS',
+		fromDeferred: true,
+	});
+	// 利用者が一時フォールバック中に設定から en-US へ変更した場合は、そちらを尊重し保留を解除する
+	storage.setItem('lang', 'en-US');
+	assert.deepEqual(resolveDesiredBootLang({ storage, instanceUrl: url, navigatorLang: 'ja-JP' }), {
+		wantedLang: 'en-US',
+		fromDeferred: false,
+	});
+	assert.deepEqual(collectDeferredWantedLangs(storage), []);
+	// 明示的な解除
+	saveDeferredWantedLang(storage, url, 'ja-KS', 'ja-JP');
+	clearDeferredWantedLang(storage, url);
+	assert.deepEqual(collectDeferredWantedLangs(storage), []);
 });

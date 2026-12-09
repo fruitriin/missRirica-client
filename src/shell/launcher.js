@@ -47,7 +47,12 @@ import {
 	storeUpdate,
 	variantRules,
 } from './live-update.js';
-import { pickFallbackLang, resolveBootLang } from './lang-delivery.js';
+import {
+	clearDeferredWantedLang,
+	pickFallbackLang,
+	resolveDesiredBootLang,
+	saveDeferredWantedLang,
+} from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
@@ -755,26 +760,48 @@ function showVariantProgress(name, subject = `このサーバー用の画面（$
 	};
 }
 
+const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
+
 /**
  * 起動先の言語データがこのバンドルにあるか確かめる（Plan 0022 項目 2）。
  * - 使う言語を記録し、他 variant を取得するときもあらかじめ一緒に取れるようにする
- * - 手元に無ければ OTA で追加取得して開き直す（取得できれば null を返す）
- * - オフライン等で取得できなければ手元にある言語へフォールバックし、トーストで知らせる
+ * - 手元に無ければ OTA で追加取得して開き直す（最大 30 秒待機。取得できれば null を返す）
+ * - 同一セッションで同じ版・同じ言語の再取得は 1 回までに制限してループを防ぐ
+ * - 取得できなければ本来の希望言語を ririca:wantedLangs へ保留したうえで一時的に手元言語で開く
  */
-async function ensureBootLang(variantName, variant) {
-	const wantedLang = resolveBootLang(localStorage.getItem('lang'), navigator.language, variant?.langs);
+async function ensureBootLang(instanceUrl, variantName, variant) {
+	const { wantedLang, fromDeferred } = resolveDesiredBootLang({
+		storage: localStorage,
+		instanceUrl,
+		navigatorLang: navigator.language,
+		supportedLangs: variant?.langs,
+	});
 	markLangUsed(wantedLang);
-	if (await isVariantLangAvailable(variantName, wantedLang, variant)) return wantedLang;
-	confirmAppReady();
-	const overlay = showVariantProgress(variantName, `言語データ（${wantedLang}）`);
-	const fetched = await fetchMissingLang(variantName, wantedLang, (state) => overlay.update(state));
-	overlay.remove();
-	if (fetched) return null; // set() で読み直している
+	if (await isVariantLangAvailable(variantName, wantedLang, variant)) {
+		if (fromDeferred) {
+			try { localStorage.setItem('lang', wantedLang); } catch { /* 続行 */ }
+			clearDeferredWantedLang(localStorage, instanceUrl);
+		}
+		return wantedLang;
+	}
+	const currentBundle = await bundleInfo().catch(() => ({ version: 'unknown' }));
+	const attemptKey = `${currentBundle.version ?? 'unknown'}|${variantName}|${wantedLang}`;
+	let alreadyTried = false;
+	try { alreadyTried = sessionStorage.getItem(LANG_FETCH_ATTEMPT_KEY) === attemptKey; } catch { alreadyTried = false; }
+	if (!alreadyTried) {
+		try { sessionStorage.setItem(LANG_FETCH_ATTEMPT_KEY, attemptKey); } catch { /* 続行 */ }
+		confirmAppReady();
+		const overlay = showVariantProgress(variantName, `言語データ（${wantedLang}）`);
+		const fetched = await fetchMissingLang(variantName, wantedLang, (state) => overlay.update(state));
+		overlay.remove();
+		if (fetched) return null; // set() で読み直している
+	}
 	const available = await availableVariantLangs(variantName, variant);
 	const fallback = pickFallbackLang(wantedLang, available);
 	if (fallback != null && fallback !== wantedLang) {
+		saveDeferredWantedLang(localStorage, instanceUrl, wantedLang, fallback);
 		try { localStorage.setItem('lang', fallback); } catch { /* 保存できなくても続ける */ }
-		window.setTimeout(() => showSystemToast(`言語データ（${wantedLang}）を取得できなかったため、手元の ${fallback} で開きました。通信できるところで再度切り替えると取得します`), 1500);
+		window.setTimeout(() => showSystemToast(`言語データ（${wantedLang}）を取得できなかったため、一時的に ${fallback} で開きました。オンラインで開き直すと元の言語を取得します`), 1500);
 		return fallback;
 	}
 	return wantedLang;
@@ -1624,7 +1651,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
 
 		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック。Plan 0022 項目 2）
-		const bootLang = await ensureBootLang(variantName, variant);
+		const bootLang = await ensureBootLang(instanceUrl, variantName, variant);
 		if (bootLang == null) return; // 言語データを足した版で読み直している
 
 		// frontend のログイン状態（本家 accounts.ts の login() と同じ形式）。

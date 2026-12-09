@@ -69,7 +69,10 @@ class ViewController: CAPBridgeViewController {
 		let info = Bundle.main.infoDictionary
 		let shortVer = info?["CFBundleShortVersionString"] as? String ?? ""
 		let buildVer = info?["CFBundleVersion"] as? String ?? ""
-		return "\(shortVer)+\(buildVer):\(getServerBasePath())"
+		// アプリ更新で変わるデータコンテナの UUID を含めないよう、パスの末尾 2 要素（例: versions/<id> / App.app/public）を使う
+		let components = URL(fileURLWithPath: getServerBasePath()).pathComponents.filter { $0 != "/" }
+		let stablePath = components.suffix(2).joined(separator: "/")
+		return "\(shortVer)+\(buildVer):\(stablePath)"
 	}
 
 	/// アプリ版または Capgo OTA バンドルのパスが変わったときに、WKWebView の HTTP キャッシュ（メモリ・ディスク）だけを掃除する。

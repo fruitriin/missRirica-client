@@ -3,6 +3,7 @@
 // 未取得の言語へ切り替えたときはオンデマンド取得・オフライン時は手元言語へのフォールバックを行う。
 
 export const USED_LANGS_KEY = 'ririca:usedLangs';
+export const WANTED_LANGS_KEY = 'ririca:wantedLangs';
 export const DEFAULT_BUNDLED_LANGS = ['ja-JP', 'en-US', 'ja-KS'];
 export const LANG_GRACE_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -126,6 +127,7 @@ export function collectNeededLangs({
 	const currentNorm = normalizeBundledLang(currentStored, supportedLangs);
 	if (currentNorm != null) langs.add(currentNorm);
 	for (const pLang of collectProfileLangs(storage, supportedLangs)) langs.add(pLang);
+	for (const wLang of collectDeferredWantedLangs(storage, supportedLangs)) langs.add(wLang);
 
 	// 30 日以内に使った言語を残し、期限切れは掃除する
 	if (storage != null) {
@@ -179,4 +181,72 @@ export function pickFallbackLang(requestedLang, availableLangs) {
 	if (availableLangs.includes('ja-JP')) return 'ja-JP';
 	if (availableLangs.includes('en-US')) return 'en-US';
 	return availableLangs[0];
+}
+
+function readWantedMap(storage) {
+	if (storage == null) return {};
+	try {
+		const parsed = JSON.parse(storage.getItem(WANTED_LANGS_KEY) ?? '{}');
+		return parsed != null && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+	} catch {
+		return {};
+	}
+}
+
+function writeWantedMap(storage, map) {
+	if (storage == null) return;
+	try {
+		if (Object.keys(map).length === 0) storage.removeItem?.(WANTED_LANGS_KEY);
+		else storage.setItem?.(WANTED_LANGS_KEY, JSON.stringify(map));
+	} catch { /* 書けなくても続ける */ }
+}
+
+/** 一時フォールバックで保留している希望言語を全サーバー分から集める（裏の OTA 更新で自動取得するため） */
+export function collectDeferredWantedLangs(storage, supportedLangs = DEFAULT_BUNDLED_LANGS) {
+	const map = readWantedMap(storage);
+	const langs = new Set();
+	for (const entry of Object.values(map)) {
+		const norm = normalizeBundledLang(entry?.wanted, supportedLangs);
+		if (norm != null) langs.add(norm);
+	}
+	return [...langs].sort();
+}
+
+/**
+ * オフライン等で一時的に fallback 言語で開くとき、本来の希望言語（wanted）を覚えておく。
+ * 次回起動時に localStorage.lang が fallback のままなら wanted を再試行し、利用者が設定で別言語へ変えていればそちらを尊重する。
+ */
+export function saveDeferredWantedLang(storage, instanceUrl, wanted, fallback) {
+	if (storage == null || typeof instanceUrl !== 'string' || instanceUrl === '') return;
+	const map = readWantedMap(storage);
+	map[instanceUrl] = { wanted, fallback };
+	writeWantedMap(storage, map);
+}
+
+/** 希望言語の保留を解除する（取得できた・利用者が別言語を選んだ） */
+export function clearDeferredWantedLang(storage, instanceUrl) {
+	if (storage == null || typeof instanceUrl !== 'string' || instanceUrl === '') return;
+	const map = readWantedMap(storage);
+	if (!Object.hasOwn(map, instanceUrl)) return;
+	delete map[instanceUrl];
+	writeWantedMap(storage, map);
+}
+
+/**
+ * 保留中の希望言語（ririca:wantedLangs）を踏まえて、今回の起動で使うべき言語を決める。
+ * @returns {{ wantedLang: string, fromDeferred: boolean }}
+ */
+export function resolveDesiredBootLang({ storage, instanceUrl, navigatorLang = '', supportedLangs = DEFAULT_BUNDLED_LANGS }) {
+	const storedLang = storage?.getItem?.('lang') ?? null;
+	const map = readWantedMap(storage);
+	const deferred = typeof instanceUrl === 'string' && Object.hasOwn(map, instanceUrl) ? map[instanceUrl] : null;
+	const deferredWanted = normalizeBundledLang(deferred?.wanted, supportedLangs);
+	if (deferredWanted != null) {
+		if (storedLang == null || storedLang === deferred?.fallback) {
+			return { wantedLang: deferredWanted, fromDeferred: true };
+		}
+		// 利用者が一時フォールバック中に設定から別言語へ切り替えたので保留を消す
+		clearDeferredWantedLang(storage, instanceUrl);
+	}
+	return { wantedLang: resolveBootLang(storedLang, navigatorLang, supportedLangs), fromDeferred: false };
 }
