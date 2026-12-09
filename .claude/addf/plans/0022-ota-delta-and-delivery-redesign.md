@@ -92,17 +92,22 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 
 ## 完了条件
 
-- [x] 項目1: `misskey4ririca`（`ririca/standalone-frontend` `56fff6a193` + `c48fd719d4`、未 push）に `FRONTEND_STABLE_CHUNKS=1` を追加し、`MkPostForm.vue` 1 行変更の A/B 実測で差分 **349 ファイル（3,788 KB）→ 1 ファイル（681 KB、−99.7% / −82.0%）** を確認（注: `node_modules/.pnpm/vue@x.y.z/...` 等を含むチャンクは依存パッケージの版が上がると名前が変わる）。安全対策として `release/2.0.4`（`8a66e79`）に版・OTA 切替時の WebView HTTP キャッシュ掃除（iOS `ViewController.swift` / Android `MainActivity.java`）を実装済み。**push・OTA 適用前に iOS シミュレータで同一プロセス内の版切替による WebContent メモリキャッシュ消去を実証する**
-- [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212`・本番 `missririca-updater` Version ID `a1612ead-9a9f-4d85-be67-92acdd2cb308` デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋オフライン時フォールバック）を実装・全テスト通過
+- [x] 項目1: `misskey4ririca`（`ririca/standalone-frontend` `56fff6a193` + `c48fd719d4`、未 push）に `FRONTEND_STABLE_CHUNKS=1` を追加し、`MkPostForm.vue` 1 行変更の A/B 実測で差分 **349 ファイル（3,788 KB）→ 1 ファイル（681 KB、−99.7% / −82.0%）** を確認（注: `node_modules/.pnpm/vue@x.y.z/...` 等を含むチャンクは依存パッケージの版が上がると名前が変わる）。安全対策として `release/2.0.4`（`8a66e79` + `0470d56`）に版・OTA 切替時の WebView HTTP キャッシュ掃除（iOS `ViewController.swift` / Android `MainActivity.java`）を実装し、**iPhone 17 Pro シミュレータ（iOS 26.5）実アプリで陽性対照付きの同一プロセス内メモリキャッシュ消去＆25 秒後ロールバック非発生を実証済み**（Android エミュレータは未検証）
+- [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212` + `dcd75b9`・本番 `missririca-updater` Version ID `2d1cbab2-ac89-4bfd-8cd6-eee8df684fde` デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93` + `0470d56`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋希望言語保留付きフォールバック）を実装・全テスト通過
 - [x] 項目3: オーナー判断により現状維持でクローズ（全クライアント共通領域に 1 コピーのみのため同梱維持）
 - [ ] 項目4: `RIRICA_FRONTEND_ONLY_BUILD=1` でのビルド成果物が従来と一致し時間が短くなることを io・2026.3.2・mewl・signalsky・juice で実測してから既定化
-- [ ] iOS シミュレータでの同一プロセス内メモリキャッシュ消去実証 → fork `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信 <!-- human-judgment -->
+- [ ] fork `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信（注: 2.0.2/2.0.3 には WebView キャッシュ掃除が入っていないため、`FRONTEND_STABLE_CHUNKS=1` の OTA は `release/2.0.4` 以降向けとする） <!-- human-judgment -->
 
 ## 一次実測ログ（2026-12-09）
 
 - **項目 1（`misskey` `ririca-main-2025.12.2`、`MkPostForm.vue` 1 行変更、全 394 チャンク）**:
   - `FRONTEND_STABLE_CHUNKS=1`: build 1 = 13.0s / build 2 = 13.1s、`sameNameAndHash: 393, sameNameDiffHash: 1, added: 0, removed: 0, changedFiles: 1, changedKB: 680.5`
   - Baseline OFF: build 1 = 12.8s / build 2 = 12.6s、`sameNameAndHash: 45, sameNameDiffHash: 0, added: 349, removed: 349, changedFiles: 349, changedKB: 3788.2`
+- **項目 1 iOS 実証（iPhone 17 Pro シミュレータ・iOS 26.5・`release/2.0.4` `0470d56`・実 Misskey アプリ `2026.10.1/ja-JP/sQ48aJMKG-CrhBPc1j.js`）**:
+  - Step 0 (`auN0wXLFQ7`, `status: success`): `REAL-B1-OLD` 読込
+  - Step 1（陽性対照: ディスクを `REAL-B1-MUTATED-ON-DISK` に書換 → `location.reload()`）: メモリキャッシュ残留により古い `REAL-B1-OLD` が返ることを再現
+  - Step 2（同一プロセス内 `CapacitorUpdater.set({ id: 'testB20001' })`・同一 URL）: `ViewController.swift` の `removeData([.diskCache, .memoryCache])` + `reloadFromOrigin()` により新しい `REAL-B2-NEW`（青バナー）を単一マウントで読込（`status: pending`）
+  - Step 3（切替 25 秒後・20 秒 `appReadyTimeout` 超過後）: `bundleId: testB20001`, `status: success`, `marker: REAL-B2-NEW`、ログイン状態・タイムライン維持、ロールバックなし
 - **項目 2（`node script/ota-publish.mjs publish --local --plain --dry-run --variants 2026.11.1,juice,square`）**:
   - `2026.11.1`: 1,720 ファイル・19.1 MB（`ja-JP` のみ 7.7 MB / 言語: `en-US,ja-JP,ja-KS`）
   - `juice`: 2,001 ファイル・55.7 MB（`ja-JP` のみ 41.6 MB、うち `GeneralUser-GS.sf2` 32.3 MB 込み）
