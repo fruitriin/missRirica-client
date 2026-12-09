@@ -1145,3 +1145,19 @@ legacy-frontend-loader は新しい版では何もしない（版の形で自動
 Sentry のソースマップ: 2.0.2 は 2025.12.2・2026.11.1 が Checksum mismatch で落ちたので並列 1 で上げ直した。2.0.3 は .ota/sourcemaps から上げた。CHANGELOG に 2026-12-10 の節（未コミット）。
 **次の自分へ**: Sentry で新しい版のイベントが届くか、通知の登録（relay の新ドメイン）と YouTube の埋め込みで失敗が出ないかを見る。
 **気になっていること**: Android の実機・エミュレータではこの版を確かめていない
+
+##### 2026-12-10 — 2.0.4 のストアのリリース作業（オーナー「ストア掲載作業すすめて／コミットもしていいよ」）
+**やったこと**: worktree ../missRirica-client-wt-2.0.4（release/2.0.4）に 2.0 をマージ（93aa4eb6c2。テストの間で bundleInfo のキャッシュが残る 2 件は resetInfoCachesForTest で直した）、
+版を 2.0.4 / Android 20007 に（c09eb2251d）。OTA `2.0.4+ota.20261210.1`（31 variant、新しいファイル 5 件）を production に、ソースマップも送信。
+シミュレータで 2.0.3 の上に 2.0.4（同梱 3 本）を入れ、OTA の取り込み・ログイン維持・共有がタイムラインの上で開くことを確認。
+App Store に 2.0.4 の版（手動リリース、2.0.3 から文面をコピー、新機能は store/listing の ja/en）を作成。TestFlight ビルド 29 と Android の AAB/APK（20007）を組み立て中。
+**追記**: TestFlight 29 アップロード済み。Android のリリース版（R8）をエミュレータで確認中に、updater の consumer-rules.pro が addDocumentStartJavaScript の戻り値を void と書いていて当たらず、
+notifyAppReady の世代の印が無効になっていると判明 → アプリの proguard-rules.pro に正しい keep を足した（b3af0f7a31、2.0.3 から続いていた見込み）。Capgo への報告の候補。
+Play 製品版 20007 (2.0.4) をリリースノート付きで未公開として保存（7 分割アップロード、SHA 一致）。管理対象の公開はオフのまま。
+**追記（審査へ送信）**: オーナー「送信して」。OTA の hold（ios:29・android:20007）を先に入れ、/check で 29・20007 は hold、ほかの 2.0.4 は 2.0.4+ota.20261210.1 を確認。
+Play: 管理対象の公開をオンにし、製品版 20007 (2.0.4) 完全公開を審査に送信（クイック チェック後に自動で審査へ。承認されても自動では公開されない）。
+App Store: ビルド 29 を 2.0.4 に紐付け、validate（blocking 0）→ asc review submit（submission 26299a29…、WAITING_FOR_REVIEW。手動リリース）。
+**次の自分へ**: 両ストアの承認後、公開の直前に hold を外す（`config --remote --unhold ios:29`・`--unhold android:20007`、1 回に 1 つ）→ App Store は `asc versions release`、Play は公開の概要で公開。
+完全公開になったら `config --remote --store ios:2.0.4`・`android:2.0.4`。release/2.0.4 を 2.0 へマージ（未 push）。updater のログの変更のデプロイ、Capgo への keep ルールの報告は未着手。
+worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）・android/key.properties は git 管理外のコピー。
+**気になっていること**: updater のログの変更（release/2.0.4 側）は未デプロイ
