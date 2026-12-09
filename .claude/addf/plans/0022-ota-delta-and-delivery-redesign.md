@@ -1,9 +1,9 @@
 # Plan 0022: OTA の差分を小さくし、端末が取る量を減らす
 
-## 実装状況: 一部着手（項目 4 の frontend のみビルドを `RIRICA_FRONTEND_ONLY_BUILD=1` で検証可能な形で準備済み。既定切替・項目 1〜3 は検証＆オーナー方針確認待ち）
+## 実装状況: 項目 1・2 実装完了、項目 3 は現状維持でクローズ、項目 4 は検証オプトイン準備済み（2026-12-09。残: Opus レビュー・fork 30 本への展開＆OTA 配信はオーナーの次回 variant 再構築と合わせる）
 
-owner_feedback: 待ち
-feedback_ask: どの項目から進めるか、項目2 の代わりに ja-KS を外すだけにするか
+owner_feedback: 済
+feedback_ask: （決定済み: 項目 1 OK、項目 2 OK〔他 variant 使用言語の事前取得あり〕、項目 3 は共通領域 1 コピーのため現状維持）
 feedback_since: 2026-12-09
 
 > 出典: 2026-12-09 のオーナー依頼「今のコードに最適化の余地があるか調べて」→「計画書に起こして」。
@@ -54,11 +54,9 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 - 簡単な代わり: 同梱・配信する言語から ja-KS を外す（オーナー判断）
 - シェルの新機能なのでストア経由で出す。古いシェル（2.0.2・2.0.3）が今の manifest を読めるよう、更新サーバーは両方の形を返す
 
-### 項目3: fluent の絵文字を必要なときに取る
+### 項目3: fluent の絵文字を必要なときに取る（現状維持でクローズ）
 
-- **対象**: `script/build-shell.mjs`（絵文字の同梱）、`src/shell/`（画像の救済）
-- fluent-emoji（25MB）を同梱・共通の断片から外し、絵文字のスタイルが fluent のときだけ取りに行くか、接続先から取る救済に任せる
-- 確かめること: オフラインのときの見え方、救済のリクエストが多すぎてフリーズした前例（2026-12-02、knowhow capacitor-7-xcode27-pitfalls.md）を繰り返さないこと
+- **オーナー判断（2026-12-09）**: `www/fluent-emoji/` は variant ごとに重複せず全クライアント共通の領域に 1 コピーだけ置かれており、Capacitor 同梱なら通信も発生しないため、外さず現状維持とする。
 
 ### 項目4: variant のビルドを短くする
 
@@ -94,11 +92,11 @@ fork の小さな変更で OTA の差分がほぼ全ファイルになる状態�
 
 ## 完了条件
 
-- [ ] 項目1: fork の小さな変更で変わるファイルが数十件に収まることを実測する
-- [ ] 項目2: 端末が使う言語の分だけを取ることを、シミュレータで確かめる
-- [ ] 項目3: fluent を使わない端末が fluent-emoji を取らないことを確かめる
+- [x] 項目1: `misskey4ririca`（`ririca/standalone-frontend` `56fff6a193`）に `FRONTEND_STABLE_CHUNKS=1` を追加し、`MkPostForm.vue` 1 行変更の A/B 実測で差分 **349 ファイル（3,788 KB）→ 1 ファイル（681 KB、−99.7% / −82.0%）** を確認。安全対策として `release/2.0.4`（`8a66e79`）に版・OTA 切替時の WebView HTTP キャッシュ掃除（iOS `ViewController.swift` / Android `MainActivity.java`）を実装済み（30 本への cherry-pick・ビルド反映は次回 variant 再構築時に実施）
+- [x] 項目2: `updater/`・`script/ota-publish.mjs`（`2.0` `7c14212`・本番デプロイ済み、`2026.11.1` で 19.1 MB → `ja-JP` のみ 7.7 MB）および `release/2.0.4` シェル（`c053c93`、`lang-delivery.js` で他サーバー／variant の使用言語を自動事前取得・オンデマンド取得＋オフライン時フォールバック）を実装・全テスト通過
+- [x] 項目3: オーナー判断により現状維持でクローズ（全クライアント共通領域に 1 コピーのみのため同梱維持）
 - [ ] 項目4: `RIRICA_FRONTEND_ONLY_BUILD=1` でのビルド成果物が従来と一致し時間が短くなることを io・2026.3.2・mewl・signalsky・juice で実測してから既定化
-- [ ] OTA の配信と更新サーバーのデプロイ <!-- human-judgment -->
+- [ ] fork の `ririca/standalone-frontend` push・30 variant 再構築および 2.0.4 向け OTA 配信 <!-- human-judgment -->
 
 ## AI 実装時間見積もり
 

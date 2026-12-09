@@ -1,6 +1,6 @@
 # Plan 0020: 非 Misskey コード全体の最適化と P0 障害・肥大化の解消
 
-## 実装状況: Phase 1〜5 実装済み（Opus レビュー・本番デプロイ・実機確認待ち）
+## 実装状況: Phase 1〜5 完了・Opus レビュー反映・Workers 3 本デプロイ＆カスタムドメイン移行完了（2026-12-09。残: 実機での最終スモーク確認・2.0.2/2.0.3 OTA 配信・2.0.4 ストア提出）
 
 owner_feedback: 済
 
@@ -101,10 +101,10 @@ Misskey 本体のオリジナルコードを除く全領域（`src/shell/`・`sr
 
 ## 完了条件
 
-- [x] Phase 1-A: AppleDouble 0 件・`GeneralUser-GS.sf2` の `juice` 限定配置・死蔵 `scripts/` ＆ `manifest.json` 除外、テスト通過（`2.0` commit `8270eb0`）
-- [x] Phase 1-B: `updater`・`relay` の P0 バグ＆セキュリティ修正、全ユニットテスト＋型チェック通過（`2.0` commit `b54eb39`）
-- [x] Phase 1-C: iOS NSE / ShareExtension・Android `MainActivity` の P0 修正、iOS/Android ビルド通過（`release/2.0.4` commit `2d57d11`） <!-- human-judgment -->
-- [x] Phase 2: シェル起動・ランタイム最適化、全テスト＋ビルド通過（`2.0` commit `d014d3f`；実機/シミュレータ確認は最終確認） <!-- human-judgment -->
-- [x] Phase 3: Workers コスト最適化実装＆テスト通過（`2.0` commit `8745d19`；Cloudflare DNS/R2 カスタムドメイン設定・`wrangler deploy` はオーナー確認待ち） <!-- human-judgment -->
-- [x] Phase 4: ネイティブ品質・パッケージング最適化、iOS/Android ビルド通過（`release/2.0.4` commit `bf971d0`） <!-- human-judgment -->
-- [x] Phase 5: ビルド/OTA パイプライン高速化・`launcher.js` 分割・CI・ドキュメント同期完了（`2.0`）
+- [x] Phase 1-A: AppleDouble 0 件・`GeneralUser-GS.sf2` の `juice` 限定配置・死蔵 `scripts/` ＆ `manifest.json` 除外、テスト通過（`2.0` `8270eb0`・レビュー修正 `f724e7f`/`8f53962`）
+- [x] Phase 1-B: `updater`・`relay` の P0 バグ＆セキュリティ修正、全ユニットテスト＋型チェック通過（`2.0` `b54eb39`・レビュー修正 `f724e7f`）
+- [x] Phase 1-C: iOS NSE / ShareExtension・Android `MainActivity` の P0 修正、iOS/Android ビルド通過（`release/2.0.4` `2d57d11`・レビュー修正 `ae5da24`/`f3951cc`）
+- [x] Phase 2: シェル起動・ランタイム最適化、Playwright E2E・全テスト＋ビルド通過（`2.0` `d014d3f`・レビュー修正 `f724e7f`）
+- [x] Phase 3: Workers コスト最適化＋`ririca.riinswork.space`（3 Workers パスルーティング）＆`ririca-cdn.riinswork.space`（R2 カスタムドメイン＋CORS）移行・本番デプロイ＆HTTPS疎通確認完了（`2.0` `8745d19`/`9b71108`/`4ab228d`）
+- [x] Phase 4: ネイティブ品質・パッケージング最適化、iOS/Android ビルド通過（`release/2.0.4` `bf971d0`・レビュー修正 `12a455d`/`f3951cc`）
+- [x] Phase 5: ビルド/OTA パイプライン高速化（ウォームビルド 0.58 秒）・`launcher.js` 分割・CI・ドキュメント同期・不要キャッシュ 19.4 GB 削除完了（`2.0` `09466df`/`8f53962`）
