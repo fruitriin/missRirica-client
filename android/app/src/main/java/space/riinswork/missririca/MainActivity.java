@@ -148,9 +148,13 @@ public class MainActivity extends BridgeActivity {
 		"var p=window.Capacitor&&window.Capacitor.Plugins&&window.Capacitor.Plugins.RiricaSystemBars;" +
 		"if(!p)return;last=c;p.setThemeColor({color:c}).catch(function(){});" +
 		"}" +
+		"function attach(){" +
+		"if(!document.head){document.addEventListener('DOMContentLoaded',attach,{once:true});return;}" +
 		"send();" +
-		"new MutationObserver(send).observe(document.head||document.documentElement," +
+		"new MutationObserver(send).observe(document.head," +
 		"{subtree:true,childList:true,attributes:true,attributeFilter:['content']});" +
+		"}" +
+		"attach();" +
 		"})();";
 
 	private void watchThemeColor() {

@@ -18,9 +18,8 @@ class ViewController: CAPBridgeViewController {
 		// 初期値はランチャの背景色
 		if let webView {
 			themeColorObservation = webView.observe(\.themeColor, options: [.initial, .new]) { [weak self] wv, _ in
-				DispatchQueue.main.async {
-					self?.applyThemeColor(wv.themeColor)
-				}
+				let apply: () -> Void = { self?.applyThemeColor(wv.themeColor) }
+				if Thread.isMainThread { apply() } else { DispatchQueue.main.async(execute: apply) }
 			}
 		}
 
@@ -28,13 +27,18 @@ class ViewController: CAPBridgeViewController {
 
 	private static let launcherColor = UIColor(red: 0x1F / 255, green: 0x2D / 255, blue: 0x23 / 255, alpha: 1)
 	private var currentThemeColor: UIColor = ViewController.launcherColor
+	private var lastAppliedThemeColor: UIColor?
 
 	/// ステータスバー帯（WebView の外側）の色と、ステータスバーの文字色をテーマに合わせる。
 	/// 帯は SwiftUI 側（App.swift の ThemeBandBackground）が WebView の後ろに敷いているので、
 	/// その色を更新する
-	private func applyThemeColor(_ color: UIColor?) {
+	private func applyThemeColor(_ color: UIColor?, force: Bool = false) {
 		if let color { currentThemeColor = color }
 		let band = currentThemeColor
+		if !force, let last = lastAppliedThemeColor, last.isEqual(band) {
+			return
+		}
+		lastAppliedThemeColor = band
 		ThemeBand.shared.color = Color(uiColor: band)
 		// 明るい帯なら黒文字、暗い帯なら白文字（PWA のステータスバーと同じ見え方）
 		var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
@@ -47,6 +51,13 @@ class ViewController: CAPBridgeViewController {
 		}
 		if style != statusBarStyle {
 			setStatusBarStyle(style)
+		}
+	}
+
+	private func syncOuterScrollEnabled(_ scrollView: UIScrollView) {
+		let shouldScroll = scrollView.contentSize.height > scrollView.bounds.height + 1
+		if scrollView.isScrollEnabled != shouldScroll {
+			scrollView.isScrollEnabled = shouldScroll
 		}
 	}
 
@@ -74,17 +85,24 @@ class ViewController: CAPBridgeViewController {
 		// コンテンツの高さを見て切り替える。入力欄がキーボードに隠れるときに WebKit が
 		// 自動で寄せる動き（プログラムによるスクロール）は isScrollEnabled の影響を受けない
 		if let scrollView = webView?.scrollView {
-			contentSizeObservation = scrollView.observe(\.contentSize, options: [.initial, .new]) { sv, _ in
-				DispatchQueue.main.async {
-					sv.isScrollEnabled = sv.contentSize.height > sv.bounds.height + 1
-				}
+			contentSizeObservation = scrollView.observe(\.contentSize, options: [.initial, .new]) { [weak self] sv, _ in
+				let update: () -> Void = { self?.syncOuterScrollEnabled(sv) }
+				if Thread.isMainThread { update() } else { DispatchQueue.main.async(execute: update) }
 			}
+		}
+	}
+
+	// 画面回転などで bounds.height が変わったときにも外側スクロール可否を再判定する
+	override func viewDidLayoutSubviews() {
+		super.viewDidLayoutSubviews()
+		if let scrollView = webView?.scrollView {
+			syncOuterScrollEnabled(scrollView)
 		}
 	}
 
 	// 初回の themeColor 通知は表示前に来ることがあるので、表示後にもう一度塗る
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
-		applyThemeColor(nil)
+		applyThemeColor(nil, force: true)
 	}
 }

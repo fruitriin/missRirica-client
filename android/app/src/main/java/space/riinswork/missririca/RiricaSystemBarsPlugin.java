@@ -1,11 +1,16 @@
 package space.riinswork.missririca;
 
+import android.app.Activity;
 import android.graphics.Color;
 
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+
+import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * ページの meta theme-color をネイティブに知らせる口（Android 専用）。
@@ -15,6 +20,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "RiricaSystemBars")
 public class RiricaSystemBarsPlugin extends Plugin {
+	private static final Pattern HEX3 = Pattern.compile("#[0-9a-f]{3}");
+	private static final Pattern HEX6_OR_8 = Pattern.compile("#[0-9a-f]{6}([0-9a-f]{2})?");
+	private static final Pattern RGB_FUNC = Pattern.compile("rgba?\\(\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3}).*\\)");
+
 	@PluginMethod
 	public void setThemeColor(PluginCall call) {
 		String value = call.getString("color");
@@ -23,9 +32,15 @@ public class RiricaSystemBarsPlugin extends Plugin {
 			call.reject("unsupported color: " + value);
 			return;
 		}
-		getActivity().runOnUiThread(() -> {
-			if (getActivity() instanceof MainActivity) {
-				((MainActivity) getActivity()).applyThemeColor(color);
+		Activity activity = getActivity();
+		if (activity == null) {
+			call.resolve();
+			return;
+		}
+		activity.runOnUiThread(() -> {
+			Activity current = getActivity();
+			if (current instanceof MainActivity) {
+				((MainActivity) current).applyThemeColor(color);
 			}
 		});
 		call.resolve();
@@ -37,23 +52,21 @@ public class RiricaSystemBarsPlugin extends Plugin {
 	 */
 	static Integer parseCssColor(String value) {
 		if (value == null) return null;
-		String s = value.trim().toLowerCase(java.util.Locale.ROOT);
+		String s = value.trim().toLowerCase(Locale.ROOT);
 		try {
-			if (s.matches("#[0-9a-f]{3}")) {
+			if (HEX3.matcher(s).matches()) {
 				return Color.rgb(
 					Integer.parseInt(s.substring(1, 2), 16) * 17,
 					Integer.parseInt(s.substring(2, 3), 16) * 17,
 					Integer.parseInt(s.substring(3, 4), 16) * 17);
 			}
-			if (s.matches("#[0-9a-f]{6}([0-9a-f]{2})?")) {
+			if (HEX6_OR_8.matcher(s).matches()) {
 				return Color.rgb(
 					Integer.parseInt(s.substring(1, 3), 16),
 					Integer.parseInt(s.substring(3, 5), 16),
 					Integer.parseInt(s.substring(5, 7), 16));
 			}
-			java.util.regex.Matcher m = java.util.regex.Pattern
-				.compile("rgba?\\(\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3})\\s*[,\\s]\\s*(\\d{1,3}).*\\)")
-				.matcher(s);
+			Matcher m = RGB_FUNC.matcher(s);
 			if (m.matches()) {
 				return Color.rgb(
 					Math.min(255, Integer.parseInt(m.group(1))),

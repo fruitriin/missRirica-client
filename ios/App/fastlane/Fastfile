@@ -36,23 +36,24 @@ platform :ios do
 
     # cap sync 相当の反映。素の `npx cap sync` は使わない（CLAUDE.repo.md —
     # CapApp-SPM の tools version 修正が当たらず SPM 解決が壊れる）。
-    # ストアのビルドは script/bundled-variants.json の variant だけを同梱する（2.0.4 から。ほかは OTA で取りに行く）
+    # iOS レーンなので sync:store:ios で iOS 側だけ同期する（Android 側へ不要な展開をしない）
     begin
-      sh("cd #{REPO_ROOT.shellescape} && npm run sync:store")
+      sh("cd #{REPO_ROOT.shellescape} && npm run sync:store:ios")
     rescue StandardError => e
       UI.user_error!(
-        "npm run sync:store に失敗しました。リポジトリルートで `npm run sync:store` を単独実行して切り分けてください（mise の PATH 問題の可能性もある）: #{e.message}",
+        "npm run sync:store:ios に失敗しました。リポジトリルートで `npm run sync:store:ios` を単独実行して切り分けてください（mise の PATH 問題の可能性もある）: #{e.message}",
       )
     end
 
     # 配布署名: クラウド署名（cloud-managed distribution certificate）は
     # 既存 API キーにアクセス権が無く、キーは作成後に権限を追加できないため使わない。
     # 代わりにキーチェーンの Apple Distribution 証明書を前提に、App Store 用
-    # プロビジョニングプロファイルを sigh で取得して export に手動マッピングする
+    # プロビジョニングプロファイルを sigh（readonly）で取得して export に手動マッピングする
     #（Plan 0007 項目1 の代替案。初回実行 2026-12-01 の失敗から切替）
     get_provisioning_profile(
       api_key: api_key,
       app_identifier: app_identifier,
+      readonly: true,
     )
     app_profile_name = lane_context[SharedValues::SIGH_NAME]
 
@@ -63,6 +64,7 @@ platform :ios do
     get_provisioning_profile(
       api_key: api_key,
       app_identifier: ext_identifier,
+      readonly: true,
     )
     ext_profile_name = lane_context[SharedValues::SIGH_NAME]
 
@@ -71,6 +73,7 @@ platform :ios do
     get_provisioning_profile(
       api_key: api_key,
       app_identifier: nse_identifier,
+      readonly: true,
     )
     nse_profile_name = lane_context[SharedValues::SIGH_NAME]
 
@@ -188,12 +191,13 @@ platform :ios do
     UI.user_error!("ipa が見つかりません（build_app の後に呼ぶこと）") if ipa.nil? || !File.exist?(ipa)
 
     Dir.mktmpdir do |dir|
-      sh("unzip -q #{ipa.shellescape} -d #{dir.shellescape}")
-      app = Dir[File.join(dir, "Payload", "*.app")].first
-      UI.user_error!("ipa 内に .app が見つかりません") unless app
+      # public/ の大容量 Web アセットを展開せず、署名検証に必要な実行バイナリと Info.plist だけを取り出す
+      sh("unzip -q #{ipa.shellescape} 'Payload/*.app/App' 'Payload/*.app/Info.plist' -d #{dir.shellescape}")
+      app_bin = Dir[File.join(dir, "Payload", "*.app", "App")].first
+      UI.user_error!("ipa 内に .app/App が見つかりません") unless app_bin
 
       # --entitlements - --xml は macOS 26（Darwin 27）で動作確認済み（:- 形式は非推奨警告が出る）
-      entitlements = sh("codesign -d --entitlements - --xml #{app.shellescape}", log: false)
+      entitlements = sh("codesign -d --entitlements - --xml #{app_bin.shellescape}", log: false)
       if entitlements.match?(%r{aps-environment</key>\s*<string>production</string>})
         UI.success("aps-environment = production を確認しました")
       else

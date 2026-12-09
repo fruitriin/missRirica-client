@@ -1,7 +1,6 @@
 package space.riinswork.missririca;
 
 import android.content.SharedPreferences;
-import android.util.Base64;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -16,6 +15,12 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.InputStream;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * MainActivity が共有インテントから退避したペイロードをシェル（JS）へ渡す
@@ -29,6 +34,56 @@ public class RiricaSharePlugin extends Plugin {
 	static final String PREFS = "ririca-share";
 	static final String PAYLOAD_KEY = "pendingShare";
 	static final String INBOX_DIR = "share-inbox";
+	private static final int MAX_RESPONSE_BYTES = 1 << 20; // 1MB
+	private static final long STALE_FILE_AGE_MS = 60L * 60L * 1000L; // 1 時間
+
+	private final ExecutorService ioExecutor = Executors.newFixedThreadPool(2);
+	private volatile androidx.media3.transformer.Transformer activeTransformer;
+
+	@Override
+	protected void handleOnDestroy() {
+		ioExecutor.shutdownNow();
+		androidx.media3.transformer.Transformer t = activeTransformer;
+		activeTransformer = null;
+		if (t != null) {
+			new android.os.Handler(android.os.Looper.getMainLooper()).post(t::cancel);
+		}
+		super.handleOnDestroy();
+	}
+
+	private static boolean isSafeFilename(String name) {
+		return name != null && !name.isEmpty()
+			&& !name.contains("/") && !name.contains("..") && !name.contains("\\")
+			&& !name.contains("\r") && !name.contains("\n") && !name.contains("\"");
+	}
+
+	private static boolean isSafeHeaderValue(String value) {
+		return value != null && !value.contains("\r") && !value.contains("\n");
+	}
+
+	private static boolean isValidHttpUrl(String raw) {
+		if (raw == null || raw.isEmpty()) return false;
+		try {
+			URI uri = URI.create(raw);
+			String scheme = uri.getScheme();
+			return ("https".equalsIgnoreCase(scheme) || "http".equalsIgnoreCase(scheme))
+				&& uri.getHost() != null && !uri.getHost().isEmpty();
+		} catch (Exception e) {
+			return false;
+		}
+	}
+
+	private void sweepStaleInbox(File inbox) {
+		File[] entries = inbox.listFiles();
+		if (entries == null) return;
+		long cutoff = System.currentTimeMillis() - STALE_FILE_AGE_MS;
+		for (File f : entries) {
+			if (f.isFile() && f.lastModified() < cutoff) {
+				//noinspection ResultOfMethodCallIgnored
+				f.delete();
+			}
+		}
+	}
 
 	/**
 	 * iOS では共有シート（拡張）に送り先一覧を写すためのメソッド。Android の共有は
@@ -45,8 +100,10 @@ public class RiricaSharePlugin extends Plugin {
 		JSObject result = new JSObject();
 		try {
 			SharedPreferences prefs = getContext().getSharedPreferences(PREFS, 0);
+			File inbox = new File(getContext().getFilesDir(), INBOX_DIR);
 			String json = prefs.getString(PAYLOAD_KEY, null);
 			if (json == null) {
+				ioExecutor.execute(() -> sweepStaleInbox(inbox));
 				result.put("share", JSObject.NULL);
 				call.resolve(result);
 				return;
@@ -62,7 +119,6 @@ public class RiricaSharePlugin extends Plugin {
 
 			// ファイルの実体は渡さない（大きな動画を base64 でブリッジに通さないため）。
 			// 名前・種類・大きさだけを返し、アップロードは uploadShareFile がネイティブで行う
-			File inbox = new File(getContext().getFilesDir(), INBOX_DIR);
 			JSONArray names = payload.optJSONArray("images");
 			JSArray images = new JSArray();
 			java.util.HashSet<String> keep = new java.util.HashSet<>();
@@ -70,7 +126,7 @@ public class RiricaSharePlugin extends Plugin {
 				for (int i = 0; i < names.length(); i++) {
 					String name = names.optString(i, "");
 					// ファイル名は MainActivity が生成した UUID ベースのみを想定
-					if (name.isEmpty() || name.contains("/") || name.contains("..")) continue;
+					if (!isSafeFilename(name)) continue;
 					File file = new File(inbox, name);
 					if (!file.isFile()) continue;
 					JSObject image = new JSObject();
@@ -98,7 +154,7 @@ public class RiricaSharePlugin extends Plugin {
 
 	/**
 	 * 共有で受け取ったファイルを、選んだアカウントのドライブへネイティブでアップロードする。
-	 * 本文はファイルから少しずつ読んで送る（チャンク転送）ので、アプリ側の大きさの上限は無い。
+	 * 本文は固定長ストリームで少しずつ読んで送るので、メモリ使用量を抑えつつ Content-Length も正しく送る。
 	 * 引数: name（inbox のファイル名）、instanceUrl、token。成功で { id }、失敗はサーバーのエラーを伝える
 	 */
 	@PluginMethod
@@ -106,7 +162,7 @@ public class RiricaSharePlugin extends Plugin {
 		String name = call.getString("name");
 		String instanceUrl = call.getString("instanceUrl");
 		String token = call.getString("token");
-		if (name == null || name.contains("/") || name.contains("..") || instanceUrl == null || token == null) {
+		if (!isSafeFilename(name) || !isValidHttpUrl(instanceUrl) || !isSafeHeaderValue(token)) {
 			call.reject("引数が不正です");
 			return;
 		}
@@ -115,35 +171,46 @@ public class RiricaSharePlugin extends Plugin {
 			call.reject("共有されたファイルが見つかりません");
 			return;
 		}
-		new Thread(() -> {
+		ioExecutor.execute(() -> {
 			java.net.HttpURLConnection conn = null;
 			try {
 				String boundary = "ririca-" + java.util.UUID.randomUUID();
+				byte[] headerBytes = (
+					"--" + boundary + "\r\nContent-Disposition: form-data; name=\"i\"\r\n\r\n" + token + "\r\n"
+					+ "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n"
+					+ "Content-Type: " + mimeType(name) + "\r\n\r\n"
+				).getBytes(StandardCharsets.UTF_8);
+				byte[] footerBytes = ("\r\n--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8);
+				long totalLength = (long) headerBytes.length + file.length() + footerBytes.length;
+
 				java.net.URL url = new java.net.URL(instanceUrl.replaceAll("/+$", "") + "/api/drive/files/create");
 				conn = (java.net.HttpURLConnection) url.openConnection();
 				conn.setRequestMethod("POST");
 				conn.setDoOutput(true);
-				conn.setChunkedStreamingMode(1 << 16);
+				conn.setFixedLengthStreamingMode(totalLength);
 				conn.setConnectTimeout(30_000);
 				conn.setReadTimeout(600_000);
 				conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
 				try (java.io.OutputStream out = new java.io.BufferedOutputStream(conn.getOutputStream());
 					 InputStream in = new FileInputStream(file)) {
-					java.nio.charset.Charset utf8 = java.nio.charset.StandardCharsets.UTF_8;
-					out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"i\"\r\n\r\n" + token + "\r\n").getBytes(utf8));
-					out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"" + name + "\"\r\n"
-						+ "Content-Type: " + mimeType(name) + "\r\n\r\n").getBytes(utf8));
+					out.write(headerBytes);
 					byte[] buffer = new byte[1 << 16];
 					int n;
 					while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-					out.write(("\r\n--" + boundary + "--\r\n").getBytes(utf8));
+					out.write(footerBytes);
 				}
 				int status = conn.getResponseCode();
-				InputStream body = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
-				String text = body != null ? new String(readStream(body), java.nio.charset.StandardCharsets.UTF_8) : "";
+				InputStream rawBody = status >= 200 && status < 300 ? conn.getInputStream() : conn.getErrorStream();
+				String text = "";
+				if (rawBody != null) {
+					try (InputStream body = rawBody) {
+						text = new String(readStream(body, MAX_RESPONSE_BYTES), StandardCharsets.UTF_8);
+					}
+				}
 				JSONObject json = null;
 				try { json = new JSONObject(text); } catch (Exception ignored) { }
 				if (status >= 200 && status < 300 && json != null && json.has("id")) {
+					//noinspection ResultOfMethodCallIgnored
 					file.delete();
 					JSObject result = new JSObject();
 					result.put("id", json.getString("id"));
@@ -159,7 +226,7 @@ public class RiricaSharePlugin extends Plugin {
 			} finally {
 				if (conn != null) conn.disconnect();
 			}
-		}).start();
+		});
 	}
 
 	// ---- 共有動画の圧縮（アップロード前） ----
@@ -174,7 +241,7 @@ public class RiricaSharePlugin extends Plugin {
 	private static final int AUDIO_BITRATE = 128_000;
 
 	private File inboxFile(String name) {
-		if (name == null || name.contains("/") || name.contains("..")) return null;
+		if (!isSafeFilename(name)) return null;
 		File file = new File(new File(getContext().getFilesDir(), INBOX_DIR), name);
 		return file.isFile() ? file : null;
 	}
@@ -191,33 +258,38 @@ public class RiricaSharePlugin extends Plugin {
 			call.reject("共有されたファイルが見つかりません");
 			return;
 		}
-		android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
-		try {
-			retriever.setDataSource(file.getAbsolutePath());
-			long durationMs = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
-			long width = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
-			long height = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
-			long shortSide = Math.min(width, height);
-			JSArray options = new JSArray();
-			for (Object[] preset : VIDEO_PRESETS) {
-				int side = (Integer) preset[1];
-				if (shortSide > 0 && side >= shortSide) continue;
-				long bytes = (long) (((Integer) preset[2] + AUDIO_BITRATE) / 8.0 * durationMs / 1000.0);
-				JSObject option = new JSObject();
-				option.put("id", preset[0]);
-				option.put("label", preset[0]);
-				option.put("bytes", bytes);
-				options.put(option);
+		ioExecutor.execute(() -> {
+			android.media.MediaMetadataRetriever retriever = new android.media.MediaMetadataRetriever();
+			try {
+				retriever.setDataSource(file.getAbsolutePath());
+				long durationMs = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION));
+				long width = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH));
+				long height = parseLong(retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT));
+				long shortSide = Math.min(width, height);
+				JSArray options = new JSArray();
+				if (durationMs > 0) {
+					for (Object[] preset : VIDEO_PRESETS) {
+						int side = (Integer) preset[1];
+						if (shortSide > 0 && side >= shortSide) continue;
+						long bytes = (long) (((Integer) preset[2] + AUDIO_BITRATE) / 8.0 * durationMs / 1000.0);
+						if (bytes <= 0) continue;
+						JSObject option = new JSObject();
+						option.put("id", preset[0]);
+						option.put("label", preset[0]);
+						option.put("bytes", bytes);
+						options.put(option);
+					}
+				}
+				JSObject result = new JSObject();
+				result.put("duration", Math.max(0L, durationMs) / 1000.0);
+				result.put("options", options);
+				call.resolve(result);
+			} catch (Exception e) {
+				call.reject("動画の情報を読めませんでした: " + e.getMessage());
+			} finally {
+				try { retriever.release(); } catch (Exception ignored) { }
 			}
-			JSObject result = new JSObject();
-			result.put("duration", durationMs / 1000.0);
-			result.put("options", options);
-			call.resolve(result);
-		} catch (Exception e) {
-			call.reject("動画の情報を読めませんでした: " + e.getMessage());
-		} finally {
-			try { retriever.release(); } catch (Exception ignored) { }
-		}
+		});
 	}
 
 	private static long parseLong(String value) {
@@ -252,6 +324,7 @@ public class RiricaSharePlugin extends Plugin {
 					.build();
 				androidx.media3.transformer.Transformer[] holder = new androidx.media3.transformer.Transformer[1];
 				Runnable[] poll = new Runnable[1];
+				AtomicBoolean finished = new AtomicBoolean(false);
 				androidx.media3.transformer.Transformer transformer = new androidx.media3.transformer.Transformer.Builder(getContext())
 					.setVideoMimeType(androidx.media3.common.MimeTypes.VIDEO_H264)
 					.setAudioMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC)
@@ -263,11 +336,17 @@ public class RiricaSharePlugin extends Plugin {
 						@Override
 						public void onCompleted(androidx.media3.transformer.Composition composition,
 								androidx.media3.transformer.ExportResult result) {
+							if (!finished.compareAndSet(false, true)) return;
+							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
-							file.delete();
+							long outSize = out.length();
+							ioExecutor.execute(() -> {
+								//noinspection ResultOfMethodCallIgnored
+								file.delete();
+							});
 							JSObject done = new JSObject();
 							done.put("name", out.getName());
-							done.put("size", out.length());
+							done.put("size", outSize);
 							done.put("type", "video/mp4");
 							call.resolve(done);
 						}
@@ -276,53 +355,56 @@ public class RiricaSharePlugin extends Plugin {
 						public void onError(androidx.media3.transformer.Composition composition,
 								androidx.media3.transformer.ExportResult result,
 								androidx.media3.transformer.ExportException exception) {
+							if (!finished.compareAndSet(false, true)) return;
+							activeTransformer = null;
 							main.removeCallbacks(poll[0]);
-							out.delete();
+							ioExecutor.execute(() -> {
+								//noinspection ResultOfMethodCallIgnored
+								out.delete();
+							});
 							call.reject("圧縮に失敗しました: " + exception.getMessage());
 						}
 					})
 					.build();
 				holder[0] = transformer;
+				activeTransformer = transformer;
 				androidx.media3.transformer.ProgressHolder progressHolder = new androidx.media3.transformer.ProgressHolder();
 				poll[0] = () -> {
+					if (finished.get()) return;
 					if (holder[0].getProgress(progressHolder) == androidx.media3.transformer.Transformer.PROGRESS_STATE_AVAILABLE) {
 						JSObject data = new JSObject();
 						data.put("progress", progressHolder.progress / 100.0);
 						notifyListeners("compressProgress", data);
 					}
-					main.postDelayed(poll[0], 500);
+					if (!finished.get()) main.postDelayed(poll[0], 500);
 				};
 				transformer.start(item, out.getAbsolutePath());
 				main.postDelayed(poll[0], 500);
 			} catch (Exception e) {
-				out.delete();
+				activeTransformer = null;
+				ioExecutor.execute(() -> {
+					//noinspection ResultOfMethodCallIgnored
+					out.delete();
+				});
 				call.reject("圧縮を始められませんでした: " + e.getMessage());
 			}
 		});
 	}
 
-	private static byte[] readStream(InputStream in) throws java.io.IOException {
+	private static byte[] readStream(InputStream in, int maxBytes) throws java.io.IOException {
 		java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
 		byte[] buffer = new byte[8192];
+		int remaining = maxBytes;
 		int n;
-		while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+		while (remaining > 0 && (n = in.read(buffer, 0, Math.min(buffer.length, remaining))) > 0) {
+			out.write(buffer, 0, n);
+			remaining -= n;
+		}
 		return out.toByteArray();
 	}
 
-	private static byte[] readAll(File file) {
-		try (InputStream in = new FileInputStream(file)) {
-			java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-			byte[] buffer = new byte[65536];
-			int n;
-			while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
-			return out.toByteArray();
-		} catch (Exception e) {
-			return null;
-		}
-	}
-
 	static String mimeType(String name) {
-		String lower = name.toLowerCase();
+		String lower = name.toLowerCase(Locale.ROOT);
 		if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) return "image/jpeg";
 		if (lower.endsWith(".png")) return "image/png";
 		if (lower.endsWith(".gif")) return "image/gif";
