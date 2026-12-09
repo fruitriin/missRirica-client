@@ -227,22 +227,26 @@ public class MainActivity extends BridgeActivity {
 			File inbox = new File(getFilesDir(), RiricaSharePlugin.INBOX_DIR);
 			//noinspection ResultOfMethodCallIgnored
 			inbox.mkdirs();
-			JSONArray imageNames = new JSONArray();
+			List<String> copiedNames = new ArrayList<>();
 			for (Uri uri : urisToCopy) {
+				if (Thread.currentThread().isInterrupted() || isFinishing() || isDestroyed()) {
+					deleteInboxFiles(inbox, copiedNames);
+					return;
+				}
 				String name = copyToInbox(uri, inbox, intentMimeType);
-				if (name != null) imageNames.put(name);
+				if (name != null) copiedNames.add(name);
 			}
-			if (text == null && subject == null && imageNames.length() == 0) return;
+			if (text == null && subject == null && copiedNames.isEmpty()) return;
 
-			if (imageNames.length() > 0) {
+			String payloadJson = null;
+			if (!copiedNames.isEmpty()) {
 				try {
+					JSONArray imageNames = new JSONArray(copiedNames);
 					JSONObject payload = new JSONObject();
 					if (text != null) payload.put("text", text);
 					if (subject != null) payload.put("title", subject);
 					payload.put("images", imageNames);
-					getSharedPreferences(RiricaSharePlugin.PREFS, 0).edit()
-						.putString(RiricaSharePlugin.PAYLOAD_KEY, payload.toString())
-						.apply();
+					payloadJson = payload.toString();
 				} catch (Exception ignored) { /* 退避に失敗したらテキストのみで続行 */ }
 			}
 
@@ -251,14 +255,31 @@ public class MainActivity extends BridgeActivity {
 			if (subject != null) builder.appendQueryParameter("title", subject);
 			builder.appendQueryParameter("nonce", UUID.randomUUID().toString());
 			Intent viewIntent = new Intent(Intent.ACTION_VIEW, builder.build());
+			final String finalPayloadJson = payloadJson;
 			runOnUiThread(() -> {
-				if (isFinishing() || isDestroyed()) return;
+				if (isFinishing() || isDestroyed()) {
+					// 破棄済みなら prefs を書かずコピー済みファイルも片付けて次回共有への混入を防ぐ
+					new Thread(() -> deleteInboxFiles(inbox, copiedNames)).start();
+					return;
+				}
+				if (finalPayloadJson != null) {
+					getSharedPreferences(RiricaSharePlugin.PREFS, 0).edit()
+						.putString(RiricaSharePlugin.PAYLOAD_KEY, finalPayloadJson)
+						.apply();
+				}
 				setIntent(viewIntent);
 				if (bridge != null) {
 					bridge.onNewIntent(viewIntent);
 				}
 			});
 		});
+	}
+
+	private static void deleteInboxFiles(File inbox, List<String> names) {
+		for (String name : names) {
+			//noinspection ResultOfMethodCallIgnored
+			new File(inbox, name).delete();
+		}
 	}
 
 	/**
@@ -290,12 +311,17 @@ public class MainActivity extends BridgeActivity {
 
 	private String resolveShareExtension(ContentResolver resolver, Uri uri, String intentMimeType) {
 		String mime = resolver.getType(uri);
-		if (mime == null && intentMimeType != null && !intentMimeType.endsWith("/*")) {
+		// application/octet-stream は .bin になって動画判定を逃すため、DISPLAY_NAME 側の拡張子推定へフォールバックさせる
+		if ("application/octet-stream".equalsIgnoreCase(mime)) mime = null;
+		if (mime == null && intentMimeType != null && !intentMimeType.endsWith("/*")
+				&& !"application/octet-stream".equalsIgnoreCase(intentMimeType)) {
 			mime = intentMimeType;
 		}
 		if (mime != null) {
 			String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime);
-			if (ext != null && !ext.isEmpty()) return ext.toLowerCase(Locale.ROOT);
+			if (ext != null && !ext.isEmpty() && !"bin".equalsIgnoreCase(ext)) {
+				return ext.toLowerCase(Locale.ROOT);
+			}
 		}
 		// ContentProvider の DISPLAY_NAME から拡張子を補う（動画が .img 扱いになって圧縮を逃すのを防ぐ）
 		try (Cursor cursor = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {

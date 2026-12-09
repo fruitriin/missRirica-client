@@ -340,6 +340,7 @@ public class RiricaSharePlugin: CAPPlugin, CAPBridgedPlugin {
 		case "png": return "image/png"
 		case "gif": return "image/gif"
 		case "webp": return "image/webp"
+		case "avif": return "image/avif"
 		case "heic", "heif": return "image/heic"
 		case "mp4", "m4v": return "video/mp4"
 		case "mov": return "video/quicktime"

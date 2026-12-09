@@ -28,11 +28,26 @@ class ShareViewController: UIViewController {
 		let avatarUrl: URL?
 	}
 
+	private struct CollectedPayload: Sendable {
+		let text: String?
+		let url: String?
+		let images: [String]
+
+		func toJsonObject(accountId: String?) -> [String: Any] {
+			var dict: [String: Any] = [:]
+			if let text { dict["text"] = text }
+			if let url { dict["url"] = url }
+			if !images.isEmpty { dict["images"] = images }
+			if let accountId { dict["account"] = accountId }
+			return dict
+		}
+	}
+
 	private let card = UIView()
 	private let statusLabel = UILabel()
 	private let spinner = UIActivityIndicatorView(style: .medium)
 	/// 共有内容の取り出し（画像の保存を含む）。@MainActor 外で選択 UI と並行して進める
-	private var collectTask: Task<[String: Any]?, Never>?
+	private var collectTask: Task<CollectedPayload?, Never>?
 	private var avatarTasks: [Task<Void, Never>] = []
 	private var isFinishing = false
 
@@ -195,11 +210,11 @@ class ShareViewController: UIViewController {
 	}
 
 	private func forward(accountId: String?) async {
-		guard var payload = await collectTask?.value else {
+		guard let collected = await collectTask?.value else {
 			await finish(message: "共有できる内容がありませんでした")
 			return
 		}
-		if let accountId { payload["account"] = accountId }
+		let payload = collected.toJsonObject(accountId: accountId)
 		guard let defaults = UserDefaults(suiteName: Self.appGroup),
 			  let data = try? JSONSerialization.data(withJSONObject: payload),
 			  let json = String(data: data, encoding: .utf8) else {
@@ -234,16 +249,16 @@ class ShareViewController: UIViewController {
 		task?.cancel()
 		// 動画コピー中でもキャンセル操作をブロックしないよう、掃除はバックグラウンドで行う
 		Task.detached(priority: .utility) {
-			if let payload = await task?.value,
-			   let names = payload["images"] as? [String],
+			if let collected = await task?.value,
+			   !collected.images.isEmpty,
 			   let inbox = Self.inboxURL() {
-				for name in names { try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name)) }
+				for name in collected.images { try? FileManager.default.removeItem(at: inbox.appendingPathComponent(name)) }
 			}
 		}
 	}
 
 	/// 共有内容を取り出し、画像は App Group の inbox に保存する（@MainActor 外で実行）。中身が無ければ nil
-	nonisolated private static func collectPayload(items: [NSExtensionItem]) async -> [String: Any]? {
+	nonisolated private static func collectPayload(items: [NSExtensionItem]) async -> CollectedPayload? {
 		var text: String?
 		var urlString: String?
 		var imageNames: [String] = []
@@ -288,11 +303,8 @@ class ShareViewController: UIViewController {
 			}
 		}
 
-		var payload: [String: Any] = [:]
-		if let text { payload["text"] = text }
-		if let urlString { payload["url"] = urlString }
-		if !imageNames.isEmpty { payload["images"] = imageNames }
-		return payload.isEmpty ? nil : payload
+		if text == nil && urlString == nil && imageNames.isEmpty { return nil }
+		return CollectedPayload(text: text, url: urlString, images: imageNames)
 	}
 
 	/// アバター画像を @MainActor 外でダウンロード＋ImageIO ダウンサンプリングして丸アイコン化する
@@ -401,8 +413,15 @@ class ShareViewController: UIViewController {
 			return "webp"
 		}
 		if data.count >= 12,
-		   data[4] == 0x66, data[5] == 0x74, data[6] == 0x79, data[7] == 0x70 {
-			return "heic"
+		   data[4] == 0x66, data[5] == 0x74, data[6] == 0x79, data[7] == 0x70,
+		   let brand = String(data: data[8..<12], encoding: .ascii) {
+			switch brand {
+			case "avif", "avis": return "avif"
+			case "heic", "heix", "hevc", "hevx", "mif1", "msf1": return "heic"
+			case "qt  ": return "mov"
+			case "mp41", "mp42", "isom", "M4V ", "M4A ": return "mp4"
+			default: break
+			}
 		}
 		return "img"
 	}

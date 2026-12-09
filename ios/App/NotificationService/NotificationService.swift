@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
 /// relay は「内容を伏せる」設定のときは送り主も画像も送らないので、そのときは何もしない。
 /// 失敗したときは元の通知のまま出す（拡張の持ち時間は約 30 秒・メモリ上限は 24 MB）。
 class NotificationService: UNNotificationServiceExtension {
-	private static let maxDownloadBytes = 4_000_000
+	private static let maxDownloadBytes = 2_000_000
 	private static let maxAvatarPixels = 256
 	private static let maxAttachmentPixels = 1024
 
@@ -46,18 +46,13 @@ class NotificationService: UNNotificationServiceExtension {
 
 		let task = Task { [weak self] in
 			guard let self else { return }
-			// 添付画像と送り主アバターを並列に取得して NSE の制限時間（約 30 秒）を有効に使う
-			async let attachmentTask: UNNotificationAttachment? = {
-				guard let imageURL else { return nil }
-				return await Self.downloadAttachment(imageURL)
-			}()
-			async let avatarDataTask: Data? = {
-				guard let avatarURL else { return nil }
-				return await Self.downloadCapped(avatarURL, maxBytes: Self.maxDownloadBytes)
-			}()
-
-			let attachment = await attachmentTask
-			let avatarRawData = await avatarDataTask
+			// 24 MB の NSE メモリ上限に余裕を持たせるため、添付画像の展開・ファイル保存を終えて
+			// Data を解放してからアバターを取得・縮小する（各 2MB 上限・8 秒タイムアウト）
+			let attachment: UNNotificationAttachment? = if let imageURL {
+				await Self.downloadAttachment(imageURL)
+			} else {
+				nil
+			}
 			guard !Task.isCancelled else { return }
 
 			var attachments: [UNNotificationAttachment] = []
@@ -72,7 +67,9 @@ class NotificationService: UNNotificationServiceExtension {
 			if let senderID, !senderID.isEmpty,
 			   let senderName, !senderName.isEmpty {
 				var avatar: INImage?
-				if let avatarRawData,
+				if let avatarURL,
+				   let avatarRawData = await Self.downloadCapped(avatarURL, maxBytes: Self.maxDownloadBytes),
+				   !Task.isCancelled,
 				   let normalized = Self.downsampledPNG(avatarRawData, maxPixelSize: Self.maxAvatarPixels) {
 					avatar = INImage(imageData: normalized)
 				}
@@ -177,15 +174,23 @@ class NotificationService: UNNotificationServiceExtension {
 		}
 	}
 
-	/// ImageIO でフル解像度ビットマップを展開せずにサムネイル縮小して PNG 化する（24 MB NSE の OOM 防止）
+	/// ImageIO でフル解像度ビットマップを展開せずにサムネイル縮小して PNG 化する（24 MB NSE の OOM 防止）。
+	/// 元の画像が maxPixelSize より小さい場合は元の辺にクランプし、小さい絵文字等の不要な拡大を防ぐ
 	private static func downsampledPNG(_ data: Data, maxPixelSize: Int) -> Data? {
 		let sourceOpts: [CFString: Any] = [kCGImageSourceShouldCache: false]
 		guard let source = CGImageSourceCreateWithData(data as CFData, sourceOpts as CFDictionary) else { return nil }
+		var targetMax = maxPixelSize
+		if let props = CGImageSourceCopyPropertiesAtIndex(source, 0, sourceOpts as CFDictionary) as? [CFString: Any],
+		   let w = props[kCGImagePropertyPixelWidth] as? Int,
+		   let h = props[kCGImagePropertyPixelHeight] as? Int {
+			let naturalMax = max(w, h)
+			if naturalMax > 0 { targetMax = min(maxPixelSize, naturalMax) }
+		}
 		let thumbOpts: [CFString: Any] = [
 			kCGImageSourceCreateThumbnailFromImageAlways: true,
 			kCGImageSourceCreateThumbnailWithTransform: true,
 			kCGImageSourceShouldCacheImmediately: false,
-			kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+			kCGImageSourceThumbnailMaxPixelSize: targetMax,
 		]
 		guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOpts as CFDictionary) else { return nil }
 		let out = NSMutableData()
@@ -263,16 +268,16 @@ private final class CappedDownloadDelegate: NSObject, URLSessionDataDelegate, @u
 
 	func start(url: URL, session: URLSession, continuation: CheckedContinuation<Data?, Never>) {
 		lock.lock()
+		if finished {
+			lock.unlock()
+			continuation.resume(returning: nil)
+			return
+		}
 		self.continuation = continuation
 		let dataTask = session.dataTask(with: url)
 		self.task = dataTask
-		let alreadyFinished = finished
 		lock.unlock()
-		if alreadyFinished {
-			dataTask.cancel()
-		} else {
-			dataTask.resume()
-		}
+		dataTask.resume()
 	}
 
 	func cancel() {

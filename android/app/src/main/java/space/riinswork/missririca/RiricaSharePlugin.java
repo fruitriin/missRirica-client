@@ -409,6 +409,7 @@ public class RiricaSharePlugin extends Plugin {
 		if (lower.endsWith(".png")) return "image/png";
 		if (lower.endsWith(".gif")) return "image/gif";
 		if (lower.endsWith(".webp")) return "image/webp";
+		if (lower.endsWith(".avif")) return "image/avif";
 		if (lower.endsWith(".heic") || lower.endsWith(".heif")) return "image/heic";
 		if (lower.endsWith(".mp4") || lower.endsWith(".m4v")) return "video/mp4";
 		if (lower.endsWith(".mov")) return "video/quicktime";
