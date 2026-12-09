@@ -23,3 +23,12 @@
 # R8 がこれを消すと、起動時に androidx.startup.InitializationProvider が NoSuchMethodException で落ちる
 # （2026-12-04、Play の事前チェック〔16KB ページの仮想端末〕で 2.0.2 (20003) に検出）
 -keep class * extends androidx.room.RoomDatabase { <init>(); }
+
+# @capgo/capacitor-updater は notifyAppReady の世代の印を、androidx.webkit.WebViewCompat.addDocumentStartJavaScript を
+# リフレクションで探して付ける。プラグインの consumer-rules.pro は戻り値を void と書いているが、実際の戻り値は ScriptHandler なので
+# 規則が当たらず、R8 がメソッドを消す（ログ「Unable to stamp notifyAppReady generation」「Readiness guard disabled」。2026-12-10 に 2.0.4 のリリース版で確認）。
+# 戻り値を問わずに残す
+-keep class androidx.webkit.WebViewCompat {
+    public static *** addDocumentStartJavaScript(android.webkit.WebView, java.lang.String, java.util.Set);
+}
+-keep class androidx.webkit.ScriptHandler { *; }
