@@ -1129,3 +1129,19 @@ legacy-frontend-loader は新しい版では何もしない（版の形で自動
 **次の自分へ**: オーナーがどれを実装するか選ぶのを待つ。scripts/ を外す案は boot.js の読み方をまだ自分で確かめていない。
 **気になっていること**: ios/App/build が 16GB、frontends.bak が 3.4GB（片付けはオーナー判断）
 **追記（計画書）**: オーナー「計画書に起こして」。同じ日に別のセッションが Plan 0020（非 Misskey コード全体の最適化、実装中）を起こしていて、指摘の大半はそちらに入っていた。重なる分は書かず、残り（fork のチャンク名の連鎖・言語ごとの配信・fluent の後取り・variant のビルドの短縮）だけを Plan 0022 にした。Plan 0020 のファイルは別のセッションが編集中なので、0022 への相互リンクは足していない。
+
+##### 2026-12-09 — release/2.0.4 をシミュレータで確認・Antigravity の 6 コミットをレビュー
+**やったこと**: オーナー「シミュレータこっちで起動して確認したげて」。worktree ../missRirica-client-wt-2.0.4 を Debug で組み、iPhone 17 Pro で確認した（GoogleService-Info.plist と frontends/ は本体から複製。どちらもコミットしない）。
+同梱 3 本のシェルから、同梱に無い 2026.10.1 を本番 OTA で取って開く・キャッシュの掃除のあともログインが残る・missririca://share が /share に届く、を確かめた。
+実験: OTA の版の entry チャンクを同じ名前のまま書き換えると、アプリを起動し直せば新しい中身が読まれる（NetworkCache に capacitor:// は 0 件）が、同じプロセスの中での読み直しでは古い中身が使われる（WebContent のメモリキャッシュ）。
+→ fork 56fff6a193（FRONTEND_STABLE_CHUNKS、同じ URL で中身が変わる）は iOS で実害がありうる。8a66e79 の MemoryCache の掃除で消えるかは未確認。結果とレビュー（Medium: CDN の事前確認なし・ensureBootLang が lang を書き換える・取得の合計時間の上限なし ほか）を antigravity-send で送った。
+**次の自分へ**: Antigravity の返事待ち。56fff6a193 の push と STABLE_CHUNKS での OTA は、同じプロセスでの版の切り替えで印が消えることを確かめてから。シミュレータのアプリは serverBasePath を消して試した状態（バックアップ scratchpad/prefs-backup.plist）。
+**気になっていること**: Android（WebViewLocalServer の no-cache）のメモリキャッシュは未実験
+
+##### 2026-12-10 — OTA 2.0.2+ota.20261210.1 / 2.0.3+ota.20261210.1 を production に（Antigravity 経由のオーナー指示）
+**やったこと**: Plan 0020 のシェルの作り直し（esbuild でのまとめ・launcher.js の分割・Riricaメニューの軽量化・サーバー候補の更新）とカスタムドメイン ririca.riinswork.space への切り替えを配信。
+2.0.3 はまず beta に出し、シミュレータ（Debug ビルド 1 を一時的に beta へ）で新しい版を取り込み、タイムライン・Riricaメニュー・システムメッセージを確認してから promote。2.0.2 は --promote --sentry。
+新しく上げたファイルは 9 件・0.4MB（variant は変わらず、シェルだけ）。/check は新ドメインと workers.dev の両方で、iOS 24・26・28、Android 20004・20006 が新版・variant 31・signedRules prod-2026-12。
+Sentry のソースマップ: 2.0.2 は 2025.12.2・2026.11.1 が Checksum mismatch で落ちたので並列 1 で上げ直した。2.0.3 は .ota/sourcemaps から上げた。CHANGELOG に 2026-12-10 の節（未コミット）。
+**次の自分へ**: Sentry で新しい版のイベントが届くか、通知の登録（relay の新ドメイン）と YouTube の埋め込みで失敗が出ないかを見る。
+**気になっていること**: Android の実機・エミュレータではこの版を確かめていない
