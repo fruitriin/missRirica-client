@@ -2,7 +2,7 @@
 	"appId": "space.riinswork.missririca",
 	"appName": "MissRirica",
 	"webDir": "www",
-	"appendUserAgent": "MissRirica/2.0.3",
+	"appendUserAgent": "MissRirica/2.0.4",
 	"plugins": {
 		"SystemBars": {
 			"insetsHandling": "disable"
