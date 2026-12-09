@@ -49,15 +49,32 @@ import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
 import { PERMISSION_HINT_MESSAGE, createPermissionHint } from './permission-hint.js';
 import { emojisPostFallback } from './emojis-fallback.js';
+import { displayHost, isLocalHostname, normalizeInstanceUrl } from './host-util.js';
+import {
+	ACTIVE_KEY,
+	EXPECT_ACCOUNT_KEY,
+	VISITOR_KEY,
+	loadAccounts,
+	migrateLegacy,
+	mirrorAccountsForShareSheet,
+	moveServer,
+	removeAccount,
+	toEntry,
+	upsertAccount,
+	upsertAccountsBatch,
+} from './ledger.js';
+import {
+	flushInstanceStorage,
+	skipOnboarding,
+	switchStorageProfile,
+} from './storage-profile.js';
+import { describeFailure } from './failure-format.js';
 
-const ACCOUNTS_KEY = 'ririca:accounts';
-const ACTIVE_KEY = 'ririca:activeAccountId';
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
 const VARIANT_TOAST_SHOWN_KEY = 'ririca:variantToastShown';
 // バージョン不一致トーストを最後に出した「サーバーの版|variant@版」をサーバーごとに覚える
 const VERSION_MISMATCH_SHOWN_KEY = 'ririca:versionMismatchShown';
-const VISITOR_KEY = 'ririca:instanceUrl'; // visitor モードの接続先（sessionStorage。再起動で消える）
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
@@ -221,7 +238,7 @@ const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
 const RELAY_URL = 'https://missririca-push-relay.riinsworkspace.workers.dev';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
 // アプリ内でのサインアウト（またはトークン失効による自動サインアウト）とみなす
-const EXPECT_ACCOUNT_KEY = 'ririca:expectAccountId';
+// EXPECT_ACCOUNT_KEY は ledger.js から import（台帳操作と共有）
 
 const launcherEl = document.getElementById('launcher');
 const accountsEl = document.getElementById('account-list');
@@ -265,153 +282,7 @@ function showError(message, anchorEl) {
 	errorEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-// ---- 台帳 ----------------------------------------------------------------
-
-function isValidEntry(entry) {
-	if (entry == null || typeof entry !== 'object') return false;
-	if (typeof entry.id !== 'string' || typeof entry.instanceUrl !== 'string') return false;
-	if (entry.account == null || typeof entry.account !== 'object' || typeof entry.account.token !== 'string') return false;
-	try {
-		new URL(entry.instanceUrl);
-		return true;
-	} catch {
-		return false;
-	}
-}
-
-let accountsCacheRaw = undefined;
-let accountsCache = null;
-
-function loadAccounts() {
-	const raw = localStorage.getItem(ACCOUNTS_KEY) ?? '[]';
-	if (accountsCache != null && raw === accountsCacheRaw) {
-		return accountsCache.map((a) => ({ ...a }));
-	}
-	try {
-		const parsed = JSON.parse(raw);
-		// 壊れた要素は捨てる（1件の破損で起動不能にならないように）
-		accountsCache = Array.isArray(parsed) ? parsed.filter(isValidEntry) : [];
-		accountsCacheRaw = raw;
-		return accountsCache.map((a) => ({ ...a }));
-	} catch {
-		accountsCache = [];
-		accountsCacheRaw = raw;
-		return [];
-	}
-}
-
-function saveAccounts(accounts) {
-	const raw = JSON.stringify(accounts);
-	localStorage.setItem(ACCOUNTS_KEY, raw);
-	accountsCache = accounts.filter(isValidEntry);
-	accountsCacheRaw = raw;
-	mirrorAccountsForShareSheet(accounts);
-}
-
-function upsertAccountsBatch(entries) {
-	if (!Array.isArray(entries) || entries.length === 0) return;
-	const accounts = loadAccounts();
-	for (const entry of entries) {
-		const index = accounts.findIndex((a) => a.id === entry.id);
-		if (index >= 0) accounts[index] = entry;
-		else accounts.push(entry);
-	}
-	saveAccounts(accounts);
-}
-
-// iOS の共有シート（Share Extension）で送り先を選べるよう、台帳の表示用情報を
-// App Group へ写す。トークンは渡さない（拡張は選んで本体を開くだけ）。
-// Android 版プラグインは同名の空メソッドなので、ここでは OS 分岐しない
-function mirrorAccountsForShareSheet(accounts) {
-	const plugin = window.Capacitor?.Plugins?.RiricaShare;
-	if (plugin?.syncAccounts == null) return;
-	const mirrored = accounts.map((a) => {
-		let host = '';
-		host = displayHost(a.instanceUrl);
-		return {
-			id: a.id,
-			label: a.name ? `${a.name}（@${a.username}）` : `@${a.username}`,
-			host,
-			avatarUrl: a.avatarUrl ?? undefined,
-		};
-	});
-	plugin.syncAccounts({ accounts: mirrored }).catch(() => { /* ミラーできなくても本体の動作に影響しない */ });
-}
-
-function upsertAccount(entry) {
-	const accounts = loadAccounts();
-	const index = accounts.findIndex((a) => a.id === entry.id);
-	if (index >= 0) accounts[index] = entry;
-	else accounts.push(entry);
-	saveAccounts(accounts);
-}
-
-// サーバー単位の並べ替え: 台帳を「サーバーの初出順」でグループ化し、指定サーバーの
-// グループを delta（-1: 上 / +1: 下）だけ動かして並べ直す。グループ内の順は保つ
-function moveServer(instanceUrl, delta) {
-	const accounts = loadAccounts();
-	const groups = new Map();
-	for (const entry of accounts) {
-		if (!groups.has(entry.instanceUrl)) groups.set(entry.instanceUrl, []);
-		groups.get(entry.instanceUrl).push(entry);
-	}
-	const order = [...groups.keys()];
-	const from = order.indexOf(instanceUrl);
-	const to = from + delta;
-	if (from < 0 || to < 0 || to >= order.length) return;
-	[order[from], order[to]] = [order[to], order[from]];
-	saveAccounts(order.flatMap((url) => groups.get(url)));
-}
-
-function removeAccount(id) {
-	const before = loadAccounts();
-	const removed = before.find((a) => a.id === id);
-	const after = before.filter((a) => a.id !== id);
-	saveAccounts(after);
-	if (localStorage.getItem(ACTIVE_KEY) === id) {
-		localStorage.removeItem(ACTIVE_KEY);
-	}
-	// この口座でブート済みなら、frontend 側のログイン状態（トークン入り）も残さない
-	if (localStorage.getItem(EXPECT_ACCOUNT_KEY) === id) {
-		localStorage.removeItem('account');
-		localStorage.removeItem(EXPECT_ACCOUNT_KEY);
-	}
-	// そのサーバーの最後のアカウントを消したら、孤立したプロファイル（localStorage・IDB）も片付ける
-	if (removed != null && !after.some((a) => a.instanceUrl === removed.instanceUrl)) {
-		localStorage.removeItem(PROFILE_PREFIX + removed.instanceUrl);
-		if (window.indexedDB?.deleteDatabase != null) {
-			try { window.indexedDB.deleteDatabase(IDB_PROFILE_PREFIX + removed.instanceUrl); } catch { /* 無視 */ }
-		}
-	}
-}
-
-// Phase 1 形式（ririca:instanceUrl + account のみ）からの引き継ぎ
-function migrateLegacy() {
-	const legacyInstance = localStorage.getItem(VISITOR_KEY);
-	const rawAccount = localStorage.getItem('account');
-	if (legacyInstance == null || rawAccount == null || loadAccounts().length > 0) return;
-	try {
-		const account = JSON.parse(rawAccount);
-		if (account?.id == null || account?.token == null) return;
-		const entry = toEntry(legacyInstance, account);
-		upsertAccount(entry);
-		localStorage.setItem(ACTIVE_KEY, entry.id);
-		localStorage.removeItem(VISITOR_KEY);
-	} catch {
-		/* 壊れた旧データは無視する */
-	}
-}
-
-function toEntry(instanceUrl, account) {
-	return {
-		id: `${instanceUrl}#${account.id}`,
-		instanceUrl,
-		username: account.username,
-		name: account.name ?? null,
-		avatarUrl: account.avatarUrl ?? null,
-		account,
-	};
-}
+// ---- 台帳（実体は ./ledger.js） -------------------------------------------
 
 // ---- push 購読 -------------------------------------------------------------
 // ログイン成功時に FCM トークンを取り、中継に購読を作って Misskey の sw/register へ登録する。
@@ -619,36 +490,7 @@ async function retryPendingUnsubs() {
 	}
 }
 
-// ---- ブート ----------------------------------------------------------------
-
-// http を許すのはローカル開発ホストだけ（トークンを平文で送らない）
-function isLocalHostname(hostname) {
-	return hostname === 'localhost'
-		|| hostname === '127.0.0.1'
-		|| hostname === '[::1]' || hostname === '::1'
-		|| hostname.endsWith('.localhost')
-		|| hostname.endsWith('.test')
-		|| hostname.endsWith('.orb.local');
-}
-
-function normalizeInstanceUrl(input) {
-	const hasScheme = /^https?:\/\//.test(input);
-	let url;
-	try {
-		url = new URL(hasScheme ? input : `https://${input}`);
-		// スキーム無しのローカル開発ホスト（dev1.localhost 等）は http に倒す。
-		// dev インスタンスは平文 HTTP で、https のままだと SSL エラーで接続できない
-		if (!hasScheme && isLocalHostname(url.hostname)) {
-			url = new URL(`http://${input}`);
-		}
-	} catch {
-		throw new Error('サーバーの形式が正しくありません（例: misskey.io）。');
-	}
-	if (url.protocol === 'http:' && !isLocalHostname(url.hostname)) {
-		throw new Error('http:// はローカル開発ホストにのみ使えます。https:// を指定してください。');
-	}
-	return url.origin;
-}
+// ---- ブート（URL 正規化は ./host-util.js） ----------------------------------
 
 // Misskey の通知ポップアップ風のシステムトースト。タイトルは固定で System Message、
 // アイコンは Ririca アイコン。アプリ本体には触れず、シェルが body 直下に描画する
@@ -844,351 +686,7 @@ async function detectVariant(instanceUrl, assets) {
 	return recommendVariant(metaResult.json?.version, assets, metaResult.json?.repositoryUrl);
 }
 
-// ---- インスタンス別ストレージ分離（オーナー指示 2026-12-01） ----------------
-// 全インスタンスが同一オリジンの WebView を共有するため、frontend が使う
-// localStorage のキー（ririca:* 以外すべて）を「プロファイル」としてインスタンスごとに
-// 退避・復元する。IndexedDB（idb-keyval の keyval-store。Pizzax の device スコープ =
-// ヒント既読などもここ）は、当初の「切替時に全削除」だとサーバーを跨ぐたびに
-// ヒントが復活してしまうため（オーナー指摘 2026-12-02）、プロファイル DB
-// （ririca-idb-profile::<url>）への退避・復元に格上げした
-
-const PROFILE_PREFIX = 'ririca:profile:';
-
-/**
- * 画面に出すサーバーのドメイン。ストアのスクリーンショット用に、開発サーバーのドメイン
- * （dev1.localhost:3080 など）を見栄えのよい名前に差し替えられる（2026-12-03 オーナー要望）。
- * localStorage の ririca:screenshotHostAlias に {"dev1.localhost:3080": "missririca.com"} の形で入れたときだけ効く。
- * 通信やデータには影響しない（表示だけ）
- */
-let hostAliasCacheRaw = undefined;
-let hostAliasCache = null;
-
-function displayHost(instanceUrl) {
-	let host = '';
-	try { host = new URL(instanceUrl).host; } catch { return ''; }
-	const raw = localStorage.getItem('ririca:screenshotHostAlias');
-	if (raw !== hostAliasCacheRaw) {
-		hostAliasCacheRaw = raw;
-		try { hostAliasCache = raw == null ? null : JSON.parse(raw); } catch { hostAliasCache = null; }
-	}
-	if (hostAliasCache != null && typeof hostAliasCache[host] === 'string') return hostAliasCache[host];
-	return host;
-}
-
-function listFrontendKeys() {
-	const keys = [];
-	for (let i = 0; i < localStorage.length; i++) {
-		const key = localStorage.key(i);
-		if (key != null && !key.startsWith('ririca:')) keys.push(key);
-	}
-	return keys;
-}
-
-function snapshotFrontendStorage(instanceUrl) {
-	const data = {};
-	for (const key of listFrontendKeys()) data[key] = localStorage.getItem(key);
-	const profileKey = PROFILE_PREFIX + instanceUrl;
-	const serialized = JSON.stringify(data);
-	try {
-		localStorage.setItem(profileKey, serialized);
-	} catch (error) {
-		// 容量超過時は他インスタンスのプロファイルを古いもの扱いで消して空ける
-		for (let i = localStorage.length - 1; i >= 0; i--) {
-			const key = localStorage.key(i);
-			if (key == null || !key.startsWith(PROFILE_PREFIX) || key === profileKey) continue;
-			localStorage.removeItem(key);
-			try {
-				localStorage.setItem(profileKey, serialized);
-				return;
-			} catch { /* まだ足りなければ次を消す */ }
-		}
-		console.warn('frontend プロファイルの退避に失敗しました（容量超過）', error);
-	}
-}
-
-function restoreFrontendStorage(instanceUrl) {
-	for (const key of listFrontendKeys()) localStorage.removeItem(key);
-	const raw = localStorage.getItem(PROFILE_PREFIX + instanceUrl);
-	if (raw == null) return;
-	try {
-		for (const [key, value] of Object.entries(JSON.parse(raw))) {
-			localStorage.setItem(key, value);
-		}
-	} catch {
-		// 壊れたプロファイルは捨てる（素の状態でブートさせる）
-		localStorage.removeItem(PROFILE_PREFIX + instanceUrl);
-	}
-}
-
-// ---- IndexedDB のプロファイル退避 -------------------------------------------
-// frontend の idb-proxy は idb-keyval の既定 DB（keyval-store / ストア keyval）を使う。
-// 切替時にその全エントリをインスタンス別のプロファイル DB へ複製し、戻るときに復元する。
-// プロファイル DB は増えた分だけ残る（絵文字キャッシュ込みで1つ数 MB 程度を許容）
-
-const IDB_MAIN_DB = 'keyval-store';
-const IDB_STORE = 'keyval';
-const IDB_PROFILE_PREFIX = 'ririca-idb-profile::';
-
-function idbOpen(name) {
-	return new Promise((resolve, reject) => {
-		const req = window.indexedDB.open(name, 1);
-		req.onupgradeneeded = () => {
-			if (!req.result.objectStoreNames.contains(IDB_STORE)) req.result.createObjectStore(IDB_STORE);
-		};
-		req.onsuccess = () => resolve(req.result);
-		req.onerror = () => reject(req.error);
-		req.onblocked = () => reject(new Error(`IndexedDB blocked: ${name}`));
-	});
-}
-
-function idbReadAll(db) {
-	return new Promise((resolve, reject) => {
-		const tx = db.transaction(IDB_STORE, 'readonly');
-		const store = tx.objectStore(IDB_STORE);
-		const keysReq = store.getAllKeys();
-		const valsReq = store.getAll();
-		tx.oncomplete = () => resolve([keysReq.result, valsReq.result]);
-		tx.onerror = () => reject(tx.error);
-		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB read aborted'));
-	});
-}
-
-function idbReplaceAll(db, keys, vals) {
-	return new Promise((resolve, reject) => {
-		const tx = db.transaction(IDB_STORE, 'readwrite');
-		const store = tx.objectStore(IDB_STORE);
-		store.clear();
-		for (let i = 0; i < keys.length; i++) store.put(vals[i], keys[i]);
-		tx.oncomplete = () => resolve();
-		tx.onerror = () => reject(tx.error);
-		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
-	});
-}
-
-// from の中身で to を置き換える（from が無ければ to は空になる = 素の状態）
-async function idbCopy(fromName, toName) {
-	const from = await idbOpen(fromName);
-	let keys = [];
-	let vals = [];
-	try {
-		[keys, vals] = await idbReadAll(from);
-	} finally {
-		from.close();
-	}
-	const to = await idbOpen(toName);
-	try {
-		await idbReplaceAll(to, keys, vals);
-	} finally {
-		to.close();
-	}
-}
-
-// keyval-store とプロファイル以外の DB（他ライブラリの残骸等）は従来どおり削除して混線を防ぐ
-async function wipeOtherIdbDatabases() {
-	try {
-		const dbs = (await window.indexedDB.databases?.()) ?? [];
-		await Promise.allSettled(dbs
-			.filter((d) => d?.name && d.name !== IDB_MAIN_DB && !d.name.startsWith(IDB_PROFILE_PREFIX))
-			.map((d) => new Promise((resolve) => {
-				const req = window.indexedDB.deleteDatabase(d.name);
-				req.onsuccess = req.onerror = req.onblocked = () => resolve();
-			})));
-	} catch { /* databases() が無い環境では何もしない */ }
-}
-
-async function switchIdbProfile(prevInstanceUrl, nextInstanceUrl) {
-	if (window.indexedDB?.open == null) return;
-	// 他 DB の掃除は keyval-store / プロファイル DB と独立なので並列に走らせる
-	const wipePromise = wipeOtherIdbDatabases();
-	try {
-		if (prevInstanceUrl != null) await idbCopy(IDB_MAIN_DB, IDB_PROFILE_PREFIX + prevInstanceUrl);
-	} catch (error) {
-		console.warn('IndexedDB プロファイルの退避に失敗しました', error);
-	}
-	try {
-		await idbCopy(IDB_PROFILE_PREFIX + nextInstanceUrl, IDB_MAIN_DB);
-	} catch (error) {
-		// 復元に失敗したら削除で混線だけは防ぐ（素の状態でブート）
-		console.warn('IndexedDB プロファイルの復元に失敗しました', error);
-		await new Promise((resolve) => {
-			const req = window.indexedDB.deleteDatabase(IDB_MAIN_DB);
-			req.onsuccess = req.onerror = req.onblocked = () => resolve();
-		});
-	}
-	await wipePromise;
-}
-
-// ---- 初回追加時のオンボーディング省略（オーナー要望 2026-12-02） -------------------
-// ヒントとコツ（store.tips: device スコープ = IndexedDB の pizzax::base）を全部既読にし、
-// 初期設定ウィザード（store.accountSetupWizard: account スコープ = サーバーのレジストリ
-// ['client','base'] とその IndexedDB キャッシュ）を -1（完了）にする。どちらも Misskey 本体の
-// 内部形式なので、失敗しても起動は続ける。ヒント一覧は同梱 variant の和集合
-// （古い版は知らないキーを無視し、将来増えたヒントは出るだけで壊れない）
-
-const ALL_TIPS = [
-	'abuses', 'clips', 'contactFormCategories', 'contactForms', 'deck', 'drive',
-	'llmModerationQueue', 'postForm', 'postFormUploader', 'timemachine',
-	'tl.global', 'tl.home', 'tl.local', 'tl.social', 'tl.vmimi-relay', 'tl.vmimi-relay-social',
-	'uploader', 'userLists',
-];
-
-function idbUpdate(db, key, update) {
-	return new Promise((resolve, reject) => {
-		const tx = db.transaction(IDB_STORE, 'readwrite');
-		const store = tx.objectStore(IDB_STORE);
-		const req = store.get(key);
-		req.onsuccess = () => store.put(update(req.result ?? {}), key);
-		tx.oncomplete = () => resolve();
-		tx.onerror = () => reject(tx.error);
-		tx.onabort = () => reject(tx.error ?? new Error('IndexedDB update aborted'));
-	});
-}
-
-async function skipOnboarding(instanceUrl, account) {
-	try {
-		const db = await idbOpen(IDB_MAIN_DB);
-		await idbUpdate(db, 'pizzax::base', (state) => ({
-			...state,
-			tips: { ...(state.tips ?? {}), ...Object.fromEntries(ALL_TIPS.map((t) => [t, true])) },
-		}));
-		await idbUpdate(db, `pizzax::base::cache::${account.id}`, (cache) => ({ ...cache, accountSetupWizard: -1 }));
-		db.close();
-	} catch (error) {
-		console.warn('ヒントの既読化に失敗しました', error);
-	}
-	try {
-		await fetch(`${instanceUrl}/api/i/registry/set`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ i: account.token, scope: ['client', 'base'], key: 'accountSetupWizard', value: -1 }),
-			signal: AbortSignal.timeout(10_000),
-		});
-	} catch (error) {
-		console.warn('初期設定ウィザードの省略に失敗しました', error);
-	}
-}
-
-// 接続先インスタンスが変わるときにストレージのプロファイルを入れ替える
-async function switchStorageProfile(prevInstanceUrl, nextInstanceUrl) {
-	if (prevInstanceUrl === nextInstanceUrl) return;
-	if (prevInstanceUrl != null) snapshotFrontendStorage(prevInstanceUrl);
-	restoreFrontendStorage(nextInstanceUrl);
-	await switchIdbProfile(prevInstanceUrl, nextInstanceUrl);
-}
-
-// ---- 起動エラーの救済（2026-12-03 TestFlight で misskey.io の利用者が実際に陥った） ----
-// frontend の boot.js は起動中のエラーで画面全体を「読み込みに失敗しました」に差し替える。
-// そのボタン（リロード）とリンク（/flush・/cli・/bios・セーフモード）は MissRirica の中では
-// シェルの再起動になり、同じアカウント・同じ variant で同じエラーに戻るため、抜け出せなくなる。
-// エラー画面が出たら、シェル側の抜け道（ランチャへ戻る・このサーバーの保存データを消して開き直す）を
-// 画面の上に重ね、エラー報告がオンなら内容を Sentry に送る
-
-/** 接続先 1 つ分の frontend の保存データ（localStorage・IndexedDB・退避中のプロファイル）を消す */
-async function flushInstanceStorage(instanceUrl) {
-	for (const key of listFrontendKeys()) {
-		if (key !== 'account') localStorage.removeItem(key);
-	}
-	localStorage.removeItem(PROFILE_PREFIX + instanceUrl);
-	if (window.indexedDB?.deleteDatabase == null) return;
-	await Promise.allSettled([IDB_MAIN_DB, IDB_PROFILE_PREFIX + instanceUrl].map((name) => new Promise((resolve) => {
-		const req = window.indexedDB.deleteDatabase(name);
-		req.onsuccess = req.onerror = req.onblocked = () => resolve();
-	})));
-}
-
-/**
- * unhandledrejection / error の中身を、boot.js の画面（toString と JSON.stringify だけで、
- * Error のスタックは消え、Event は「[object Event]」になる）より詳しく文字列にする。
- * IndexedDB の失敗は Error ではなく Event（target.error に DOMException）で来ることが多い
- */
-function describeFailure(reason, depth = 0) {
-	const indent = '  '.repeat(depth);
-	try {
-		if (reason === null || reason === undefined) return `${indent}${String(reason)}`;
-		if (typeof reason !== 'object' && typeof reason !== 'function') {
-			return `${indent}${typeof reason}: ${String(reason).slice(0, 500)}`;
-		}
-		const lines = [];
-		// プロトタイプチェーン（独自のエラー型や DOMException を見分ける）
-		const chain = [];
-		for (let p = Object.getPrototypeOf(reason); p != null && chain.length < 6; p = Object.getPrototypeOf(p)) {
-			chain.push(p.constructor?.name ?? '?');
-		}
-		lines.push(`${indent}型: ${chain.join(' → ')}`);
-		// 列挙できないものも含めた自前のプロパティ（message・stack・code・cause・name など）
-		const skip = new Set(['stack', 'cause', 'errors', 'target', 'currentTarget', 'srcElement', 'composedPath']);
-		const props = [];
-		for (const key of Object.getOwnPropertyNames(reason)) {
-			if (skip.has(key)) continue;
-			let value;
-			try { value = reason[key]; } catch { value = '(読めない)'; }
-			if (typeof value === 'function') continue;
-			if (/^(i|token|password|authorization)$/i.test(key)) {
-				props.push(`${key}=[伏せ字]`);
-				continue;
-			}
-			const text = typeof value === 'object' && value !== null
-				? `${value.constructor?.name ?? 'Object'} ${safeJson(value, 200)}`
-				: String(value);
-			props.push(`${key}=${text.slice(0, 300)}`);
-		}
-		// DOMException・Event はプロパティがプロトタイプ側にあるので主要なものを直接読む
-		for (const key of ['name', 'message', 'code', 'type', 'id', 'kind', 'info']) {
-			if (props.some((p) => p.startsWith(`${key}=`))) continue;
-			let value;
-			try { value = reason[key]; } catch { continue; }
-			if (value !== undefined && typeof value !== 'function' && typeof value !== 'object') props.push(`${key}=${String(value).slice(0, 300)}`);
-		}
-		if (props.length > 0) lines.push(`${indent}${props.join(' | ')}`);
-		if (typeof reason.stack === 'string') {
-			lines.push(reason.stack.split('\n').slice(0, 12).map((l) => `${indent}  ${l.trim()}`).join('\n'));
-		}
-		// Event（IndexedDB の失敗など）: 対象の状態と中のエラー
-		if (typeof Event !== 'undefined' && reason instanceof Event) {
-			const t = reason.target;
-			if (t != null) {
-				const info = [`対象=${t.constructor?.name ?? '?'}`];
-				for (const key of ['readyState', 'mode', 'result']) {
-					try { if (t[key] !== undefined && typeof t[key] !== 'object') info.push(`${key}=${t[key]}`); } catch { /* 読めない */ }
-				}
-				try { if (t.source?.name) info.push(`source=${t.source.name}`); } catch { /* 読めない */ }
-				try { if (t.transaction?.db?.name) info.push(`db=${t.transaction.db.name}`); } catch { /* 読めない */ }
-				try { if (t.db?.name) info.push(`db=${t.db.name}`); } catch { /* 読めない */ }
-				try { if (t.objectStoreNames) info.push(`stores=${[...t.objectStoreNames].join(',')}`); } catch { /* 読めない */ }
-				lines.push(`${indent}${info.join(' ')}`);
-				let inner = null;
-				try { inner = t.error; } catch { /* 読めない */ }
-				if (inner != null && depth < 3) lines.push(`${indent}中のエラー:\n${describeFailure(inner, depth + 1)}`);
-			}
-		}
-		// 原因の連鎖（cause）と AggregateError
-		if (depth < 3) {
-			if (reason.cause !== undefined) lines.push(`${indent}原因(cause):\n${describeFailure(reason.cause, depth + 1)}`);
-			if (Array.isArray(reason.errors)) {
-				reason.errors.slice(0, 4).forEach((e, i) => lines.push(`${indent}errors[${i}]:\n${describeFailure(e, depth + 1)}`));
-			}
-		}
-		return lines.join('\n');
-	} catch (error) {
-		return `${indent}${String(reason)}（解析に失敗: ${String(error)}）`;
-	}
-}
-
-function safeJson(value, max) {
-	try {
-		const seen = new WeakSet();
-		return JSON.stringify(value, (k, v) => {
-			if (typeof v === 'object' && v !== null) {
-				if (seen.has(v)) return '[循環]';
-				seen.add(v);
-			}
-			// トークンらしいキーは伏せる
-			return /^(i|token|password|authorization)$/i.test(k) ? '[伏せ字]' : v;
-		}).slice(0, max);
-	} catch {
-		return '[JSON にできない]';
-	}
-}
+// ---- インスタンス別ストレージ分離・起動エラー詳細整形は ./storage-profile.js / ./failure-format.js へ分離 ----
 
 // 直前の通信の記録（API の失敗が起動エラーの原因になることが多い）。パス・ステータス・
 // 失敗時のエラーコードだけを残し、本文（トークンを含む）と URL のクエリは残さない

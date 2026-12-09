@@ -11,11 +11,13 @@ CONST = "const isStandaloneServing = url !== window.location.origin && '__ririca
 
 
 def read(p):
-    return open(p, encoding='utf-8').read()
+    with open(p, encoding='utf-8') as f:
+        return f.read()
 
 
 def write(p, s):
-    open(p, 'w', encoding='utf-8').write(s)
+    with open(p, 'w', encoding='utf-8') as f:
+        f.write(s)
 
 
 def keep_head(s):
@@ -36,6 +38,7 @@ def ensure_const(s, anchors):
     raise SystemExit(f'const anchor not found; anchors={anchors}')
 
 
+touched = []
 if mode == 'store-compliance':
     p = 'packages/frontend/src/components/MkVisitorDashboard.vue'
     s = add_url_import(keep_head(read(p)))
@@ -46,6 +49,7 @@ if mode == 'store-compliance':
     s = ensure_const(s, ['const stats = ref', 'const XActiveUsersChart'])
     assert 'v-if="!isStandaloneServing"' in s and s.count('<<<') == 0
     write(p, s)
+    touched.append(p)
 
     p2 = 'packages/frontend/src/ui/visitor.vue'
     s = add_url_import(keep_head(read(p2)))
@@ -54,6 +58,7 @@ if mode == 'store-compliance':
     s = ensure_const(s, ['const isRoot = computed(', 'const pageMetadata = ref'])
     assert s.count('<<<') == 0
     write(p2, s)
+    touched.append(p2)
 
 elif mode == 'token-signin':
     # 通知設定ページ: import 行の衝突（ベース独自 import × ririca-bridge import）は両方残す
@@ -68,6 +73,7 @@ elif mode == 'token-signin':
             s = s.replace(anchor, anchor + "import { isStandaloneServing, openRiricaNotificationSettings } from '@/utility/ririca-bridge.js';\n", 1)
         assert s.count('<<<') == 0
         write(p0, s)
+        touched.append(p0)
 
     p = 'packages/frontend/src/components/MkVisitorDashboard.vue'
     s = keep_head(read(p))
@@ -88,23 +94,27 @@ elif mode == 'token-signin':
             raise SystemExit('import anchor not found')
     assert s.count('<<<') == 0
     write(p, s)
+    touched.append(p)
 else:
     raise SystemExit(f'unknown mode: {mode}')
 
-# 既知パターン以外のファイルにコンフリクトが残っていると、add -A がマーカー付きのまま
-# ステージしてビルドまで気づけない（2026-12-02 の mistems × token-signin で実害）。
-# 全コンフリクトファイルを対象にマーカー残を検査して、残っていれば失敗させる
+# 既知パターン以外のファイルにコンフリクトが残っていると、ステージしてビルドまで気づけない
+# （2026-12-02 の mistems × token-signin で実害）。全コンフリクトファイルを対象にマーカー残を検査する
 unmerged = subprocess.run(['git', 'diff', '--name-only', '--diff-filter=U'],
                           capture_output=True, text=True, check=True).stdout.split()
 leftover = []
 for f in unmerged:
     try:
-        if '<<<<<<<' in open(f, encoding='utf-8', errors='replace').read():
-            leftover.append(f)
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            if '<<<<<<<' in fh.read():
+                leftover.append(f)
     except OSError:
         pass
 if leftover:
     raise SystemExit('コンフリクトマーカーが残っています（手動解決してください）: ' + ', '.join(leftover))
 
-subprocess.run(['git', 'add', '-A'], check=True)
+# untracked（fluent-emojis/ 等）を巻き込まないよう、解決対象とコンフリクト解消済みファイルだけを明示的に add する
+to_stage = sorted(set(touched) | set(unmerged))
+if to_stage:
+    subprocess.run(['git', 'add', '--', *to_stage], check=True)
 print(f'resolved: {mode}')

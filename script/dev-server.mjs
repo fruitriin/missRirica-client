@@ -4,10 +4,11 @@
 // 使い方: node script/dev-server.mjs [port]   （既定 4780。4747 は magia serve が掴むので避ける）
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { join, normalize, extname } from 'node:path';
+import { join, normalize, extname, sep } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 
-const wwwDir = join(fileURLToPath(new URL('..', import.meta.url)), 'www');
+const wwwDir = normalize(join(fileURLToPath(new URL('..', import.meta.url)), 'www'));
+const wwwPrefix = wwwDir.endsWith(sep) ? wwwDir : `${wwwDir}${sep}`;
 const port = Number(process.argv[2] ?? 4780);
 
 const MIME = {
@@ -32,7 +33,7 @@ createServer(async (req, res) => {
 		pathname = decodeURIComponent(url.pathname);
 		if (pathname.endsWith('/')) pathname += 'index.html';
 		const filePath = normalize(join(wwwDir, pathname));
-		if (!filePath.startsWith(wwwDir)) {
+		if (filePath !== wwwDir && !filePath.startsWith(wwwPrefix)) {
 			res.writeHead(403).end();
 			return;
 		}

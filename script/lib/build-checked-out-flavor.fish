@@ -1,0 +1,62 @@
+#!/usr/bin/env fish
+# チェックアウト済みの misskey/（ririca-main-<flavor>）を依存解決 → frontend のみビルド →
+# legacy loader / ソースマップ収集 → frontends/<flavor>/ 退避まで行う共通ステップ。
+# build-frontend-flavor.sh と build-flavor-only.sh から呼ばれる。
+# 使い方: fish script/lib/build-checked-out-flavor.fish <flavor>
+
+set -l flavor $argv[1]
+if test -z "$flavor"
+    echo "使い方: fish script/lib/build-checked-out-flavor.fish <flavor>" >&2
+    exit 1
+end
+
+set -l root (pwd)
+# script/flavors.json に nodeVersion が指定されていれば mise の Node 版を上書きする（例: pie）
+set -l node_override (node -e "const d = JSON.parse(require('fs').readFileSync('script/flavors.json','utf8')); const f = d.flavors.find(x => x.flavor === process.argv[1]); if (f?.nodeVersion) console.log(f.nodeVersion);" -- $flavor 2>/dev/null)
+if test -n "$node_override"
+    set -lx MISE_NODE_VERSION $node_override
+    echo "[$flavor] MISE_NODE_VERSION=$node_override を適用します"
+end
+
+cd $root/misskey; or exit 1
+# pnpm 11 対策（2026-12-02 に 2026.7.0 の全作り直しで再発）:
+# ignored build scripts で install が非ゼロ終了し、build 前の依存再検証も同じ理由で落ちるため、
+# verify-deps-before-run を .npmrc で切り、install の成否は build に委ねる
+printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
+fish $root/script/pnpm-compat-fixups.sh
+env CI=true pnpm install --frozen-lockfile; or begin
+    echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
+    env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
+end
+
+# 前の flavor の成果物を消してから組む（vite は emptyOutDir: false のため）
+rm -rf built/_frontend_vite_ built/_sourcemaps_
+
+# Plan 0022 項目 4: backend/sw/frontend-embed を省き frontend とその依存だけを組む（RIRICA_FULL_MISSKEY_BUILD=1 で全ビルドへ戻せる）
+# FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（Plan 0013 項目 4）
+set -l build_ok 0
+if test "$RIRICA_FULL_MISSKEY_BUILD" = "1"
+    env FRONTEND_SOURCEMAP=hidden pnpm build; and set build_ok 1
+else
+    env FRONTEND_SOURCEMAP=hidden pnpm build-pre; and env FRONTEND_SOURCEMAP=hidden pnpm --filter ./packages/frontend... build; and set build_ok 1
+end
+
+rm -f .npmrc
+# stub-vendor-emoji-assets.mjs が置いた vendor/*.tgz を消す（vendor/.gitignore が無視しているものだけ）
+test -d vendor; and git clean -fdXq vendor
+cd $root
+
+if test $build_ok -ne 1
+    echo "[$flavor] frontend ビルドに失敗しました。" >&2
+    exit 1
+end
+
+# 旧い版（loader/ と locale inliner が無い）は、起動の手前の素材を variant に置く
+node script/legacy-frontend-loader.mjs misskey; or begin
+    echo "[$flavor] 旧い版の loader の用意に失敗しました。" >&2
+    exit 1
+end
+fish script/collect-sourcemaps-step.fish $flavor
+
+echo "==== [$flavor] frontends/$flavor へ退避 ===="
+node script/lib/archive-flavor-output.mjs $flavor; or exit 1

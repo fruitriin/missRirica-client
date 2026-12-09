@@ -27,12 +27,12 @@
 //
 // 注意: 管理 API は版の一覧・設定を読んでから書くので、このスクリプトを同時に 2 つ動かさないこと（運用は 1 人の前提）
 
-/* global Buffer, fetch, setTimeout */
 import { createCipheriv, createHash, privateEncrypt, constants } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir } from './lib/ota-keys.mjs';
 import { signRules } from './lib/rules-signing.mjs';
 
@@ -42,17 +42,79 @@ const LOCAL_URL = 'http://localhost:8787';
 const otaDir = join(repoRoot, '.ota');
 
 const [command, ...rest] = process.argv.slice(2);
-const flag = (name) => rest.includes(name);
+const { values: cli, positionals: positional } = parseArgs({
+	args: rest,
+	options: {
+		local: { type: 'boolean', default: false },
+		remote: { type: 'boolean', default: false },
+		server: { type: 'string' },
+		cdn: { type: 'string' },
+		'key-dir': { type: 'string' },
+		promote: { type: 'boolean', default: false },
+		variants: { type: 'string' },
+		native: { type: 'string', multiple: true },
+		version: { type: 'string' },
+		'dry-run': { type: 'boolean', default: false },
+		sentry: { type: 'boolean', default: false },
+		plain: { type: 'boolean', default: false },
+		pause: { type: 'boolean', default: false },
+		resume: { type: 'boolean', default: false },
+		hold: { type: 'string', multiple: true },
+		unhold: { type: 'string', multiple: true },
+		beta: { type: 'string', multiple: true },
+		unbeta: { type: 'string', multiple: true },
+		store: { type: 'string', multiple: true },
+		unstore: { type: 'string', multiple: true },
+	},
+	allowPositionals: true,
+	strict: true,
+});
+const flag = (name) => Boolean(cli[name.replace(/^--/, '')]);
 const value = (name) => {
-	const i = rest.indexOf(name);
-	return i >= 0 ? rest[i + 1] : undefined;
+	const v = cli[name.replace(/^--/, '')];
+	return Array.isArray(v) ? v.at(-1) : v;
 };
-const values = (name) => rest.flatMap((a, i) => (a === name && rest[i + 1] != null ? [rest[i + 1]] : []));
-const positional = rest.filter((a, i) => !a.startsWith('--') && !(rest[i - 1]?.startsWith('--') && !['--local', '--remote', '--promote', '--dry-run', '--sentry', '--pause', '--resume', '--plain'].includes(rest[i - 1])));
+const values = (name) => {
+	const v = cli[name.replace(/^--/, '')];
+	return Array.isArray(v) ? v : (v != null ? [v] : []);
+};
 
 function fail(message) {
 	console.error(message);
 	process.exit(1);
+}
+
+/** 同時実行で KV の版一覧・設定が競合しないようロックファイルを取る */
+function withPublishLock(fn) {
+	mkdirSync(otaDir, { recursive: true });
+	const lockPath = join(otaDir, '.publish.lock');
+	const tryAcquire = () => {
+		const fd = openSync(lockPath, 'wx');
+		writeFileSync(fd, `${process.pid}\n${new Date().toISOString()}\n`);
+		closeSync(fd);
+	};
+	try {
+		tryAcquire();
+	} catch (err) {
+		if (err?.code !== 'EEXIST') throw err;
+		// 既存ロックの PID が死んでいれば古いロックとみなして掃除する
+		const pid = Number(readFileSync(lockPath, 'utf-8').split('\n')[0]);
+		let alive = false;
+		if (Number.isInteger(pid) && pid > 0) {
+			try { process.kill(pid, 0); alive = true; } catch { alive = false; }
+		}
+		if (alive) fail(`別の ota-publish.mjs（PID ${pid}）が実行中です。完了を待ってから実行してください`);
+		rmSync(lockPath, { force: true });
+		tryAcquire();
+	}
+	const release = () => { try { rmSync(lockPath, { force: true }); } catch { /* ignore */ } };
+	return Promise.resolve().then(fn).finally(release);
+}
+
+function writeJsonAtomic(filePath, data) {
+	const tmp = `${filePath}.${process.pid}.tmp`;
+	writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data));
+	renameSync(tmp, filePath);
 }
 
 function serverUrl() {
@@ -139,13 +201,6 @@ function encrypt(keys, plain) {
 	return Buffer.concat([cipher.update(plain), cipher.final()]);
 }
 
-/** manifest の file_hash。暗号化ありなら privateEncrypt(秘密鍵, sha256(平文) ‖ sha256(暗号文)) の hex */
-function signedHash(keys, plain, plainSha) {
-	if (keys.privateKey == null) return plainSha;
-	const payload = Buffer.concat([Buffer.from(plainSha, 'hex'), createHash('sha256').update(encrypt(keys, plain)).digest()]);
-	return privateEncrypt({ key: keys.privateKey, padding: constants.RSA_PKCS1_PADDING }, payload).toString('hex');
-}
-
 // ---- publish ------------------------------------------------------------------
 
 function walkFiles(root) {
@@ -179,19 +234,42 @@ async function decideVersion(native, dryRun) {
 
 const mb = (n) => `${(n / 1024 / 1024).toFixed(1)}MB`;
 
-async function publish() {
-	const dryRun = flag('--dry-run');
-	const base = serverUrl();
-	const native = value('--native') ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
-	if (!/^\d+\.\d+\.\d+$/.test(native)) fail(`ストアの版の形が違います: ${native}`);
+/** R2 に既に存在するハッシュ一覧を取得する。新 API（GET /admin/files/list）を優先し、旧サーバーなら POST /admin/files/missing を並列で呼ぶ */
+async function findMissingHashes(keyId, allHashes) {
+	try {
+		const existing = new Set();
+		let cursor = null;
+		do {
+			const qs = cursor != null ? `?keyId=${encodeURIComponent(keyId)}&cursor=${encodeURIComponent(cursor)}` : `?keyId=${encodeURIComponent(keyId)}`;
+			const page = await admin('GET', `/admin/files/list${qs}`);
+			for (const h of page.hashes ?? []) existing.add(h);
+			cursor = page.truncated ? page.cursor : null;
+		} while (cursor != null);
+		return allHashes.filter((h) => !existing.has(h));
+	} catch (err) {
+		// 旧デプロイの updater（/admin/files/list 未対応）では 404 が返るため /admin/files/missing へフォールバック
+		if (!/→ 404 /.test(String(err?.message))) throw err;
+		const chunks = [];
+		for (let i = 0; i < allHashes.length; i += 200) chunks.push(allHashes.slice(i, i + 200));
+		const missing = [];
+		await forEachLimit(chunks, 8, async (hashes) => {
+			const res = await admin('POST', '/admin/files/missing', { keyId, hashes });
+			missing.push(...res.missing);
+		});
+		return missing;
+	}
+}
+
+async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts }) {
 	const version = await decideVersion(native, dryRun);
 	if (!new RegExp(`^${native.replaceAll('.', '\\.')}\\+ota\\.\\d{8}\\.\\d{1,4}$`).test(version)) fail(`版名の形が違います: ${version}`);
-	const keys = loadKeys();
-	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}）`);
+	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}${cdnBase != null ? `、CDN ${cdnBase}` : ''}）`);
 
-	// 1. 全 variant 入りの www を組む
+	// 1. 全 variant 入りの www を組む（ソースマップは --sentry 時だけ生成し、.ota/sourcemaps へ分けて出力）
 	const staging = join(otaDir, 'staging');
+	const otaSourcemapsDir = join(otaDir, 'sourcemaps');
 	const buildArgs = [join(repoRoot, 'script', 'build-shell.mjs'), '--out', staging, '--shell-version', version];
+	if (flag('--sentry')) buildArgs.push('--sourcemaps', '--sourcemaps-dir', otaSourcemapsDir);
 	if (value('--variants') != null) buildArgs.push('--variants', value('--variants'));
 	const built = spawnSync(process.execPath, buildArgs, { stdio: 'inherit', env: { ...process.env, RIRICA_UPDATER_URL: base } });
 	if (built.status !== 0) fail('build-shell に失敗しました');
@@ -199,16 +277,12 @@ async function publish() {
 	if (assets.shellVersion !== version || assets.updater?.url !== base) fail('組んだ ririca-assets.json の版か更新サーバーの URL が合いません');
 
 	// 2. ハッシュと署名（署名は平文の sha256 ごとに覚えておく。鍵と IV が固定なので結果は毎回同じ）
-	mkdirSync(join(otaDir, 'cache'), { recursive: true });
-	// 名前に公開鍵の指紋を含める（同じ keyId で鍵を作り直したときに、前の鍵の署名を使い回さない）
-	const cachePath = join(otaDir, 'cache', `signatures-${keys.keyId}-${keys.fingerprint.slice(0, 16)}.json`);
-	const cache = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf-8')) : {};
 	const groups = { shell: [] };
 	const files = new Map(); // sha → 絶対パス（上げるときに読む）
+	const freshEncrypted = new Map(); // 今回新しく暗号化した分は二重暗号化を避けて再利用する
 	let signedNow = 0;
 	const started = Date.now();
 	const unknownDirs = new Set();
-	const cdnBase = filesBaseUrl();
 	for (const path of walkFiles(staging)) {
 		const m = /^vite\/([^/]+)\//.exec(path);
 		const group = m != null ? m[1] : 'shell';
@@ -222,8 +296,15 @@ async function publish() {
 		const sha = sha256(plain);
 		let fileHash = cache[sha];
 		if (fileHash == null) {
-			fileHash = signedHash(keys, plain, sha);
+			const cipher = encrypt(keys, plain);
+			if (keys.privateKey == null) {
+				fileHash = sha;
+			} else {
+				const payload = Buffer.concat([Buffer.from(sha, 'hex'), createHash('sha256').update(cipher).digest()]);
+				fileHash = privateEncrypt({ key: keys.privateKey, padding: constants.RSA_PKCS1_PADDING }, payload).toString('hex');
+			}
 			cache[sha] = fileHash;
+			if (!dryRun && freshEncrypted.size < 2000) freshEncrypted.set(sha, cipher);
 			signedNow++;
 		}
 		files.set(sha, abs);
@@ -232,7 +313,7 @@ async function publish() {
 			: `${base}/files/${sha}?k=${keys.keyId}`;
 		(groups[group] ??= []).push({ file_name: path, file_hash: fileHash, download_url: downloadUrl, file_size: plain.length, sha });
 	}
-	writeFileSync(cachePath, JSON.stringify(cache));
+	writeJsonAtomic(cachePath, cache);
 	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
 	console.log(`ファイル ${files.size} 種（新しく署名 ${signedNow} 件、${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
 
@@ -276,33 +357,66 @@ async function publish() {
 		return;
 	}
 
-	// 3. R2 に無いファイルだけを上げる → 断片 → 版
-	// R2 に無いものを 200 件ずつ問い合わせる（更新サーバーの 1 回の上限）
-	const allHashes = [...files.keys()];
-	const missing = [];
-	for (let i = 0; i < allHashes.length; i += 200) {
-		const res = await admin('POST', '/admin/files/missing', { keyId: keys.keyId, hashes: allHashes.slice(i, i + 200) });
-		missing.push(...res.missing);
-	}
+	// 3. R2 に無いファイルだけを上げる → 断片（並列） → 版
+	const uncheckedHashes = [...files.keys()].filter((sha) => !uploadedShas.has(sha));
+	const missing = uncheckedHashes.length > 0 ? await findMissingHashes(keys.keyId, uncheckedHashes) : [];
 	let uploadedBytes = 0;
 	let done = 0;
 	await forEachLimit(missing, 16, async (sha) => {
-		const body = encrypt(keys, readFileSync(files.get(sha)));
+		const body = freshEncrypted.get(sha) ?? encrypt(keys, readFileSync(files.get(sha)));
+		freshEncrypted.delete(sha);
 		await admin('PUT', `/admin/files/${keys.keyId}/${sha}`, body, 'application/octet-stream');
 		uploadedBytes += body.length;
 		done++;
 		if (done % 1000 === 0) console.log(`  ファイルを上げています: ${done} / ${missing.length}`);
 	});
+	for (const sha of files.keys()) uploadedShas.add(sha);
 	console.log(`ファイルを上げました: ${missing.length} 件・${mb(uploadedBytes)}（R2 にあった ${files.size - missing.length} 件は上げていません）`);
-	for (const part of Object.values(parts)) await admin('PUT', `/admin/parts/${part.sha}`, part.text, 'application/json');
+
+	const partsToUpload = Object.values(parts).filter((part) => !uploadedParts.has(part.sha));
+	await forEachLimit(partsToUpload, 8, async (part) => {
+		await admin('PUT', `/admin/parts/${part.sha}`, part.text, 'application/json');
+		uploadedParts.add(part.sha);
+	});
 	await admin('PUT', `/admin/releases/${encodeURIComponent(version)}`, release);
 	console.log(`版 ${version} を ${release.channel} に出しました`);
 
-	// 4. Sentry のソースマップ（既定は送らずに手順だけ表示）
-	const sentryArgs = [join(repoRoot, 'script', 'upload-sourcemaps.mjs'), '--release', `missririca@${version}`];
-	if (!flag('--sentry')) sentryArgs.push('--dry-run');
-	if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
-	spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' });
+	// 4. Sentry のソースマップ（--sentry 時は失敗したら非ゼロで落とす）
+	if (flag('--sentry')) {
+		const sentryArgs = [
+			join(repoRoot, 'script', 'upload-sourcemaps.mjs'),
+			'--release', `missririca@${version}`,
+			'--sourcemaps-dir', otaSourcemapsDir,
+		];
+		if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
+		const uploaded = spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' });
+		if (uploaded.status !== 0) fail(`Sentry ソースマップのアップロードに失敗しました（終了コード ${uploaded.status}）`);
+	} else {
+		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps && node script/upload-sourcemaps.mjs --release missririca@${version}`);
+	}
+}
+
+async function publish() {
+	const dryRun = flag('--dry-run');
+	const base = serverUrl();
+	const cdnBase = filesBaseUrl();
+	const rawNatives = values('--native').flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
+	const natives = rawNatives.length > 0 ? rawNatives : [JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version];
+	for (const native of natives) {
+		if (!/^\d+\.\d+\.\d+$/.test(native)) fail(`ストアの版の形が違います: ${native}`);
+	}
+	if (natives.length > 1 && value('--version') != null) fail('複数の --native と --version は併用できません');
+	const keys = loadKeys();
+
+	mkdirSync(join(otaDir, 'cache'), { recursive: true });
+	const cachePath = join(otaDir, 'cache', `signatures-${keys.keyId}-${keys.fingerprint.slice(0, 16)}.json`);
+	const cache = existsSync(cachePath) ? JSON.parse(readFileSync(cachePath, 'utf-8')) : {};
+	const uploadedShas = new Set();
+	const uploadedParts = new Set();
+
+	for (const native of natives) {
+		await publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts });
+	}
 }
 
 // ---- 運用 ---------------------------------------------------------------------
@@ -366,6 +480,13 @@ async function config() {
 	}
 }
 
-const commands = { publish, promote: () => changeRelease('promote'), withdraw: () => changeRelease('withdraw'), restore: () => changeRelease('restore'), list, config };
+const commands = {
+	publish: () => withPublishLock(publish),
+	promote: () => withPublishLock(() => changeRelease('promote')),
+	withdraw: () => withPublishLock(() => changeRelease('withdraw')),
+	restore: () => withPublishLock(() => changeRelease('restore')),
+	list,
+	config: () => withPublishLock(config),
+};
 if (commands[command] == null) fail('使い方: node script/ota-publish.mjs publish|promote|withdraw|restore|list|config ...（先頭のコメント参照）');
 await commands[command]().catch((error) => fail(String(error?.message ?? error)));

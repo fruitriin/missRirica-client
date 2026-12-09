@@ -9,7 +9,7 @@
 
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
-| 最高 | - | [0020-codebase-optimization.md](.claude/addf/plans/0020-codebase-optimization.md) | 未着手（2026-12-09 計画作成済み・着手待ち。非 Misskey コード全体の最適化。OTA/Workers は 2.0、ネイティブは release/2.0.4） |
+| 最高 | - | [0020-codebase-optimization.md](.claude/addf/plans/0020-codebase-optimization.md) | 実装済み・デプロイ/確認待ち（2026-12-09。Phase 1〜5 すべて実装・自動テスト/ビルド通過済み。残: Opus レビュー反映、Cloudflare カスタムドメイン設定＆Workers デプロイ、実機確認、不要キャッシュ削除判断） |
 | 最高 | 5 | [0014-store-release-preparation.md](.claude/addf/plans/0014-store-release-preparation.md) | 実装中（2026-12-03。プライバシーマニフェスト・ポリシー同梱と公開・Capacitor 9（targetSdk 37）・ストア文面の下書き済み。残: 審査アカウントとメモ、スクリーンショット、ストア入力、AAB の内部テスト提出、R8 の実機確認） |
 | 最高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し（misskey-dev の表示バージョン・dev2 でマルチサーバー）、加工 v1、フィーチャー グラフィック、掲載後の追跡） |
 | 高 | - | [0017-self-hosted-live-update.md](.claude/addf/plans/0017-self-hosted-live-update.md) | 実装済み・マージ待ち（2026-12-04。ブランチ feat/live-update。更新サーバー・配信スクリプト・シェルの組み込み・variant の判定の表のデータ化を iOS シミュレータで確認。残: Cloudflare のデプロイと本番の鍵（オーナー確認）、Android と実機の確認、項目 6） |
@@ -20,7 +20,7 @@
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 要書き直し（2026-12-03。不一致報告の収集は Sentry（Plan 0013、server_version ごとの issue）で置き換え済み。残る「同梱更新チケットの週次自動起票」だけに計画を書き直す） |
 | 高 | - | [0019-first-login-fork-via-ota.md](.claude/addf/plans/0019-first-login-fork-via-ota.md) | 実装済み・OTA 待ち（2026-12-06。署名付きの規則・早めの /check・取得の順番待ち・進み具合の表示。iOS シミュレータで確認。残: OTA で配ったあとの本番での確認） |
 | 高 | - | （Plan なし。前提の Plan 0019 は実装済み） | 実装済み・2.0.4 で出す（2026-12-07。ストアのビルドは `npm run sync:store` で 2026.11.1・io・mistems だけを同梱〔script/bundled-variants.json〕。www 984MB → 182MB。iOS シミュレータで同梱に無い 2026.10.1 を OTA から取って開くことを確認。残: 2.0.4 の審査の前に `--native 2.0.4` の OTA を production に出す） |
-| 中 | - | [0022-ota-delta-and-delivery-redesign.md](.claude/addf/plans/0022-ota-delta-and-delivery-redesign.md) | 未着手（2026-12-09 起案。Plan 0020 に無い残り: fork のチャンク名の連鎖をなくす・言語ごとの配信・fluent 絵文字の後取り・variant のビルドの短縮） |
+| 中 | - | [0022-ota-delta-and-delivery-redesign.md](.claude/addf/plans/0022-ota-delta-and-delivery-redesign.md) | 一部着手（2026-12-09。項目 4 の frontend のみビルドを `script/lib/build-checked-out-flavor.fish` に組み込み済み。残: 項目 1〜3 はオーナー方針確認後に着手） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工。ソースマップ着手時に合わせて行う） |
 | 低 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 保留（2026-12-04 起案。Cluckey〔mkkey.net、Calckey 系・Misskey 13 相当〕への対応。オーナー判断で対応しない。Sentry に Cluckey 由来の失敗が溜まってきたら見直す） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（Plan 0001 品質ゲートからの切り出し。ADDF 本体への contribution 3件（項目3 は Plan 0002 品質ゲートで追記）） |

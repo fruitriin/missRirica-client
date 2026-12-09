@@ -10,7 +10,6 @@
 // 残すもの: is_alive かつ suspension_state === 'none' のサーバーの host・name・users_count・version だけ
 // （説明文などの HTML は入れない）。ユーザー数の多い順に並べる。
 
-/* global AbortSignal, Buffer, fetch, setTimeout */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

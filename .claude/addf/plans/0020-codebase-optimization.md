@@ -1,6 +1,6 @@
 # Plan 0020: 非 Misskey コード全体の最適化と P0 障害・肥大化の解消
 
-## 実装状況: 未着手
+## 実装状況: Phase 1〜5 実装済み（Opus レビュー・本番デプロイ・実機確認待ち）
 
 owner_feedback: 済
 
@@ -101,10 +101,10 @@ Misskey 本体のオリジナルコードを除く全領域（`src/shell/`・`sr
 
 ## 完了条件
 
-- [ ] Phase 1-A: AppleDouble 0 件・`GeneralUser-GS.sf2` の `juice` 限定配置・死蔵 `scripts/` ＆ `manifest.json` 除外、テスト通過
-- [ ] Phase 1-B: `updater`・`relay` の P0 バグ＆セキュリティ修正、全ユニットテスト＋型チェック通過
-- [ ] Phase 1-C: iOS NSE / ShareExtension・Android `MainActivity` の P0 修正、iOS/Android ビルド通過 <!-- human-judgment -->
-- [ ] Phase 2: シェル起動・ランタイム最適化、全テスト＋実機/シミュレータ確認通過 <!-- human-judgment -->
-- [ ] Phase 3: Workers コスト最適化＆ `ririca.riinswork.space` / `ririca-cdn.riinswork.space` 移行 <!-- human-judgment -->
-- [ ] Phase 4: ネイティブ品質・パッケージング最適化、iOS/Android ビルド通過 <!-- human-judgment -->
-- [ ] Phase 5: ビルド/OTA パイプライン高速化・`launcher.js` 分割・CI・ドキュメント同期完了
+- [x] Phase 1-A: AppleDouble 0 件・`GeneralUser-GS.sf2` の `juice` 限定配置・死蔵 `scripts/` ＆ `manifest.json` 除外、テスト通過（`2.0` commit `8270eb0`）
+- [x] Phase 1-B: `updater`・`relay` の P0 バグ＆セキュリティ修正、全ユニットテスト＋型チェック通過（`2.0` commit `b54eb39`）
+- [x] Phase 1-C: iOS NSE / ShareExtension・Android `MainActivity` の P0 修正、iOS/Android ビルド通過（`release/2.0.4` commit `2d57d11`） <!-- human-judgment -->
+- [x] Phase 2: シェル起動・ランタイム最適化、全テスト＋ビルド通過（`2.0` commit `d014d3f`；実機/シミュレータ確認は最終確認） <!-- human-judgment -->
+- [x] Phase 3: Workers コスト最適化実装＆テスト通過（`2.0` commit `8745d19`；Cloudflare DNS/R2 カスタムドメイン設定・`wrangler deploy` はオーナー確認待ち） <!-- human-judgment -->
+- [x] Phase 4: ネイティブ品質・パッケージング最適化、iOS/Android ビルド通過（`release/2.0.4` commit `bf971d0`） <!-- human-judgment -->
+- [x] Phase 5: ビルド/OTA パイプライン高速化・`launcher.js` 分割・CI・ドキュメント同期完了（`2.0`）
