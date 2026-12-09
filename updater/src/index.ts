@@ -299,12 +299,29 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 		index.sort(compareVersions);
 		await env.UPDATER.put(`releases:${release.native}`, JSON.stringify(index));
 	}
-	// /check 用の非正規化キャッシュ（最新 RECENT_RELEASES 件）を更新して N+1 KV 読み出しを解消する
-	const recentVersions = index.slice(-RECENT_RELEASES);
-	const loaded = await Promise.all(
-		recentVersions.map((v) => (v === release.version ? Promise.resolve(release) : loadRelease(env, v))),
-	);
-	const recent = loaded.filter((r): r is Release => r != null);
+	// /check 用の非正規化スナップショット（最新 RECENT_RELEASES 件）を更新する。
+	// 個別キーを毎回読み直すと KV の最終的整合性（最大 60 秒）で古い withdrawn=false 等を焼き戻す恐れがあるため、
+	// 既存の recent:<native> を土台に変更した 1 件だけを差し替える（初回移行時のみ個別キーから構築）
+	const existing = await env.UPDATER.get(`recent:${release.native}`, 'json');
+	let recent: Release[];
+	if (Array.isArray(existing)) {
+		const byVersion = new Map<string, Release>();
+		for (const item of existing) {
+			if (item != null && typeof item === 'object' && typeof (item as Release).version === 'string') {
+				byVersion.set((item as Release).version, item as Release);
+			}
+		}
+		byVersion.set(release.version, release);
+		recent = [...byVersion.values()]
+			.sort((a, b) => compareVersions(a.version, b.version))
+			.slice(-RECENT_RELEASES);
+	} else {
+		const recentVersions = index.slice(-RECENT_RELEASES);
+		const loaded = await Promise.all(
+			recentVersions.map((v) => (v === release.version ? Promise.resolve(release) : loadRelease(env, v))),
+		);
+		recent = loaded.filter((r): r is Release => r != null);
+	}
 	await env.UPDATER.put(`recent:${release.native}`, JSON.stringify(recent));
 }
 
@@ -346,9 +363,10 @@ async function handleAdmin(request: Request, url: URL, env: Env, parts: string[]
 			await env.BUCKET.put(`files/${a}/${b}`, data);
 			return json(200, { ok: true });
 		}
-		// 暗号化済みファイルはハッシュ検証をしないため RAM に溜めず R2 へ直接ストリームする
+		// 暗号化済みファイルはハッシュ検証をしないため、Content-Length があるときは RAM に溜めず直接ストリームする
 		if (request.body == null) return json(400, { error: 'bad_request', message: 'body required' });
-		await env.BUCKET.put(`files/${a}/${b}`, request.body);
+		const hasLength = request.headers.get('Content-Length') != null;
+		await env.BUCKET.put(`files/${a}/${b}`, hasLength ? request.body : await request.arrayBuffer());
 		return json(200, { ok: true });
 	}
 	if (kind === 'parts' && request.method === 'PUT' && isSha256(a)) {

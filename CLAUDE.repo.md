@@ -286,6 +286,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `notifyAppReady()` を呼ぶ。呼べないまま appReadyTimeout（20 秒）が過ぎると前の版へ戻り、端末はその版を取り直さない。
   variant の起動の失敗（boot.js のエラー表示）では、救済画面に「アプリに同梱の版に戻す」も出る。
   配った版に問題があれば `withdraw <版名> --remote`（端末は前の版を取り直す。戻す先が無ければ裏に回ったときに同梱の版へ戻る）。
+  KV は最終的整合性（最大 60 秒）のため、**`withdraw` の直後 60 秒間は同じ native 向けの `publish` / `promote` を重ねないこと**。
+  `--cdn`（R2 カスタムドメイン直配信）へ切り替える場合は、R2 バケット側に CORS 設定を入れ、実機の iOS・Android で OTA 取得を確かめてから有効にする。
   利用者側の逃げ道は 3 本指の診断の「同梱の版に戻す」
 - **緊急停止**: `config --pause --remote`（全端末への配信を止める。再開は `--resume`）
 - **ストアの更新のお知らせ**（2026-12-05）: `config --store ios:2.0.3 --remote`（Android は `android:2.0.3`）で、

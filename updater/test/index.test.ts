@@ -269,6 +269,20 @@ describe('版の読み込み', () => {
 		expect(res.headers.get('Content-Length')).toBe('5');
 		expect(res.headers.get('Cache-Control')).toContain('immutable');
 	});
+	it('saveRelease は既存の recent:<native> を土台に 1 件だけ差し替え、他版の個別キーを読み直さない', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.20261204.1', { channel: 'production' });
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.20261204.1/withdraw', undefined, adminToken);
+		// KV の最終的整合性で古い個別キーが withdrawn:false のまま見えた状況を再現する
+		const staleIndividual = JSON.parse((await env.UPDATER.get('release:2.0.1+ota.20261204.1'))!);
+		staleIndividual.withdrawn = false;
+		await env.UPDATER.put('release:2.0.1+ota.20261204.1', JSON.stringify(staleIndividual));
+		// 版 2 を publish しても、recent:<native> 上の版 1 の withdrawn:true が古い個別キーで上書きされないこと
+		await publish(env, adminToken, '2.0.1+ota.20261204.2', { channel: 'beta' });
+		const recent = (await env.UPDATER.get('recent:2.0.1', 'json')) as Array<{ version: string; withdrawn: boolean }>;
+		expect(recent.find((r) => r.version === '2.0.1+ota.20261204.1')?.withdrawn).toBe(true);
+		expect(recent.find((r) => r.version === '2.0.1+ota.20261204.2')?.withdrawn).toBe(false);
+	});
 });
 
 describe('/files', () => {

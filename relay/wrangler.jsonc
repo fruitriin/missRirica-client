@@ -4,7 +4,7 @@
 	"name": "missririca-push-relay",
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-01",
-	"limits": { "cpu_ms": 10000 },
+	// 注: limits.cpu_ms は Workers Paid プラン専用のため Free プラン互換で指定しない（現行の既定上限で稼働中）
 	"kv_namespaces": [
 		{ "binding": "SUBS", "id": "4d8177d729694de983652dc0301adbac" }
 	],
