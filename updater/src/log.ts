@@ -20,6 +20,7 @@ const ALLOWED = [
 	'reason',
 	'status',
 	'variants',
+	'langs',
 	'files',
 	'bytes',
 	'sha',

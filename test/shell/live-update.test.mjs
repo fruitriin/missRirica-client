@@ -70,6 +70,7 @@ const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) 
 await settle();
 
 beforeEach(() => {
+	lu.resetInfoCachesForTest();
 	store.clear();
 	state.bundles = [{ id: 'builtin', version: '2.0.4', status: 'success' }];
 	state.current = 'builtin';

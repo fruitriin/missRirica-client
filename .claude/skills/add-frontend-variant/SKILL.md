@@ -27,7 +27,7 @@ git show <base-ref>:package.json | grep -E '"version"|"packageManager"'
 ### 2. 統合
 
 ```bash
-fish script/integrate-tag-flavor.sh <flavor> <base-ref>   # タグなら <flavor> のみ
+fish script/ririca-統合.sh --base <base-ref> --flavor <flavor>
 ```
 
 - 既知コンフリクト（store-compliance の visitor 2〜4 ファイル、token-signin の MkVisitorDashboard）は

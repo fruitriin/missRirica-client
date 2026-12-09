@@ -10,6 +10,13 @@ export default [
 			globals: {
 				console: 'readonly',
 				process: 'readonly',
+				Buffer: 'readonly',
+				fetch: 'readonly',
+				URL: 'readonly',
+				URLSearchParams: 'readonly',
+				setTimeout: 'readonly',
+				clearTimeout: 'readonly',
+				AbortSignal: 'readonly',
 			},
 		},
 	},

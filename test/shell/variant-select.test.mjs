@@ -1,6 +1,5 @@
 // variant の判定を表（script/variant-rules.json）に移しても、結果が前の実装と変わらないことを確かめる
 // （Plan 0017 項目 7）。実行: npm test
-/* global URL */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -134,6 +133,7 @@ test('2026-12-06 に足した fork 10 本と io の新しい版の文字列を�
 	const names = [...ALL, 'yami', 'shrimpia', 'maniakey', ...forks];
 	const cases = [
 		['2025.4.1-nijimiss.7', 'nijimiss'],
+		['2026.7.0-nijimiss.1-3c4e5da419', 'nijimiss'],
 		['2026.10.1-ikaskey', 'ikaskey'],
 		['2026.11.0-mashiro.9', 'mashiro'],
 		['2026.11.1-hanami.1', 'hanami'],
@@ -263,4 +263,20 @@ test('2026-12-07: 古いシェルの判定（match の行だけを見る）は�
 	for (const v of ['2026.3.2', '2026.11.1', '2024.10.1-taiyme.3', '2026.11.1-resonite-love.16']) {
 		assert.equal(recommendVariant(v, shipped, ALL), recommendVariant(v, table.rules, ALL), v);
 	}
+});
+
+test('2026-12-08: 本家 2025.12.2 の variant（misskey.cloud）を近い版として選ぶ', () => {
+	const names = [...ALL, '2025.12.2'];
+	// misskey.cloud は 2025.12.2。repositoryUrl は fedibird/misskey だが規則は無いので、本家の近い版で選ぶ
+	assert.equal(recommendVariant('2025.12.2', shipped, names, 'https://github.com/fedibird/misskey'), '2025.12.2');
+	assert.equal(recommendVariant('2025.12.2', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2025.12.0', table.rules, names), '2025.12.2');
+	// 2026.1 は 2025.12 から 1 か月・2026.3 から 2 か月。2026.2 は 2026.3 から 1 か月
+	assert.equal(recommendVariant('2026.1.0', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2026.2.0', table.rules, names), '2026.3.2');
+	// 2026.3.2 より古い版は 2025.12.2 へ（以前は 2026.3.2 に落ちていた）
+	assert.equal(recommendVariant('2024.11.0', table.rules, names), '2025.12.2');
+	assert.equal(recommendVariant('2025.4.1', table.rules, names), '2025.12.2');
+	// 同梱に無い端末（2.0.4 のストア版など、OTA を取れていないとき）は今までどおり 2026.3.2
+	assert.equal(recommendVariant('2025.12.2', table.rules, ALL), '2026.3.2');
 });

@@ -37,6 +37,14 @@ describe('decryptWebPush', () => {
 		tampered[tampered.length - 1] ^= 0xff;
 		await expect(decryptWebPush(tampered, uaPrivateJwk(), b64urlDecode(AUTH_SECRET))).rejects.toThrow();
 	});
+
+	it('16KB を超える本文と 18 未満の recordSize を拒む', async () => {
+		const oversized = new Uint8Array(16 * 1024 + 1);
+		await expect(decryptWebPush(oversized, uaPrivateJwk(), b64urlDecode(AUTH_SECRET))).rejects.toThrow('message too large');
+		const badRs = b64urlDecode(MESSAGE);
+		new DataView(badRs.buffer, badRs.byteOffset + 16, 4).setUint32(0, 17);
+		await expect(decryptWebPush(badRs, uaPrivateJwk(), b64urlDecode(AUTH_SECRET))).rejects.toThrow('invalid record size');
+	});
 });
 
 describe('generateSubscriptionKeys', () => {

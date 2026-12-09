@@ -122,6 +122,55 @@ test('Misskey の API のエラーのうち ALREADY_* は送らず、PERMISSION_
 	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'PERMISSION_DENIED']);
 });
 
+test('起動から API がまだ 1 件も成功していない間の通信の失敗（MISSRIRICA-4Q の形）は送らず、成功のあと・起動の前は送る', () => {
+	const make = () => {
+		const event = rejection('TypeError', 'Load failed (nijimiss.moe)', [frame('app:///vite/nijimiss/a.js', 'Ce')]);
+		event.tags = { ...event.tags, variant: 'nijimiss', server_host: 'nijimiss.moe', token_kind: 'miauth' };
+		event.breadcrumbs = [{ category: 'fetch', data: { url: 'https://nijimiss.moe/api/i', method: 'POST' } }];
+		return event;
+	};
+	const hint = { originalException: new TypeError('Load failed (nijimiss.moe)') };
+	// 起動直後は前面に戻った時刻が無い（msSinceForeground: null）
+	const fresh = { online: true, visibilityState: 'visible', msSinceForeground: null };
+	assert.equal(shapeEvent(make(), hint, env({ foreground: fresh, apiState: { booting: true, apiSucceeded: false } })), null);
+	const after = shapeEvent(make(), hint, env({ foreground: fresh, apiState: { booting: true, apiSucceeded: true } }));
+	assert.deepEqual(after.fingerprint, ['network', 'nijimiss.moe', 'nijimiss']);
+	assert.notEqual(shapeEvent(make(), hint, env({ foreground: fresh, apiState: { booting: false, apiSucceeded: false } })), null);
+	assert.notEqual(shapeEvent(make(), hint, env({ foreground: fresh })), null);
+});
+
+test('API がまだ成功していなくても、起動エラーの報告と通信の失敗以外のエラーは送る', () => {
+	const noApi = { apiState: { booting: true, apiSucceeded: false } };
+	const boot = { level: 'error', environment: 'ios', message: '起動エラー', fingerprint: ['boot-error', 'network', 'nijimiss'], tags: { ...TAGS, kind: 'boot-error' } };
+	assert.equal(shapeEvent(boot, undefined, env(noApi)).tags.kind, 'boot-error');
+	const screen = rejection('TypeError', "Cannot read properties of null (reading 'id')", [frame('app:///vite/mistems/ja-JP/a.js', 'f')]);
+	assert.notEqual(shapeEvent(screen, { originalException: new TypeError("Cannot read properties of null (reading 'id')") }, env(noApi)), null);
+	const denied = { code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838', kind: 'permission', message: 'Your app does not have the necessary permissions to use this endpoint.' };
+	const api = rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message', [], { synthetic: true });
+	assert.equal(shapeEvent(api, { originalException: denied }, env(noApi)).tags.kind, 'api');
+});
+
+test('MiAuth・手入力のトークンで /api/admin/ が PERMISSION_DENIED（MISSRIRICA-31 の形）は送らず、native のトークンと /api/admin/ 以外は送る', () => {
+	const denied = { code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838', kind: 'permission', message: 'Your app does not have the necessary permissions to use this endpoint.' };
+	const make = (tokenKind, path) => {
+		const event = rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message', [], { synthetic: true });
+		event.tags = { ...event.tags, server_host: 'misskey.bakedmochacha.net', token_kind: tokenKind };
+		event.breadcrumbs = [
+			{ category: 'fetch', data: { url: 'https://misskey.bakedmochacha.net/api/i/registry/get-all', method: 'POST', status_code: 200 } },
+			{ category: 'fetch', data: { url: `https://misskey.bakedmochacha.net${path}`, method: 'POST', status_code: 403 } },
+		];
+		return event;
+	};
+	// 判定ごとに別の reason を渡す（同じ reason の 2 回目は送らない仕組みに当たらないように）
+	assert.equal(shapeEvent(make('miauth', '/api/admin/abuse-user-reports'), { originalException: { ...denied } }, env()), null);
+	assert.equal(shapeEvent(make('manual', '/api/admin/abuse-user-reports'), { originalException: { ...denied } }, env()), null);
+	const native = shapeEvent(make('native', '/api/admin/abuse-user-reports'), { originalException: { ...denied } }, env());
+	assert.equal(native.tags.api_endpoint, '/api/admin/abuse-user-reports');
+	assert.deepEqual(native.fingerprint, ['misskey-api-error', 'PERMISSION_DENIED']);
+	const other = shapeEvent(make('miauth', '/api/clips/favorite'), { originalException: { ...denied } }, env());
+	assert.equal(other.tags.api_endpoint, '/api/clips/favorite');
+});
+
 test('シミュレータ・エミュレータからの報告は送らない', () => {
 	const event = { ...rejection('TypeError', 'x', []), contexts: { device: { simulator: true } } };
 	assert.equal(shapeEvent(event, { originalException: new TypeError('x') }, env()), null);

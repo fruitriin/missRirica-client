@@ -39,14 +39,20 @@ export function repeatKey(event) {
 	return typeof message === 'string' ? `msg|${message}` : null;
 }
 
+const MAX_REPEAT_KEYS = 256;
+
 /** ページの読み込みごとの数え。allow(event) が false なら送らない */
-export function createRepeatLimiter(limit = REPEAT_LIMIT) {
+export function createRepeatLimiter(limit = REPEAT_LIMIT, maxKeys = MAX_REPEAT_KEYS) {
 	const counts = new Map();
 	return {
 		allow(event) {
 			if (isRepeatExempt(event)) return true;
 			const key = repeatKey(event);
 			if (key == null) return true;
+			if (!counts.has(key) && counts.size >= maxKeys) {
+				const oldest = counts.keys().next().value;
+				if (oldest !== undefined) counts.delete(oldest);
+			}
 			const n = (counts.get(key) ?? 0) + 1;
 			counts.set(key, n);
 			return n <= limit;

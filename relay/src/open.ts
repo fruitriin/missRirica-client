@@ -45,12 +45,16 @@ function idPath(prefix: string, id: unknown): string | null {
  * Misskey の push ペイロード（復号済み JSON 文字列）から、タップで開くパスを返す。
  * 通知を表示しない種類（readAllNotifications）や壊れたペイロードは null
  */
-export function resolveOpenPath(payloadJson: string): string | null {
+export function resolveOpenPath(payloadJson: string, preParsed?: unknown): string | null {
 	let parsed: { type?: unknown; body?: Record<string, unknown> } | null;
-	try {
-		parsed = JSON.parse(payloadJson);
-	} catch {
-		return null;
+	if (preParsed !== undefined) {
+		parsed = (preParsed != null && typeof preParsed === 'object') ? preParsed as { type?: unknown; body?: Record<string, unknown> } : null;
+	} else {
+		try {
+			parsed = JSON.parse(payloadJson);
+		} catch {
+			return null;
+		}
 	}
 	const body = parsed?.body;
 	if (body == null || typeof body !== 'object') return null;
@@ -74,9 +78,10 @@ export function resolveOpenPath(payloadJson: string): string | null {
 }
 
 /** 受け取ったユーザーの id（push ペイロード最上位の userId）。無ければ null */
-export function extractReceiverId(payloadJson: string): string | null {
+export function extractReceiverId(payloadJson: string, preParsed?: unknown): string | null {
 	try {
-		const userId = JSON.parse(payloadJson)?.userId;
+		const obj = preParsed !== undefined ? (preParsed as { userId?: unknown } | null) : JSON.parse(payloadJson);
+		const userId = obj?.userId;
 		return typeof userId === 'string' && SAFE_ID.test(userId) ? userId : null;
 	} catch {
 		return null;

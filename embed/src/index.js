@@ -87,7 +87,12 @@ function text(status, body) {
 }
 
 export function handle(request) {
-	if (request.method !== 'GET' && request.method !== 'HEAD') return text(405, 'method not allowed');
+	if (request.method !== 'GET' && request.method !== 'HEAD') {
+		return new Response('method not allowed', {
+			status: 405,
+			headers: { ...COMMON_HEADERS, Allow: 'GET, HEAD', 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+		});
+	}
 	const url = new URL(request.url);
 	if (url.pathname === '/health') return text(200, 'ok');
 	const src = youtubeEmbedUrl(url);

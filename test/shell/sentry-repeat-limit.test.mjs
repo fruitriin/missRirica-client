@@ -31,3 +31,14 @@ test('起動エラー・版の不一致・テスト送信・フィードバッ�
 	const limiter = createRepeatLimiter(1);
 	for (let i = 0; i < 4; i++) assert.equal(limiter.allow({ message: 'm', tags: { kind: 'version-mismatch' } }), true);
 });
+
+test('異なるエラーが大量に出ても内部 Map の件数が上限を超えない', () => {
+	const limiter = createRepeatLimiter(1, 3);
+	assert.equal(limiter.allow({ message: 'a' }), true);
+	assert.equal(limiter.allow({ message: 'b' }), true);
+	assert.equal(limiter.allow({ message: 'c' }), true);
+	// 上限 3 に達した状態で 4 件目を入れると最古の 'a' が押し出される
+	assert.equal(limiter.allow({ message: 'd' }), true);
+	assert.equal(limiter.allow({ message: 'a' }), true);
+	assert.equal(limiter.allow({ message: 'c' }), false);
+});

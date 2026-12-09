@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+    branches: ['2.0', 'release/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install root dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Lint and test shell/scripts
+        run: |
+          npm run lint
+          npm test
+
+      - name: Test and typecheck updater
+        working-directory: updater
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+
+      - name: Test and typecheck relay
+        working-directory: relay
+        run: |
+          npm ci
+          npm test
+          npm run typecheck
+
+      - name: Test embed
+        working-directory: embed
+        run: npm test

@@ -8,7 +8,7 @@
 		{ "match": "-yami-", "variant": "yami", "note": "yamisskey-dev/yamisskey（やみすきー yami.ski。例: 2026.11.1-yami-1.9.41）" },
 		{ "match": "[.-]sh[.-]\\d", "variant": "shrimpia", "note": "shrimpia/misskey（シュリンピア帝国 mk.shrimpia.network。例: 2026.11.1.sh-1、旧 2026.7.0-sh.1）" },
 		{ "match": "-MA([.\\d-]|$)", "variant": "maniakey", "note": "Otaku-Social/maniakey（Maniakey Homes maniakey.homes。例: 2026.9.1-MA）" },
-		{ "match": "-nijimiss\\.", "variant": "nijimiss", "note": "TeamNijimiss/misskey（にじみす nijimiss.moe。2025.4.1 ベースの旧い版で、起動の手前は script/legacy-frontend-loader.mjs が用意する。例: 2025.4.1-nijimiss.7-13fa15e96a）" },
+		{ "match": "-nijimiss\\.", "variant": "nijimiss", "note": "TeamNijimiss/misskey の nijimiss（にじみす nijimiss.moe。例: 2026.7.0-nijimiss.1-3c4e5da419。2026-12-08 に 2026.7.0 ベースへ作り直した。MisskeyIO の host を取り込んでいるので、io と同じメール登録必須のバナーの手直しを統合ブランチに積んでいる。旧 2025.4.1-nijimiss.7 も当たる）" },
 		{ "match": "-ikaskey([.\\d-]|$)", "variant": "ikaskey", "note": "sasagar/misskey（いかすきー ikaskey.bktsk.com。例: 2026.10.1-ikaskey）" },
 		{ "match": "-mashiro\\.", "variant": "mashiro", "note": "AyumuNekozuki/misskey の main_mashiro-site（mi.mashiro.site。例: 2026.11.0-mashiro.9）" },
 		{ "match": "-hanami\\.", "variant": "hanami", "note": "hanamisskey/misskey（はなみすきー misskey.flowers。例: 2026.11.1-hanami.29936+2b22843f33。standalone では独自の LP の代わりに本家の入口を出す手直しと、版を hanami の名乗り〔-hanami.<コミット数>〕に合わせるコミットを統合ブランチに積んでいる）" },

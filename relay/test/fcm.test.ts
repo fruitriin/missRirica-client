@@ -244,3 +244,12 @@ describe('notificationGroupKey（Android の tag・iOS の thread-id）', () => 
 		expect(notificationGroupKey('not json')).toBeNull();
 	});
 });
+
+describe('displayNameOf 空文字フォールバック', () => {
+	it('name が空文字や空白のみのときは @username を使う', () => {
+		const res = buildNotification(wrap({ type: 'mention', user: { name: '', username: 'foo' }, note: { text: 'hi' } }));
+		expect(res.title).toBe('@fooからのメンション');
+		const ws = buildNotification(wrap({ type: 'mention', user: { name: '   ', username: 'bar' }, note: { text: 'hi' } }));
+		expect(ws.title).toBe('@barからのメンション');
+	});
+});

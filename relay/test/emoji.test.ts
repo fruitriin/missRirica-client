@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { parseReaction, resolveNotificationImage, twemojiUrl, type EmojiCache } from '../src/emoji';
+import { clearEmojiL1Cache, parseReaction, resolveNotificationImage, twemojiUrl, type EmojiCache } from '../src/emoji';
 
 const reactionPayload = (reaction: string) =>
 	JSON.stringify({ type: 'notification', body: { type: 'reaction', reaction } });
@@ -14,6 +14,7 @@ function memoryCache(initial: Record<string, string> = {}): EmojiCache & { store
 }
 
 afterEach(() => {
+	clearEmojiL1Cache();
 	vi.unstubAllGlobals();
 });
 
@@ -82,7 +83,7 @@ describe('resolveNotificationImage', () => {
 		expect(url).toBe('https://example.com/files/cached.png');
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
-	it('解決失敗は負キャッシュして null', async () => {
+	it('解決失敗（404）は負キャッシュして null、一時障害（502 等）は負キャッシュしない', async () => {
 		const fetchMock = vi.fn(async () => new Response('not found', { status: 404 }));
 		vi.stubGlobal('fetch', fetchMock);
 		const cache = memoryCache();
@@ -91,6 +92,11 @@ describe('resolveNotificationImage', () => {
 		// 2回目はキャッシュで即 null
 		expect(await resolveNotificationImage(reactionPayload(':gone:'), 'https://example.com', cache)).toBeNull();
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+
+		const failMock = vi.fn(async () => new Response('bad gateway', { status: 502 }));
+		vi.stubGlobal('fetch', failMock);
+		expect(await resolveNotificationImage(reactionPayload(':flaky:'), 'https://example.com', cache)).toBeNull();
+		expect(cache.store.has('emoji:https://example.com:flaky')).toBe(false);
 	});
 	it('添付画像があればアバターより優先する（サムネイル優先・閲覧注意と画像以外は飛ばす）', async () => {
 		const payload = (files: unknown[]) => JSON.stringify({ type: 'notification', body: {
@@ -145,5 +151,12 @@ describe('resolveNotificationImage（チャット・アンテナ）', () => {
 	});
 	it('readAllNotifications など画像の無い種類は null', async () => {
 		expect(await resolveNotificationImage(JSON.stringify({ type: 'readAllNotifications' }), 'https://example.com', memoryCache())).toBeNull();
+	});
+	it('不正な instanceUrl でも例外にせず null を返す', async () => {
+		expect(await resolveNotificationImage(reactionPayload(':igyo:'), 'not-a-url', memoryCache())).toBeNull();
+	});
+	it('平文 http の画像 URL は採用しない', async () => {
+		const payload = JSON.stringify({ type: 'notification', body: { type: 'mention', user: { avatarUrl: 'http://example.com/avatar.webp' } } });
+		expect(await resolveNotificationImage(payload, 'https://example.com', memoryCache())).toBeNull();
 	});
 });

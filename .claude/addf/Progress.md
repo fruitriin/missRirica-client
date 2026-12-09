@@ -1086,3 +1086,62 @@ OTA（--native 2.0.3 / 2.0.2、版 .20261207.5）はオーナーの了承後。2
 投稿フォームのサーバーアイコンの OTA は軽微なのでまだ出さない。明日 Sentry を見て修正が多ければ一緒に出す。
 **次の自分へ**: share-timeline はシェルの新機能（ストア経由）なので、2.0.2/2.0.3 向け OTA を 2.0 から出す間は 2.0 に混ぜない。
 2.0.4 の作業（share-timeline のマージ・OTA 取得失敗の対策）は release/2.0.4 ブランチで進め、2.0 は OTA の修正用に保つ案をオーナーに出した。
+
+##### 2026-12-08 01:50 — release/2.0.4 の worktree と OTA 取得失敗の対策
+**やったこと**: worktree `../missRirica-client-wt-2.0.4`（ブランチ release/2.0.4）を作り、feat/share-timeline をマージ（8ef105fff8。launcher.js の installEmbedRewrite との衝突は両方残し）。
+OTA 取得失敗の対策をサブエージェントが実装（afda8755ff シェル: 取得済みの版の拾い直し・otaFailed の期限 24h/3d/7d/打ち切り・Sentry の kind:ota、3402fa7b29 updater の Workers Logs。未デプロイ）。
+レビュー（Critical/High なし）の M1（15 分超の取得中バンドルを片付けが消す）・L1〜L5 を同じサブエージェントが修正中。
+2.0 側ではサーバーアイコン 8px 重ね（fork 06aeb5ec87）の 30 本反映を別のサブエージェントが実行中。OTA は保留（明日 Sentry を見て判断）。
+**次の自分へ**: 修正の報告を確かめる → 実機（iOS シミュレータ・Android エミュレータ）で拾い直しを確認 → updater のデプロイはオーナー了承後。
+2.0.4 のリリース手順は CLAUDE.repo.md「同梱を絞る」（--native 2.0.4 の OTA を先に production、hold、公開直前に unhold）。release/2.0.4 は 2.0 にマージしてから組む。
+**気になっていること**: worktree の node_modules・updater/node_modules は共有チェックアウトへのシンボリックリンク（コミットしない）
+
+##### 2026-12-08 02:30 — サーバーアイコン 8px 重ねの反映が完了・OTA 取得失敗の対策のレビュー修正も完了
+**やったこと**: fork 06aeb5ec87（stacked: アバターの左にサーバーアイコン、中心線をそろえて 8px 重ね）を 30 本に cherry-pick・ビルド・force push、
+build:shell（30 variant）まで。手で解いたのは io・signalsky・tempura・nijimiss（rerere 記録済み）。390 幅で shrimpia・io・mistems の送信ボタンの右端 366 ≤ フォーム 374、
+nijimiss はボタンが 50px 固定のため × との間が 3px。撮影は .playwright-mcp/stack-*-390-full-top-x3.png。dev1 の台帳は自動に戻し、dev-server は停止済み。
+release/2.0.4 は 063bc57926（レビューの M1・L1〜L5）と 76d1ce4d8e（knowhow）まで。test 258・lint・updater 49 件 OK。
+**次の自分へ**: OTA .20261207.5 は保留（明日 Sentry を見て、修正が多ければ一緒に出す）。updater の Workers Logs のデプロイはオーナーの了承待ち。
+OTA 取得失敗の対策は実機（シミュレータ・エミュレータ）で未確認: 取得中のリロードで `[ota] next {"how":"adopt"}`、Android の容量不足で kind:ota のイベント。
+**気になっていること**: なし
+
+##### 2026-12-08 11:30 — Sentry 15 件の整理・にじみすの variant を 2026.7.0 で作り直し（8fa9dd49db）
+**やったこと**: 監視セッション経由の Sentry 報告をサブエージェントで調査（生データ scratchpad/sentry-1208/）。オーナー「進めて」で、解決 4Q・4W・M・19（M・19 は --in 2.0.3+ota.20261207.4）、
+アーカイブ 4T・4P・4N・42・4S・4M、3N は --until auto。4V・4K・27 はそのまま。にじみす（2026.7.0-nijimiss.1、ベース 3c4e5da419）で variant を作り直し、
+fork の ririca-main-nijimiss d86972d239・base-nijimiss を push。新ベースは io の host を取り込んでいてメール登録必須のバナーが出るため、io の a4690fd0c1 を積んだ（build-all-flavors.sh の注記に追加）。
+legacy-frontend-loader は新しい版では何もしない（版の形で自動判定）。ソースマップも出た。www は 30 variant で組み直し済み、test 231・lint OK。
+**次の自分へ**: OTA .20261207.5（サーバーアイコン＋にじみす）はオーナー判断待ち。配ったら 4R を --in で解決し、ソースマップを送る。
+未回答の提案: misskey.cloud 用の本家 2025.12.2 variant（22）、通信失敗のフィルタ 2 つ、CherryPick の扱い。
+**気になっていること**: にじみすの /notes/<id>.json はネイティブ通信の経路に乗るはずだが、アプリ上では未確認
+
+##### 2026-12-08 — OTA 2.0.2+ota.20261208.1 / 2.0.3+ota.20261208.1 を production に
+**やったこと**: 本家 2025.12.2 の variant（c4ba8f1e02、misskey.cloud 向け）、Sentry に送らない条件 2 つ（55d2393188: 起動直後で API が未成功の間の通信の失敗・MiAuth/手入力の /api/admin/ の PERMISSION_DENIED）、
+絵文字の一覧の GET が通信の失敗か 405 なら POST で取り直す（2651edbfa9・23e1a3895a。yodangang.express は nginx が GET /api/emojis を作り置きのファイルで返し ACAO が付かず起動できなかった）。
+オーナー「ota配布しよ」で、サーバーアイコン・にじみす 2026.7.0 と合わせて配信。2.0.3 は 34,244 件・341.8MB（fork の変更で全 variant のハッシュが変わったため）、2.0.2 は 3 件。
+/check: iOS 24・Android 20004 → 2.0.2+ota.20261208.1、iOS 28 → 2.0.3+ota.20261208.1、variant 31・signedRules prod-2026-12。ソースマップは両 release に 31 本。
+**次の自分へ**: 版のイベントが届いたら 4R・4P・4N を `--in missririca@2.0.3+ota.20261208.1` で解決（4P・4N は今は永久アーカイブ）。
+未回答: 起動直後の判定に時間の上限を付けるか、管理用 API の権限不足の案内文（ログインし直しても管理の権限は付かない）の見直し。2.0 は未 push。
+**気になっていること**: 絵文字の 405 の経路は実サーバーで未確認
+
+##### 2026-12-09 — 最適化の余地の調査（読むだけ、変更なし）
+**やったこと**: シェルの実行時・ビルドと配布物のサイズ・Workers 3 本をサブエージェント 3 本で調べ、主な指摘をコードで確かめた。計測のスクリプトは scratchpad/opt/。
+**今の見立て**: 安くて効くのは sf2（31MB）をストア版から外す、Sentry の二重初期化、detectVariant の並行化、store-update.js の二重評価、relay の並行化。大きいのは fork のチャンク名の連鎖（OTA の差分が全ファイルになる）と updater の /files・/check。
+**次の自分へ**: オーナーがどれを実装するか選ぶのを待つ。scripts/ を外す案は boot.js の読み方をまだ自分で確かめていない。
+**気になっていること**: ios/App/build が 16GB、frontends.bak が 3.4GB（片付けはオーナー判断）
+**追記（計画書）**: オーナー「計画書に起こして」。同じ日に別のセッションが Plan 0020（非 Misskey コード全体の最適化、実装中）を起こしていて、指摘の大半はそちらに入っていた。重なる分は書かず、残り（fork のチャンク名の連鎖・言語ごとの配信・fluent の後取り・variant のビルドの短縮）だけを Plan 0022 にした。Plan 0020 のファイルは別のセッションが編集中なので、0022 への相互リンクは足していない。
+
+##### 2026-12-09 — release/2.0.4 をシミュレータで確認・Antigravity の 6 コミットをレビュー
+**やったこと**: オーナー「シミュレータこっちで起動して確認したげて」。worktree ../missRirica-client-wt-2.0.4 を Debug で組み、iPhone 17 Pro で確認した（GoogleService-Info.plist と frontends/ は本体から複製。どちらもコミットしない）。
+同梱 3 本のシェルから、同梱に無い 2026.10.1 を本番 OTA で取って開く・キャッシュの掃除のあともログインが残る・missririca://share が /share に届く、を確かめた。
+実験: OTA の版の entry チャンクを同じ名前のまま書き換えると、アプリを起動し直せば新しい中身が読まれる（NetworkCache に capacitor:// は 0 件）が、同じプロセスの中での読み直しでは古い中身が使われる（WebContent のメモリキャッシュ）。
+→ fork 56fff6a193（FRONTEND_STABLE_CHUNKS、同じ URL で中身が変わる）は iOS で実害がありうる。8a66e79 の MemoryCache の掃除で消えるかは未確認。結果とレビュー（Medium: CDN の事前確認なし・ensureBootLang が lang を書き換える・取得の合計時間の上限なし ほか）を antigravity-send で送った。
+**次の自分へ**: Antigravity の返事待ち。56fff6a193 の push と STABLE_CHUNKS での OTA は、同じプロセスでの版の切り替えで印が消えることを確かめてから。シミュレータのアプリは serverBasePath を消して試した状態（バックアップ scratchpad/prefs-backup.plist）。
+**気になっていること**: Android（WebViewLocalServer の no-cache）のメモリキャッシュは未実験
+
+##### 2026-12-10 — OTA 2.0.2+ota.20261210.1 / 2.0.3+ota.20261210.1 を production に（Antigravity 経由のオーナー指示）
+**やったこと**: Plan 0020 のシェルの作り直し（esbuild でのまとめ・launcher.js の分割・Riricaメニューの軽量化・サーバー候補の更新）とカスタムドメイン ririca.riinswork.space への切り替えを配信。
+2.0.3 はまず beta に出し、シミュレータ（Debug ビルド 1 を一時的に beta へ）で新しい版を取り込み、タイムライン・Riricaメニュー・システムメッセージを確認してから promote。2.0.2 は --promote --sentry。
+新しく上げたファイルは 9 件・0.4MB（variant は変わらず、シェルだけ）。/check は新ドメインと workers.dev の両方で、iOS 24・26・28、Android 20004・20006 が新版・variant 31・signedRules prod-2026-12。
+Sentry のソースマップ: 2.0.2 は 2025.12.2・2026.11.1 が Checksum mismatch で落ちたので並列 1 で上げ直した。2.0.3 は .ota/sourcemaps から上げた。CHANGELOG に 2026-12-10 の節（未コミット）。
+**次の自分へ**: Sentry で新しい版のイベントが届くか、通知の登録（relay の新ドメイン）と YouTube の埋め込みで失敗が出ないかを見る。
+**気になっていること**: Android の実機・エミュレータではこの版を確かめていない

@@ -22,11 +22,14 @@ misskey4ririca（standalone リポジトリ）
 └── ririca-main                       ← 統合スクリプトで misskey/develop から再生成（使い捨て）
 
 missRirica-client（このリポジトリ）
-├── src/shell/      ← Riricaメニュー（アカウントとサーバーの管理画面）と、ネイティブとの橋渡し
-├── ios/ android/   ← Capacitor 7 の各プラットフォームプロジェクト（iOS は SPM 構成）
-├── relay/          ← push 中継（Cloudflare Workers。WebPush を復号し FCM HTTP v1 へ配送）
-├── misskey/        ← submodule → misskey4ririca @ ririca-main
-└── script/         ← ririca-統合.sh、build-shell.mjs（www/ の組み立て）
+├── src/shell/         ← Riricaメニュー（アカウントとサーバーの管理画面）と、ネイティブとの橋渡し（esbuild でバンドル）
+├── src/shell-sentry/  ← オプトインの Sentry エラー報告モジュール
+├── ios/ android/      ← Capacitor 9 の各プラットフォームプロジェクト（iOS は SwiftUI + SPM 構成、Android は targetSdk 37 / AGP 9）
+├── relay/             ← push 中継（Cloudflare Workers。WebPush を復号し FCM HTTP v1 へ配送）
+├── updater/           ← 自前ライブアップデート配信サーバー（Cloudflare Workers + R2 + KV）
+├── embed/             ← YouTube 埋め込み中継（Cloudflare Workers）
+├── misskey/           ← submodule → misskey4ririca @ ririca-main-*（マルチ frontend variant 構成）
+└── script/            ← ririca-統合.sh、build-shell.mjs、ota-publish.mjs、flavors.json 等
 ```
 
 ### 設計原則
@@ -66,11 +69,11 @@ missRirica-client（このリポジトリ）
 | Phase | 内容 | 状態 |
 |---|---|---|
 | 0 | 検証スパイク: メタ注入+2行パッチでクロスオリジンログインが通るか（CORS/WS/認証） | **完了（Go 判定）** |
-| 1 | 土台: 機能ブランチ・統合スクリプト・Capacitor 7 シェル | **完了**（ログイン→TL・WS まで実証） |
-| 2 | コア: ストア規約対応・ログイン導線・マルチアカウント | **完了**（必須要項6点。残課題は Plan 0005 末尾） |
-| 3 | ネイティブ統合: push（Workers 中継 + FCM）/ native-hooks | push は実装済み（Android E2E 済み・iOS は APNs キー待ち）。native-hooks は未着手 |
-| 4 | 磨き: mobile-ui / i18n / 実機確認 | 未着手 |
-| 5 | リリース: CI・ストア審査 | 未着手 |
+| 1 | 土台: 機能ブランチ・統合スクリプト・Capacitor シェル | **完了**（ログイン→TL・WS まで実証） |
+| 2 | コア: ストア規約対応・ログイン導線・マルチアカウント | **完了** |
+| 3 | ネイティブ統合: push（Workers 中継 + FCM + iOS NSE）・共有シート（画像/動画圧縮）・マルチ variant（31 系統） | **完了**（iOS/Android とも実機確認済み） |
+| 4 | ライブアップデート・Sentry 監視・コード全体最適化（Plan 0013/0017/0019/0020） | **実装済み**（OTA 本番稼働、Plan 0020 全 Phase 実装済み） |
+| 5 | リリース: GitHub Actions CI・ストア配布（2.0.x） | **進行中**（TestFlight / Play 配布中、CI 導入済み） |
 
 ## Donation（寄付）
 

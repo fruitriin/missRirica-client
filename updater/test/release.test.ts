@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decideCheck, normalizeConfig, parseVersion, selectVariants, storeFor, validateRelease } from '../src/release';
+import { collectReleasePartHashes, decideCheck, normalizeConfig, parseVersion, selectManifestParts, selectVariants, storeFor, validateRelease } from '../src/release';
 import { DEFAULT_CONFIG, type Release } from '../src/types';
 
 const sha = (c: string) => c.repeat(64);
@@ -112,6 +112,9 @@ describe('selectVariants', () => {
 		expect(selectVariants(r, [])).toEqual(['2026.11.1']);
 		expect(selectVariants(r, 'x')).toEqual(['2026.11.1']);
 	});
+	it('Object.prototype のプロパティ名は variant として扱わない', () => {
+		expect(selectVariants(r, ['toString', 'constructor', 'valueOf', 'hasOwnProperty'])).toEqual(['2026.11.1']);
+	});
 });
 
 describe('normalizeConfig', () => {
@@ -145,5 +148,114 @@ describe('validateRelease', () => {
 	});
 	it('native と版名が食い違えば拒む', () => {
 		expect('error' in validateRelease(release('2.0.1+ota.20261204.1', { native: '2.0.2' }))).toBe(true);
+	});
+	it('catalog.default に Object.prototype 名は使えない', () => {
+		const r = release('2.0.1+ota.20261204.1');
+		r.catalog.default = 'toString';
+		expect('error' in validateRelease(r)).toBe(true);
+	});
+	it('files / bytes が非負整数でない断片を拒む', () => {
+		const bad = release('2.0.1+ota.20261204.1');
+		bad.shell = { part: sha('a'), files: -1, bytes: 100 };
+		expect('error' in validateRelease(bad)).toBe(true);
+		const badVar = release('2.0.1+ota.20261204.1');
+		badVar.variants.mistems = { part: sha('c'), files: 5, bytes: Number.NaN, version: '1' };
+		expect('error' in validateRelease(badVar)).toBe(true);
+	});
+	it('commonPart / langParts の検証を行う', () => {
+		const ok = release('2.0.1+ota.20261204.1');
+		ok.variants['2026.11.1'] = {
+			...ok.variants['2026.11.1'],
+			commonPart: { part: sha('1'), files: 2, bytes: 20 },
+			langParts: {
+				'ja-JP': { part: sha('2'), files: 2, bytes: 20 },
+				'en-US': { part: sha('3'), files: 1, bytes: 10 },
+			},
+		};
+		const res = validateRelease(ok);
+		expect('release' in res).toBe(true);
+		if ('release' in res) {
+			expect(res.release.variants['2026.11.1'].commonPart?.part).toBe(sha('1'));
+			expect(Object.keys(res.release.variants['2026.11.1'].langParts ?? {})).toEqual(['ja-JP', 'en-US']);
+		}
+		const badLang = release('2.0.1+ota.20261204.1');
+		badLang.variants['2026.11.1'].langParts = { '../bad': { part: sha('2'), files: 1, bytes: 10 } };
+		expect('error' in validateRelease(badLang)).toBe(true);
+		const zeroFiles = release('2.0.1+ota.20261204.1');
+		zeroFiles.variants['2026.11.1'].commonPart = { part: sha('1'), files: 0, bytes: 0 };
+		expect('error' in validateRelease(zeroFiles)).toBe(true);
+		const mismatch = release('2.0.1+ota.20261204.1');
+		mismatch.variants['2026.11.1'] = {
+			...mismatch.variants['2026.11.1'],
+			commonPart: { part: sha('1'), files: 1, bytes: 10 },
+			langParts: { 'ja-JP': { part: sha('2'), files: 1, bytes: 10 } },
+		};
+		expect('error' in validateRelease(mismatch)).toBe(true);
+	});
+});
+
+describe('selectManifestParts / collectReleasePartHashes', () => {
+	const splitRelease = release('2.0.1+ota.20261204.1', {
+		variants: {
+			'2026.11.1': {
+				part: sha('b'),
+				files: 7,
+				bytes: 70,
+				version: '2026.11.1-ririca.0',
+				commonPart: { part: sha('1'), files: 1, bytes: 10 },
+				langParts: {
+					'ja-JP': { part: sha('2'), files: 2, bytes: 20 },
+					'en-US': { part: sha('3'), files: 2, bytes: 20 },
+					'ja-KS': { part: sha('4'), files: 2, bytes: 20 },
+				},
+			},
+			mistems: { part: sha('c'), files: 5, bytes: 50, version: '2026.12.0-MISTEMS.125-ririca.0' },
+		},
+	});
+
+	it('langs 未指定または空なら従来の全言語断片を返す', () => {
+		expect(selectManifestParts(splitRelease, ['2026.11.1'], undefined)).toEqual({
+			refs: [splitRelease.shell, splitRelease.variants['2026.11.1']],
+			langs: null,
+		});
+		expect(selectManifestParts(splitRelease, ['2026.11.1'], [])).toEqual({
+			refs: [splitRelease.shell, splitRelease.variants['2026.11.1']],
+			langs: null,
+		});
+	});
+
+	it('langs 指定時は共通断片＋指定言語のみを返す', () => {
+		const res = selectManifestParts(splitRelease, ['2026.11.1'], ['ja-JP']);
+		expect(res.langs).toEqual(['ja-JP']);
+		expect(res.refs.map((r) => r.part)).toEqual([sha('a'), sha('1'), sha('2')]);
+	});
+
+	it('複数言語を指定すると必要な言語だけ返す', () => {
+		const res = selectManifestParts(splitRelease, ['2026.11.1'], ['ja-JP', 'en-US', 'ja-JP']);
+		expect(res.langs).toEqual(['en-US', 'ja-JP']);
+		expect(res.refs.map((r) => r.part)).toEqual([sha('a'), sha('1'), sha('3'), sha('2')]);
+	});
+
+	it('全言語カバー時は結合済みの従来断片 1 つを使い R2 読み出しを減らす', () => {
+		const res = selectManifestParts(splitRelease, ['2026.11.1'], ['ja-JP', 'en-US', 'ja-KS']);
+		expect(res.langs).toEqual(['en-US', 'ja-JP', 'ja-KS']);
+		expect(res.refs.map((r) => r.part)).toEqual([sha('a'), sha('b')]);
+	});
+
+	it('未知言語のみのときは ja-JP へフォールバックする', () => {
+		const res = selectManifestParts(splitRelease, ['2026.11.1'], ['fr-FR']);
+		expect(res.langs).toEqual(['ja-JP']);
+		expect(res.refs.map((r) => r.part)).toEqual([sha('a'), sha('1'), sha('2')]);
+	});
+
+	it('langParts を持たない旧 variant は従来断片のまま返す', () => {
+		const res = selectManifestParts(splitRelease, ['mistems'], ['ja-JP']);
+		expect(res.langs).toBeNull();
+		expect(res.refs.map((r) => r.part)).toEqual([sha('a'), sha('c')]);
+	});
+
+	it('collectReleasePartHashes が全断片ハッシュを重複なく集める', () => {
+		const hashes = collectReleasePartHashes(splitRelease).sort();
+		expect(hashes).toEqual([sha('1'), sha('2'), sha('3'), sha('4'), sha('a'), sha('b'), sha('c')].sort());
 	});
 });

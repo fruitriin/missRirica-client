@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isAiScriptError, isAlreadyStateApiError, isDevEvent, isSimulatorEvent } from '../../src/shell-sentry/noise-filter.js';
+import {
+	isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied, isSimulatorEvent,
+	shouldDropNetworkFailureBeforeFirstApi,
+} from '../../src/shell-sentry/noise-filter.js';
 
 test('開発・検証の環境からの報告は送らない', () => {
 	assert.equal(isDevEvent({ environment: 'web' }), true);
@@ -97,4 +100,34 @@ test('AbortError の reject は送らず、TimeoutError やほかのエラーは
 	assert.equal(isAbortError(new TypeError('Failed to fetch')), false);
 	assert.equal(isAbortError('AbortError'), false);
 	assert.equal(isAbortError(null), false);
+});
+
+test('起動から API がまだ 1 件も成功していない間の通信の失敗は送らない（MISSRIRICA-4Q）', () => {
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi({ booting: true, apiSucceeded: false }), true);
+});
+
+test('API が 1 件でも成功したあと・起動を始める前・状態が分からないときは送る', () => {
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi({ booting: true, apiSucceeded: true }), false);
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi({ booting: false, apiSucceeded: false }), false);
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi(null), false);
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi(undefined), false);
+	assert.equal(shouldDropNetworkFailureBeforeFirstApi({}), false);
+});
+
+const DENIED = { code: 'PERMISSION_DENIED', id: '1370e5b7-d4eb-4566-bb1d-7748ee6a1838', kind: 'permission', message: 'Your app does not have the necessary permissions to use this endpoint.' };
+
+test('MiAuth・手入力のトークンで /api/admin/ が PERMISSION_DENIED になったものは送らない（MISSRIRICA-31）', () => {
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'miauth', endpoint: '/api/admin/abuse-user-reports' }), true);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'manual', endpoint: '/api/admin/emoji/list' }), true);
+});
+
+test('パスワードログインのトークン・/api/admin/ 以外・ほかのエラーコードの権限不足は送る', () => {
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'native', endpoint: '/api/admin/abuse-user-reports' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'unknown', endpoint: '/api/admin/abuse-user-reports' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { endpoint: '/api/admin/abuse-user-reports' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'miauth', endpoint: '/api/clips/favorite' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'miauth', endpoint: '/api/administrator' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'miauth', endpoint: null }), false);
+	assert.equal(isRestrictedTokenAdminDenied({ ...DENIED, code: 'NO_SUCH_NOTE' }, { tokenKind: 'miauth', endpoint: '/api/admin/abuse-user-reports' }), false);
+	assert.equal(isRestrictedTokenAdminDenied(null, { tokenKind: 'miauth', endpoint: '/api/admin/abuse-user-reports' }), false);
 });

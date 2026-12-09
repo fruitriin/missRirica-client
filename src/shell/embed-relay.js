@@ -17,7 +17,7 @@
 // それ以外の経路（innerHTML など）で入ったものは MutationObserver で拾って入れ直す。
 // 判断は純関数に置き、node --test で確かめる（test/shell/embed-relay.test.mjs）。
 
-export const EMBED_RELAY_ORIGIN = 'https://missririca-embed.riinsworkspace.workers.dev';
+export const EMBED_RELAY_ORIGIN = 'https://ririca.riinswork.space';
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
 // 中継ページ（embed/src/index.js）と同じ許可リスト。動画 ID とこれ以外は中継ページへ送らない
@@ -79,7 +79,7 @@ export function installEmbedRewrite(win = window, options = {}) {
 	const IFrame = win.HTMLIFrameElement;
 	if (IFrame == null) return;
 	const descriptor = Object.getOwnPropertyDescriptor(IFrame.prototype, 'src');
-	const originalSetAttribute = win.Element.prototype.setAttribute;
+	const originalSetAttribute = IFrame.prototype.setAttribute ?? win.Element.prototype.setAttribute;
 	const apply = (iframe, value) => {
 		const result = rewriteEmbed(String(value), options);
 		if (result == null) return value;
@@ -94,8 +94,9 @@ export function installEmbedRewrite(win = window, options = {}) {
 			},
 		});
 	}
-	win.Element.prototype.setAttribute = function setAttribute(name, value) {
-		if (this instanceof IFrame && String(name).toLowerCase() === 'src') {
+	// Element.prototype 全体ではなく HTMLIFrameElement.prototype だけを包む（Vue の通常要素の setAttribute に介入しない）
+	IFrame.prototype.setAttribute = function setAttribute(name, value) {
+		if (String(name).toLowerCase() === 'src') {
 			return originalSetAttribute.call(this, name, apply(this, value));
 		}
 		return originalSetAttribute.call(this, name, value);
@@ -114,8 +115,12 @@ export function installEmbedRewrite(win = window, options = {}) {
 		originalSetAttribute.call(iframe, 'src', result.src);
 	};
 	const scan = (node) => {
-		if (node instanceof IFrame) fix(node);
-		else if (node.querySelectorAll != null) node.querySelectorAll('iframe').forEach(fix);
+		if (node == null || node.nodeType !== 1) return;
+		if (node instanceof IFrame) {
+			fix(node);
+		} else if (node.childElementCount > 0 && node.querySelectorAll != null) {
+			node.querySelectorAll('iframe').forEach(fix);
+		}
 	};
 	const observer = new win.MutationObserver((records) => {
 		for (const record of records) {

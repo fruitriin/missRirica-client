@@ -10,7 +10,6 @@
 // 残すもの: is_alive かつ suspension_state === 'none' のサーバーの host・name・users_count・version だけ
 // （説明文などの HTML は入れない）。ユーザー数の多い順に並べる。
 
-/* global Buffer, fetch, setTimeout */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,7 +57,10 @@ async function fetchPage(offset) {
 	const url = `${API}?limit=${PAGE}&offset=${offset}`;
 	for (let attempt = 1; ; attempt++) {
 		try {
-			const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' } });
+			const res = await fetch(url, {
+				headers: { 'User-Agent': USER_AGENT, Accept: 'application/json' },
+				signal: AbortSignal.timeout(15_000),
+			});
 			if (!res.ok) throw new Error(`HTTP ${res.status}`);
 			const json = await res.json();
 			if (!Array.isArray(json?.items)) throw new Error('items がありません');
@@ -90,8 +92,7 @@ for (const item of raw) {
 	if (h == null || byHost.has(h)) continue;
 	const n = cleanName(item.name);
 	const u = Number.isFinite(item.users_count) ? Math.max(0, Math.trunc(item.users_count)) : 0;
-	const v = typeof item.version === 'string' ? item.version.slice(0, 64) : '';
-	byHost.set(h, { h, n: n === '' ? h : n, u, v });
+	byHost.set(h, { h, n: n === '' ? h : n, u });
 }
 const servers = [...byHost.values()].sort((a, b) => b.u - a.u || a.h.localeCompare(b.h));
 if (servers.length === 0) {

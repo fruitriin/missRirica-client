@@ -60,9 +60,11 @@ function matchesLabelPrefix(host, query) {
  * @param {string} query suggestQueryOf の query（fold 済み）
  */
 export function rankServer(server, query) {
+	return rankFolded(fold(server.h), fold(server.n ?? ''), query);
+}
+
+function rankFolded(host, name, query) {
 	if (query === '') return null;
-	const host = fold(server.h);
-	const name = fold(server.n ?? '');
 	if (host === query) return RANK_EXACT;
 	if (host.startsWith(query)) return RANK_HOST_PREFIX;
 	if (matchesLabelPrefix(host, query)) return RANK_LABEL_PREFIX;
@@ -71,10 +73,33 @@ export function rankServer(server, query) {
 	return null;
 }
 
+// サーバー一覧の NFKC 正規化済みキーを配列参照ごとに 1 回だけ事前計算してキャッシュする（毎打鍵の正規化をゼロにする）
+const indexCache = new WeakMap();
+function getIndexedServers(servers) {
+	if (!Array.isArray(servers)) return [];
+	let indexed = indexCache.get(servers);
+	if (indexed != null) return indexed;
+	indexed = [];
+	for (const server of servers) {
+		if (typeof server?.h !== 'string') continue;
+		const foldedHost = fold(server.h);
+		const foldedName = fold(server.n ?? '');
+		indexed.push({
+			host: server.h,
+			foldedHost,
+			foldedName,
+			name: typeof server.n === 'string' && server.n !== '' ? server.n : server.h,
+			users: Number.isFinite(server.u) ? server.u : null,
+		});
+	}
+	indexCache.set(servers, indexed);
+	return indexed;
+}
+
 /**
  * 候補を並べる。
  * @param {string} raw サーバーの欄の値
- * @param {Array<{ h: string, n?: string, u?: number, v?: string }>} servers 同梱の一覧（ユーザー数の多い順でなくてもよい）
+ * @param {Array<{ h: string, n?: string, u?: number }>} servers 同梱の一覧（ユーザー数の多い順でなくてもよい）
  * @param {{ known?: Array<{ h: string, n?: string }>, limit?: number }} [options]
  *   known: 台帳（ログイン済み）のサーバー。一覧に無いもの（開発用のサーバーなど）も候補にする
  * @returns {Array<{ host: string, name: string, users: number | null, known: boolean, rank: number }>}
@@ -90,24 +115,33 @@ export function suggestServers(raw, servers, options = {}) {
 	}
 	const seen = new Set();
 	const hits = [];
-	const consider = (server, known) => {
-		if (typeof server?.h !== 'string') return;
-		const key = fold(server.h);
-		if (seen.has(key)) return;
-		const rank = rankServer(server, query);
-		if (rank == null) return;
-		seen.add(key);
+	for (const item of getIndexedServers(servers)) {
+		if (seen.has(item.foldedHost)) continue;
+		const rank = rankFolded(item.foldedHost, item.foldedName, query);
+		if (rank == null) continue;
+		seen.add(item.foldedHost);
 		hits.push({
-			host: server.h,
-			name: typeof server.n === 'string' && server.n !== '' ? server.n : server.h,
-			users: Number.isFinite(server.u) ? server.u : null,
-			known,
+			host: item.host,
+			name: item.name,
+			users: item.users,
+			known: knownHosts.has(item.foldedHost),
 			rank,
 		});
-	};
-	for (const server of servers ?? []) consider(server, knownHosts.has(fold(server?.h)));
+	}
 	// 台帳にだけあるサーバー（一覧に無いもの）
-	for (const k of knownHosts.values()) consider(k, true);
+	for (const [foldedHost, k] of knownHosts) {
+		if (seen.has(foldedHost)) continue;
+		const rank = rankFolded(foldedHost, fold(k.n ?? ''), query);
+		if (rank == null) continue;
+		seen.add(foldedHost);
+		hits.push({
+			host: k.h,
+			name: typeof k.n === 'string' && k.n !== '' ? k.n : k.h,
+			users: Number.isFinite(k.u) ? k.u : null,
+			known: true,
+			rank,
+		});
+	}
 	hits.sort((a, b) => {
 		if (a.known !== b.known) return a.known ? -1 : 1;
 		if (a.rank !== b.rank) return a.rank - b.rank;

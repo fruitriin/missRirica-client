@@ -4,6 +4,8 @@
 	"type": "module",
 	"scripts": {
 		"test": "vitest run",
+		"typecheck": "tsc",
+		"dev": "wrangler dev --local --port 8789",
 		"deploy": "wrangler deploy",
 		"tail": "wrangler tail",
 		"preview:notify": "node tools/build-notify-preview.mjs"

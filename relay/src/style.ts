@@ -42,7 +42,7 @@ const shortText = (v: unknown, max: number): string | undefined =>
 
 /** PATCH で受けた style を検証して正規化する。不正なら null */
 export function sanitizeStyle(input: unknown): NotificationStyle | null {
-	if (input == null || typeof input !== 'object') return null;
+	if (input == null || typeof input !== 'object' || Array.isArray(input)) return null;
 	const o = input as Record<string, unknown>;
 	const title = TITLES.includes(o.title as never) ? o.title as NotificationStyle['title'] : null;
 	const detail = DETAILS.includes(o.detail as never) ? o.detail as NotificationStyle['detail'] : null;

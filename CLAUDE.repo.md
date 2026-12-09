@@ -46,8 +46,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
-- `npm run sync:store` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
-  fastlane の `ios beta` はこれを使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前もこれを実行する**（`npm run sync` のままだと全 variant が入り、アプリが大きくなる）。
+- `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
+  fastlane の `ios beta` は `npm run sync:store:ios`（iOS のみ同期）を使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前は `npm run sync:store:android`（または `npm run sync:store`）を実行する**（`sync:store:ios` だけでは Android の assets は更新されず、`npm run sync` だと全 variant が入ってアプリが大きくなる）。
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
@@ -59,7 +59,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run lint` — ESLint（`script/`・`src/`・`test/`）
 - `npm test` — シェルの node:test（`test/shell/`。variant の判定の表など）
 - 更新サーバー（`updater/`）: `cd updater && npm test`（vitest）/ `npm run typecheck`
-- 埋め込みの中継ページ（`embed/`、Cloudflare Workers。URL: https://missririca-embed.riinsworkspace.workers.dev）:
+- 埋め込みの中継ページ（`embed/`、Cloudflare Workers。本番: https://ririca.riinswork.space/yt/*・旧 workers.dev 併設: https://missririca-embed.riinsworkspace.workers.dev）:
   `cd embed && npm test`（node --test、依存なし）/ `npm run deploy`。YouTube の埋め込みの Referer 対策で、
   シェルの `src/shell/embed-relay.js` が埋め込みの src をここへ書き換える。動画 ID とプレイヤー引数の許可リストだけを受け取り、
   ログを残さない（observability 無効）。許可リストはシェルと中継ページの両方に持つので、変えるときは両方を直す
@@ -86,9 +86,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `127.0.0.1 dev1.localhost` を追記 → `adb reverse tcp:3080 tcp:3080`。
   平文 HTTP は `res/xml/network_security_config.xml`（localhost + サブドメイン）が許可する
 - 統合: `fish script/ririca-統合.sh`（ririca-main の再生成。push は手動で force）
-- push 中継（`relay/`、Cloudflare Workers。URL: https://missririca-push-relay.riinsworkspace.workers.dev）:
+- push 中継（`relay/`、Cloudflare Workers。本番: https://ririca.riinswork.space/subscriptions・/push/*、旧 workers.dev 併設: https://missririca-push-relay.riinsworkspace.workers.dev。購読 endpoint が各 Misskey サーバー DB に残るため `ririca.riinswork.space` は手放さない前提で運用し、既存購読のため workers.dev も残す）:
   `cd relay && npm test`（RFC 8291 テストベクタ等）/ `npm run deploy` / `npm run tail`。
-  FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）
+  FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（KV バインドは SUBS）。
+  本番 relay は SSRF 防御のため `localhost` / プライベート IP / `http://` の `instanceUrl` を 400 で拒否する。ローカル開発インスタンスで push 購読を検証する場合は `cd relay && npx wrangler dev --env dev`（`ALLOW_LOCAL_DEV=true`）を使う
 - 通知文面シミュレータ: `cd relay && npm run preview:notify` で
   `relay/tools/notify-preview/dist/notify-preview.html` を生成する（relay の buildNotification を
   esbuild でそのまま埋め込む 1 枚の HTML。通知の種類 × タイトル × 内容 × 絵文字除去を一覧表示）。
@@ -115,8 +116,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
        このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
        `script/collect-sourcemaps-step.fish` が言語別バンドル（locale inliner の出力）に合わせた
        マップを `frontends/<flavor>/_sourcemaps_/` に取り出し、built からは .map を消す
-    2. `npm run build:shell` が www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
-       マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない）
+    2. `npm run build:shell -- --sourcemaps` で www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
+       マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない。`--sourcemaps` を付けない通常の `build:shell` では古いマップ誤送信防止のため対象 flavor の `sourcemaps/<flavor>/` を掃除する）
     3. `node script/upload-sourcemaps.mjs [<flavor>...]` で Sentry に上げる。release は
        `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
        （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。
@@ -285,6 +286,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `notifyAppReady()` を呼ぶ。呼べないまま appReadyTimeout（20 秒）が過ぎると前の版へ戻り、端末はその版を取り直さない。
   variant の起動の失敗（boot.js のエラー表示）では、救済画面に「アプリに同梱の版に戻す」も出る。
   配った版に問題があれば `withdraw <版名> --remote`（端末は前の版を取り直す。戻す先が無ければ裏に回ったときに同梱の版へ戻る）。
+  KV は最終的整合性（最大 60 秒）のため、**`withdraw` の直後 60 秒間は同じ native 向けの `publish` / `promote` を重ねないこと**。
+  `--cdn`（R2 カスタムドメイン直配信）へ切り替える場合は、R2 バケット側に CORS 設定を入れ、実機の iOS・Android で OTA 取得を確かめてから有効にする。
   利用者側の逃げ道は 3 本指の診断の「同梱の版に戻す」
 - **緊急停止**: `config --pause --remote`（全端末への配信を止める。再開は `--resume`）
 - **ストアの更新のお知らせ**（2026-12-05）: `config --store ios:2.0.3 --remote`（Android は `android:2.0.3`）で、

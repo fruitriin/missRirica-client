@@ -1,5 +1,4 @@
 // チェンジログ（CHANGELOG.md → www/changelog.json）の読み取りと、版から項目を探す処理を確かめる。実行: npm test
-/* global URL */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

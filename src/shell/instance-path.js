@@ -23,12 +23,13 @@ const NOTE_JSON_RE = /^\/notes\/[0-9a-z]+\.json$/i;
 
 /**
  * fetch の宛先を見て、接続先へ付け替えるものなら { kind, target } を返す。付け替えないものは null。
+ *   kind 'local': variant 専用の /client-assets/<file> を /vite/<variant>/client-assets/<file> へ付け替える
  *   kind 'summaly': /url（ネイティブでは CapacitorHttp で取る）
  *   kind 'note-json': /notes/<id>.json（ネイティブでは CapacitorHttp で取る）
  *   kind 'api': /api/ 以下（付け替えた URL へ fetch する）
  *   kind 'blocked': 送らずに止める（target は付け替えたときの宛先。記録用）
  */
-export function instanceRewrite(raw, pageHref, instanceUrl) {
+export function instanceRewrite(raw, pageHref, instanceUrl, variantClientAssets = null) {
 	let parsed;
 	let page;
 	try {
@@ -45,6 +46,17 @@ export function instanceRewrite(raw, pageHref, instanceUrl) {
 			return { kind: 'blocked', target: parsed.href };
 		}
 		return null;
+	}
+	// variant 専用の client-assets（例: juice の GeneralUser-GS.sf2）は同一オリジン内の /vite/<variant>/client-assets/ へ解決する
+	if (variantClientAssets != null && typeof variantClientAssets.variant === 'string'
+		&& Array.isArray(variantClientAssets.files) && parsed.pathname.startsWith('/client-assets/')) {
+		const rel = parsed.pathname.slice('/client-assets/'.length);
+		if (variantClientAssets.files.includes(rel)) {
+			return {
+				kind: 'local',
+				target: new URL(`/vite/${variantClientAssets.variant}/client-assets/${rel}${parsed.search}`, pageHref).href,
+			};
+		}
 	}
 	let target;
 	try {

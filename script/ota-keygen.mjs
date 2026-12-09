@@ -15,12 +15,16 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parseArgs } from 'node:util';
 import { publicKeyFingerprint } from './lib/ota-keys.mjs';
 
-const args = process.argv.slice(2);
-const outDir = args.find((a) => !a.startsWith('--'));
-const keyIdIndex = args.indexOf('--key-id');
-const keyId = keyIdIndex >= 0 ? args[keyIdIndex + 1] : `k${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`;
+const { values, positionals } = parseArgs({
+	options: { 'key-id': { type: 'string' } },
+	allowPositionals: true,
+	strict: true,
+});
+const outDir = positionals[0];
+const keyId = values['key-id'] ?? `k${new Date().toISOString().slice(0, 10).replaceAll('-', '')}`;
 if (outDir == null) {
 	console.error('使い方: node script/ota-keygen.mjs <出力先ディレクトリ> [--key-id <名前>]');
 	process.exit(1);

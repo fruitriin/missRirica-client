@@ -39,22 +39,45 @@ export function categoryOf(notificationType: unknown): FilterCategory {
 }
 
 /**
+ * 通知表示ではなく既読同期などの制御用イベント。
+ * 現 Misskey の PushNotificationsTypes で実在するのは readAllNotifications で、
+ * 残りの 6 種は fork や将来拡張による既読系イベント誤発報を防ぐための防御的ガード
+ */
+const SILENT_EVENT_TYPES = new Set([
+	'readAllNotifications',
+	'readNotifications',
+	'readAllUnreadMentions',
+	'readAllUnreadSpecifiedNotes',
+	'readAllMessagingMessages',
+	'readAllAntennas',
+	'readAllAnnouncements',
+]);
+
+/**
  * このペイロードを FCM に配送すべきか。
- * - filters なし（既存購読・未設定）は全部通す
+ * - readAllNotifications 等のサイレント制御イベントは filters の有無にかかわらず送らない
+ *   （送ると FCM 側で「新しい通知」の音付き通知が誤発報してしまう）
+ * - filters なし（既存購読・未設定）は上記以外を通す
  * - enabled: false はどの種類も止める
  * - チャット・アンテナは chat / antenna が false のときだけ止める（types は見ない）
- * - それ以外のイベント（readAllNotifications 等）はフィルタ対象外として通す
  * - 壊れたペイロードは従来どおり送る側（buildNotification が既定文言にする）
  */
-export function shouldDeliver(filters: NotificationFilters | undefined, payloadJson: string): boolean {
-	if (filters == null) return true;
-	if (filters.enabled === false) return false;
+export function shouldDeliver(filters: NotificationFilters | undefined, payloadJson: string, preParsed?: unknown): boolean {
+	if (filters?.enabled === false) return false;
 	let parsed: { type?: unknown; body?: { type?: unknown } } | null = null;
-	try {
-		parsed = JSON.parse(payloadJson);
-	} catch {
-		return true;
+	if (preParsed !== undefined) {
+		parsed = (preParsed != null && typeof preParsed === 'object') ? preParsed as { type?: unknown; body?: { type?: unknown } } : null;
+	} else {
+		try {
+			parsed = JSON.parse(payloadJson);
+		} catch {
+			return true;
+		}
 	}
+	if (typeof parsed?.type === 'string' && SILENT_EVENT_TYPES.has(parsed.type)) {
+		return false;
+	}
+	if (filters == null) return true;
 	switch (parsed?.type) {
 		case 'notification':
 			return !Array.isArray(filters.types) || filters.types.includes(categoryOf(parsed.body?.type));

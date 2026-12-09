@@ -14,14 +14,17 @@
 // fork 側の変更は不要で、clientEntry 等のメタは素のまま（flavor 前置なし）で済む。
 
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { parseArgs } from 'node:util';
 import { parseChangelog } from '../src/shell/changelog.js';
 import { spkiBase64FromPem } from './lib/rules-signing.mjs';
-import { join, dirname, relative, resolve } from 'node:path';
+import { join, dirname, relative, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { BUNDLED_LANGS } from './lib/frontend-langs.mjs';
 import { runsForInsertAfter, shiftSourceMap, verifyRuns } from './lib/sourcemap-shift.mjs';
+import { isMacJunkName, isVariantOnlyClientAsset, shouldSkipViteEntry, usesLocaleInlinedBoot } from './lib/shell-bundle-rules.mjs';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
@@ -33,21 +36,39 @@ const frontendsDir = join(repoRoot, 'frontends');
 //                            ストアの版に入れる variant を減らすときに使う）
 //   --store                  ストアのビルド用に、script/bundled-variants.json の variant だけを入れる（2.0.4 から。--variants が優先）
 //   --shell-version <name>   ririca-assets.json の shellVersion（既定 package.json の version。ライブアップデートの版では版名）
+//   --sourcemaps             Sentry 用ソースマップを生成する（既定オフ。環境変数 RIRICA_BUILD_SOURCEMAPS=1 でも有効）
+//   --sourcemaps-dir <dir>   ソースマップ出力先（既定: --out 未指定なら sourcemaps/、--out 指定時は <out の親>/sourcemaps/）
+//   --clean                  増分キャッシュを使わず出力先を作り直す
 //   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
-function argValue(name) {
-	const i = process.argv.indexOf(name);
-	return i >= 0 ? process.argv[i + 1] : undefined;
-}
-const wwwDir = argValue('--out') != null ? resolve(argValue('--out')) : join(repoRoot, 'www');
-const storeBundle = process.argv.includes('--store');
+const { values: cli } = parseArgs({
+	options: {
+		out: { type: 'string' },
+		variants: { type: 'string' },
+		store: { type: 'boolean', default: false },
+		'shell-version': { type: 'string' },
+		sourcemaps: { type: 'boolean', default: false },
+		'sourcemaps-dir': { type: 'string' },
+		clean: { type: 'boolean', default: false },
+	},
+	strict: true,
+});
+const hasCustomOut = cli.out != null;
+const wwwDir = hasCustomOut ? resolve(cli.out) : join(repoRoot, 'www');
+const storeBundle = cli.store;
+const buildSourcemaps = cli.sourcemaps || process.env.RIRICA_BUILD_SOURCEMAPS === '1';
+const cleanBuild = cli.clean;
 const storeVariants = storeBundle
 	? JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).variants.join(',')
 	: undefined;
-const onlyVariants = (argValue('--variants') ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
+const onlyVariants = (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
-const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://missririca-updater.riinsworkspace.workers.dev';
+const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://ririca.riinswork.space';
 // Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）
-const sourcemapsDir = join(repoRoot, 'sourcemaps');
+const sourcemapsDir = cli['sourcemaps-dir'] != null
+	? resolve(cli['sourcemaps-dir'])
+	: hasCustomOut
+		? join(dirname(wwwDir), 'sourcemaps')
+		: join(repoRoot, 'sourcemaps');
 
 // 言語ディレクトリの見た目（ja-JP / en-US / ja-KS など）。
 // 共有ディレクトリ（assets, scripts, loader 等）はこれに一致しない
@@ -93,6 +114,15 @@ function writeVariantSourcemaps(flavor, viteBuilt, dest) {
 			const shipped = join(dest, jsRel);
 			if (!existsSync(shipped)) continue; // 同梱しない言語など
 			const before = readFileSync(join(viteBuilt, jsRel), 'utf-8');
+			const outJsPath = join(outRoot, jsRel);
+			mkdirSync(dirname(outJsPath), { recursive: true });
+			// /vite/ を含まないチャンク（全体の約 97.6%）は列ずれゼロなので VLQ デコード/エンコードを省いて直接コピーする
+			if (!before.includes('/vite/')) {
+				copyFileSync(full, `${outJsPath}.map`);
+				copyFileSync(shipped, outJsPath);
+				written++;
+				continue;
+			}
 			const after = readFileSync(shipped, 'utf-8');
 			const runs = runsForInsertAfter(before, '/vite/', `${flavor}/`);
 			const problem = verifyRuns(runs, before, after);
@@ -101,9 +131,8 @@ function writeVariantSourcemaps(flavor, viteBuilt, dest) {
 				continue;
 			}
 			const map = shiftSourceMap(JSON.parse(readFileSync(full, 'utf-8')), before, after, runs);
-			mkdirSync(dirname(join(outRoot, jsRel)), { recursive: true });
-			writeFileSync(join(outRoot, `${jsRel}.map`), JSON.stringify(map));
-			writeFileSync(join(outRoot, jsRel), after);
+			writeFileSync(`${outJsPath}.map`, JSON.stringify(map));
+			writeFileSync(outJsPath, after);
 			written++;
 		}
 	};
@@ -161,38 +190,68 @@ for (const name of flavorNames) {
 	}
 }
 
-const shellVersion = argValue('--shell-version') ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+const shellVersion = cli['shell-version'] ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 // variant の判定の表（Plan 0017 項目 7）。シェルのコードではなくデータとして ririca-assets.json に載せる
 const variantRules = JSON.parse(readFileSync(join(repoRoot, 'script', 'variant-rules.json'), 'utf-8'));
 
-rmSync(wwwDir, { recursive: true, force: true });
-mkdirSync(wwwDir, { recursive: true });
-// 入れる variant のマップだけを作り直す（--variants で絞ったときに、ほかの variant のマップを消さない）
+const noMacJunk = (src) => !isMacJunkName(basename(src));
+
+function listFilesPosix(root) {
+	if (!existsSync(root)) return [];
+	const out = [];
+	const walk = (dir) => {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			if (isMacJunkName(entry.name)) continue;
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) walk(full);
+			else if (entry.isFile()) out.push(relative(root, full).split(sep).join('/'));
+		}
+	};
+	walk(root);
+	return out.sort();
+}
+
+const shortHash = (content) => createHash('sha256').update(content).digest('hex').slice(0, 8);
+
+// 出力先ディレクトリ（wwwDir）ごとの増分ビルド状態（出力先自体は汚さないよう frontends/ 配下に置く）
+const buildStatePath = join(frontendsDir, '.www-build-state.json');
+function readBuildState() {
+	if (!existsSync(buildStatePath)) return {};
+	try { return JSON.parse(readFileSync(buildStatePath, 'utf-8')); } catch { return {}; }
+}
+const allBuildStates = readBuildState();
+const prevOutState = (!cleanBuild && existsSync(wwwDir)) ? (allBuildStates[wwwDir] ?? {}) : {};
+const nextOutState = { variants: {} };
+const PRESERVED_TOP_DIRS = new Set(['vite', 'twemoji', 'fluent-emoji', 'client-assets']);
+
+if (cleanBuild || !existsSync(wwwDir)) {
+	rmSync(wwwDir, { recursive: true, force: true });
+	mkdirSync(wwwDir, { recursive: true });
+} else {
+	// シェル配下（トップの静的ファイル等）だけ掃除し、増分再利用する大容量ディレクトリは保持する
+	for (const entry of readdirSync(wwwDir, { withFileTypes: true })) {
+		if (PRESERVED_TOP_DIRS.has(entry.name)) continue;
+		rmSync(join(wwwDir, entry.name), { recursive: true, force: true });
+	}
+}
+// --sourcemaps 未指定時も対象 flavor の古い sourcemaps/<flavor> を消して、古いマップが新 release 名で誤送信されるのを防ぐ
 for (const flavor of flavorNames) rmSync(join(sourcemapsDir, flavor), { recursive: true, force: true });
-cpSync(shellSrc, wwwDir, { recursive: true });
+// シェルの JS は下の esbuild で 1 本にまとめる。ririca-hero.png はマーケティング素材用（アプリは ririca-hero.webp を使用）
+cpSync(shellSrc, wwwDir, {
+	recursive: true,
+	filter: (src) => {
+		const name = basename(src);
+		if (isMacJunkName(name)) return false;
+		if (name === 'ririca-hero.png') return false;
+		if (name.endsWith('.js') && dirname(src) === shellSrc) return false;
+		return true;
+	},
+});
 
 // チェンジログ（Riricaメニューの「システムメッセージ」タブで見せる。src/shell/changelog.js）
 writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'))));
 
-// WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
-// （2026-12-02 にシミュレータで実害を確認）。参照にビルドごとのクエリを付けて無効化する
-{
-	const indexPath = join(wwwDir, 'index.html');
-	const stamp = `${shellVersion}-${Date.now().toString(36)}`;
-	const html = readFileSync(indexPath, 'utf-8')
-		.replace('href="/launcher.css"', `href="/launcher.css?v=${stamp}"`)
-		.replace('src="/launcher.js"', `src="/launcher.js?v=${stamp}"`);
-	writeFileSync(indexPath, html);
-	// launcher.js が import するシェルのモジュール（./variant-select.js など）にも同じクエリを付ける
-	const launcherPath = join(wwwDir, 'launcher.js');
-	// 同梱のデータ（サーバーの欄の候補の一覧 src/shell/data/server-list.json）も同じく
-	writeFileSync(launcherPath, readFileSync(launcherPath, 'utf-8')
-		.replace(/(from '\.\/[\w-]+\.js)'/g, `$1?v=${stamp}'`)
-		.replace("'/data/server-list.json'", `'/data/server-list.json?v=${stamp}'`));
-}
-
-// Sentry の SDK（Plan 0013）: シェルはバンドラ無しなので、SDK だけを ES モジュール 1 本にまとめる。
-// launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
+// Sentry の SDK（Plan 0013）: launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
 await esbuild.build({
 	entryPoints: [join(repoRoot, 'src', 'shell-sentry', 'entry.js')],
 	outfile: join(wwwDir, 'sentry.js'),
@@ -201,9 +260,60 @@ await esbuild.build({
 	platform: 'browser',
 	target: 'es2022',
 	minify: true,
+	keepNames: true,
 	legalComments: 'none',
 	logLevel: 'warning',
 });
+
+// シェル本体（launcher.js と配下のモジュール群）を esbuild で 1 本にまとめて圧縮する（Plan 0020 Phase 2-B）。
+// 27 本の HTTP モジュール取得を 1 本にし、live-update.js 経由の store-update.js 二重評価も根本解消する。
+// keepNames: true により Sentry の SHELL_FETCH_FN_RE（nativeFetch / originalFetch / nativeGetJson）とスタック可読性を保つ
+await esbuild.build({
+	entryPoints: [join(shellSrc, 'launcher.js')],
+	outfile: join(wwwDir, 'launcher.js'),
+	bundle: true,
+	format: 'esm',
+	platform: 'browser',
+	target: 'es2022',
+	minify: true,
+	keepNames: true,
+	legalComments: 'none',
+	external: ['/sentry.js'],
+	logLevel: 'warning',
+});
+
+// シェルの CSS（toast.css / launcher.css）も圧縮する
+for (const cssName of ['toast.css', 'launcher.css']) {
+	const cssPath = join(wwwDir, cssName);
+	if (!existsSync(cssPath)) continue;
+	const { code } = await esbuild.transform(readFileSync(cssPath, 'utf-8'), { loader: 'css', minify: true });
+	writeFileSync(cssPath, code);
+}
+
+// WKWebView はシェルの JS/CSS をキャッシュし、アプリ更新後も古いまま使うことがある
+// （2026-12-02 にシミュレータで実害を確認）。各ファイルの内容ハッシュで決定的クエリを付けて無効化する
+{
+	const sentryHash = shortHash(readFileSync(join(wwwDir, 'sentry.js')));
+	const serverListPath = join(wwwDir, 'data', 'server-list.json');
+	const serverListHash = existsSync(serverListPath) ? shortHash(readFileSync(serverListPath)) : shortHash(shellVersion);
+	const launcherPath = join(wwwDir, 'launcher.js');
+	const rewrittenLauncher = readFileSync(launcherPath, 'utf-8')
+		.replaceAll('"/sentry.js"', `"/sentry.js?v=${sentryHash}"`)
+		.replaceAll("'/sentry.js'", `'/sentry.js?v=${sentryHash}'`)
+		.replaceAll('"/data/server-list.json"', `"/data/server-list.json?v=${serverListHash}"`)
+		.replaceAll("'/data/server-list.json'", `'/data/server-list.json?v=${serverListHash}'`);
+	writeFileSync(launcherPath, rewrittenLauncher);
+
+	const toastHash = shortHash(readFileSync(join(wwwDir, 'toast.css')));
+	const launcherCssHash = shortHash(readFileSync(join(wwwDir, 'launcher.css')));
+	const launcherJsHash = shortHash(rewrittenLauncher);
+	const indexPath = join(wwwDir, 'index.html');
+	const html = readFileSync(indexPath, 'utf-8')
+		.replace('href="/toast.css"', `href="/toast.css?v=${toastHash}"`)
+		.replace('href="/launcher.css"', `href="/launcher.css?v=${launcherCssHash}"`)
+		.replace('src="/launcher.js"', `src="/launcher.js?v=${launcherJsHash}"`);
+	writeFileSync(indexPath, html);
+}
 
 // 絵文字アセットの同梱（twemoji / fluent-emoji）: frontend はルート相対の
 // /twemoji/*.svg・/fluent-emoji/*.png を参照し、standalone ではシェルオリジンに来る。
@@ -212,19 +322,44 @@ await esbuild.build({
 // フォールバックとして残る）。submodule のブランチ切替で node_modules が無い状態でも
 // 組めるよう、frontends/emoji-assets/ にキャッシュを持つ
 {
-	const emojiSrc = join(repoRoot, 'misskey', 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets', 'built');
+	const emojiPkgRoot = join(repoRoot, 'misskey', 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets');
+	const emojiSrc = join(emojiPkgRoot, 'built');
 	const emojiCache = join(frontendsDir, 'emoji-assets');
+	const emojiCacheStampPath = join(emojiCache, '.stamp');
+	let emojiStamp = null;
 	if (existsSync(join(emojiSrc, 'twemoji')) && existsSync(join(emojiSrc, 'fluent-emoji'))) {
-		rmSync(emojiCache, { recursive: true, force: true });
-		mkdirSync(emojiCache, { recursive: true });
-		cpSync(join(emojiSrc, 'twemoji'), join(emojiCache, 'twemoji'), { recursive: true });
-		cpSync(join(emojiSrc, 'fluent-emoji'), join(emojiCache, 'fluent-emoji'), { recursive: true });
+		const pkgJsonPath = join(emojiPkgRoot, 'package.json');
+		const pkgVer = existsSync(pkgJsonPath) ? (JSON.parse(readFileSync(pkgJsonPath, 'utf-8')).version ?? 'unknown') : 'unknown';
+		emojiStamp = `pkg:${pkgVer}`;
+		const cachedStamp = existsSync(emojiCacheStampPath) ? readFileSync(emojiCacheStampPath, 'utf-8').trim() : null;
+		if (cachedStamp !== emojiStamp || !existsSync(join(emojiCache, 'twemoji')) || !existsSync(join(emojiCache, 'fluent-emoji'))) {
+			rmSync(emojiCache, { recursive: true, force: true });
+			mkdirSync(emojiCache, { recursive: true });
+			cpSync(join(emojiSrc, 'twemoji'), join(emojiCache, 'twemoji'), { recursive: true, filter: noMacJunk });
+			cpSync(join(emojiSrc, 'fluent-emoji'), join(emojiCache, 'fluent-emoji'), { recursive: true, filter: noMacJunk });
+			writeFileSync(emojiCacheStampPath, emojiStamp);
+		}
+	} else if (existsSync(emojiCacheStampPath)) {
+		emojiStamp = readFileSync(emojiCacheStampPath, 'utf-8').trim();
+	} else if (existsSync(join(emojiCache, 'twemoji'))) {
+		emojiStamp = 'cache:present';
 	}
 	if (existsSync(join(emojiCache, 'twemoji'))) {
-		cpSync(join(emojiCache, 'twemoji'), join(wwwDir, 'twemoji'), { recursive: true });
-		cpSync(join(emojiCache, 'fluent-emoji'), join(wwwDir, 'fluent-emoji'), { recursive: true });
-		console.log('  emoji-assets: twemoji / fluent-emoji を同梱');
+		const canReuseWww = !cleanBuild && emojiStamp != null && prevOutState.emojiStamp === emojiStamp
+			&& existsSync(join(wwwDir, 'twemoji')) && existsSync(join(wwwDir, 'fluent-emoji'));
+		if (!canReuseWww) {
+			rmSync(join(wwwDir, 'twemoji'), { recursive: true, force: true });
+			rmSync(join(wwwDir, 'fluent-emoji'), { recursive: true, force: true });
+			cpSync(join(emojiCache, 'twemoji'), join(wwwDir, 'twemoji'), { recursive: true, filter: noMacJunk });
+			cpSync(join(emojiCache, 'fluent-emoji'), join(wwwDir, 'fluent-emoji'), { recursive: true, filter: noMacJunk });
+			console.log('  emoji-assets: twemoji / fluent-emoji を同梱');
+		} else {
+			console.log('  emoji-assets: 変更なし（増分再利用）');
+		}
+		nextOutState.emojiStamp = emojiStamp;
 	} else {
+		rmSync(join(wwwDir, 'twemoji'), { recursive: true, force: true });
+		rmSync(join(wwwDir, 'fluent-emoji'), { recursive: true, force: true });
 		console.warn('  emoji-assets が見つかりません（絵文字は launcher.js の救済でインスタンスから取得します）');
 	}
 }
@@ -238,89 +373,228 @@ await esbuild.build({
 // submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ
 {
 	const assetsCache = join(frontendsDir, 'client-assets');
+	const assetsCacheStampPath = join(assetsCache, '.stamp');
 	const misskeyDir = join(repoRoot, 'misskey');
 	const latestUpstream = flavorNames.filter((n) => /^\d{4}\./.test(n))
 		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
 	const order = [latestUpstream, ...flavorNames.filter((n) => n !== latestUpstream)].filter((n) => n != null);
-	const resolveRef = (flavor) => {
+	const resolveAssetsTree = (flavor) => {
 		for (const ref of [`refs/heads/ririca-main-${flavor}`, `refs/remotes/origin/ririca-main-${flavor}`]) {
 			try {
-				execFileSync('git', ['-C', misskeyDir, 'rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' });
-				return ref;
+				const oid = execFileSync('git', ['-C', misskeyDir, 'rev-parse', '--verify', '--quiet', `${ref}:packages/frontend/assets`], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+				if (oid !== '') return { ref, oid };
 			} catch { /* 次の候補 */ }
 		}
 		return null;
 	};
-	const staging = join(frontendsDir, '.client-assets-staging');
-	rmSync(staging, { recursive: true, force: true });
-	const merged = [];
-	for (const flavor of order) {
-		const ref = resolveRef(flavor);
-		if (ref == null) continue;
-		const extracted = join(staging, '.extract', flavor);
-		mkdirSync(extracted, { recursive: true });
-		try {
-			const tar = execFileSync('git', ['-C', misskeyDir, 'archive', '--format=tar', ref, 'packages/frontend/assets'], { maxBuffer: 512 * 1024 * 1024 });
-			execFileSync('tar', ['-x', '-C', extracted], { input: tar });
-		} catch {
-			continue;
+	const resolvedRefs = [];
+	if (existsSync(join(misskeyDir, '.git'))) {
+		for (const flavor of order) {
+			const hit = resolveAssetsTree(flavor);
+			if (hit != null) resolvedRefs.push({ flavor, ...hit });
 		}
-		cpSync(join(extracted, 'packages', 'frontend', 'assets'), join(staging, 'assets'), { recursive: true, force: false, errorOnExist: false });
-		merged.push(flavor);
 	}
-	if (merged.length > 0) {
-		rmSync(assetsCache, { recursive: true, force: true });
-		cpSync(join(staging, 'assets'), assetsCache, { recursive: true });
-	}
-	rmSync(staging, { recursive: true, force: true });
-	if (existsSync(assetsCache)) {
-		cpSync(assetsCache, join(wwwDir, 'client-assets'), { recursive: true });
-		console.log(`  client-assets: 同梱（${merged.length > 0 ? merged.join(',') : 'キャッシュ'} の素材）`);
+	const isFilteredBuild = onlyVariants.length > 0;
+	const combinedTreeStamp = resolvedRefs.length > 0
+		? shortHash(resolvedRefs.map((r) => `${r.flavor}:${r.oid}`).join('\n'))
+		: null;
+	const cachedAssetsStamp = existsSync(assetsCacheStampPath) ? readFileSync(assetsCacheStampPath, 'utf-8').trim() : null;
+	// 全体ビルドかつ全 tree OID がキャッシュと一致するなら 31 本の git archive | tar を丸ごと省略できる
+	const variantAssetsRoot = join(frontendsDir, '_variant-client-assets');
+	const canReuseAssetsCache = !isFilteredBuild && combinedTreeStamp != null
+		&& cachedAssetsStamp === combinedTreeStamp && existsSync(assetsCache) && existsSync(variantAssetsRoot);
+	const canReuseFilteredWwwAssets = isFilteredBuild && !cleanBuild && combinedTreeStamp != null
+		&& prevOutState.clientAssetsStamp === combinedTreeStamp && existsSync(join(wwwDir, 'client-assets'))
+		&& existsSync(variantAssetsRoot);
+
+	let activeClientAssetsStamp = combinedTreeStamp ?? cachedAssetsStamp;
+	if (canReuseFilteredWwwAssets) {
+		nextOutState.clientAssetsStamp = activeClientAssetsStamp;
+		console.log('  client-assets: 変更なし（増分再利用）');
+	} else if (canReuseAssetsCache) {
+		const canReuseWww = !cleanBuild && activeClientAssetsStamp != null
+			&& prevOutState.clientAssetsStamp === activeClientAssetsStamp
+			&& existsSync(join(wwwDir, 'client-assets'));
+		if (!canReuseWww) {
+			rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
+			cpSync(assetsCache, join(wwwDir, 'client-assets'), {
+				recursive: true,
+				filter: (src) => {
+					const name = basename(src);
+					return name !== '.stamp' && !isMacJunkName(name) && !isVariantOnlyClientAsset(name);
+				},
+			});
+			console.log('  client-assets: 同梱（キャッシュ再利用）');
+		} else {
+			console.log('  client-assets: 変更なし（増分再利用）');
+		}
+		nextOutState.clientAssetsStamp = activeClientAssetsStamp;
+	} else if (resolvedRefs.length > 0) {
+		const staging = join(frontendsDir, '.client-assets-staging');
+		rmSync(staging, { recursive: true, force: true });
+		const merged = [];
+		for (const { flavor, ref } of resolvedRefs) {
+			const extracted = join(staging, '.extract', flavor);
+			mkdirSync(extracted, { recursive: true });
+			try {
+				const tar = execFileSync('git', ['-C', misskeyDir, 'archive', '--format=tar', ref, 'packages/frontend/assets'], { maxBuffer: 512 * 1024 * 1024 });
+				execFileSync('tar', ['-x', '-C', extracted], { input: tar });
+			} catch {
+				continue;
+			}
+			const assetsSrc = join(extracted, 'packages', 'frontend', 'assets');
+			// 巨大な fork 独自アセット（*.sf2 等）は共通 client-assets/ に入れず、その variant 配下に限定して同梱する
+			cpSync(assetsSrc, join(staging, 'assets'), {
+				recursive: true,
+				force: false,
+				errorOnExist: false,
+				filter: (src) => {
+					const name = basename(src);
+					return !isMacJunkName(name) && !isVariantOnlyClientAsset(name);
+				},
+			});
+			// variant 専用素材（*.sf2 等）は frontends/<flavor>/ の外（frontends/_variant-client-assets/<flavor>/）に置き、
+			// flavor 再ビルド（archive-flavor-output.mjs による frontends/<flavor> 作り直し）で消えないようにする
+			const variantOnlyDir = join(variantAssetsRoot, flavor);
+			const variantFiles = listFilesPosix(assetsSrc).filter((rel) => isVariantOnlyClientAsset(basename(rel)));
+			rmSync(variantOnlyDir, { recursive: true, force: true });
+			for (const rel of variantFiles) {
+				const outFile = join(variantOnlyDir, rel);
+				mkdirSync(dirname(outFile), { recursive: true });
+				cpSync(join(assetsSrc, rel), outFile);
+			}
+			merged.push(flavor);
+		}
+		if (merged.length > 0) {
+			if (!isFilteredBuild) {
+				rmSync(assetsCache, { recursive: true, force: true });
+				cpSync(join(staging, 'assets'), assetsCache, { recursive: true, filter: noMacJunk });
+				if (combinedTreeStamp != null) writeFileSync(assetsCacheStampPath, combinedTreeStamp);
+			}
+			rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
+			cpSync(join(staging, 'assets'), join(wwwDir, 'client-assets'), { recursive: true, filter: noMacJunk });
+			nextOutState.clientAssetsStamp = activeClientAssetsStamp;
+			console.log(`  client-assets: 同梱（${merged.join(',')} の素材）`);
+		}
+		rmSync(staging, { recursive: true, force: true });
+	} else if (existsSync(assetsCache)) {
+		const canReuseWww = !cleanBuild && activeClientAssetsStamp != null
+			&& prevOutState.clientAssetsStamp === activeClientAssetsStamp
+			&& existsSync(join(wwwDir, 'client-assets'));
+		if (!canReuseWww) {
+			rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
+			cpSync(assetsCache, join(wwwDir, 'client-assets'), {
+				recursive: true,
+				filter: (src) => {
+					const name = basename(src);
+					return name !== '.stamp' && !isMacJunkName(name) && !isVariantOnlyClientAsset(name);
+				},
+			});
+		}
+		nextOutState.clientAssetsStamp = activeClientAssetsStamp ?? 'cache:present';
+		console.log('  client-assets: 同梱（キャッシュ の素材）');
 	} else {
+		rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
 		console.warn('  client-assets が見つかりません（画像は launcher.js の救済でインスタンスから取得します。効果音は鳴りません）');
 	}
 }
 
+// www/vite/ に残っている対象外 flavor（--variants 切替や削除済み flavor）を掃除する
+const viteOutRoot = join(wwwDir, 'vite');
+if (existsSync(viteOutRoot)) {
+	const wanted = new Set(flavorNames);
+	for (const entry of readdirSync(viteOutRoot, { withFileTypes: true })) {
+		if (!wanted.has(entry.name)) rmSync(join(viteOutRoot, entry.name), { recursive: true, force: true });
+	}
+}
+
 const variants = {};
+let reusedVariants = 0;
 for (const flavor of flavorNames) {
 	const viteBuilt = join(frontendsDir, flavor, '_frontend_vite_');
-	const version = JSON.parse(readFileSync(join(frontendsDir, flavor, 'meta.json'), 'utf-8')).version;
-	const manifest = JSON.parse(readFileSync(join(viteBuilt, 'manifest.json'), 'utf-8'));
+	const metaRaw = readFileSync(join(frontendsDir, flavor, 'meta.json'), 'utf-8');
+	const manifestRaw = readFileSync(join(viteBuilt, 'manifest.json'), 'utf-8');
+	const version = JSON.parse(metaRaw).version;
+	const manifest = JSON.parse(manifestRaw);
 	const { entryJs, css } = collectViteAssetFiles(manifest);
 	if (entryJs == null) {
 		console.error(`[${flavor}] manifest.json にエントリチャンクが見つかりません。ビルドが不完全です。`);
 		process.exit(1);
 	}
 
-	const dest = join(wwwDir, 'vite', flavor);
-	mkdirSync(dest, { recursive: true });
+	const bootPath = join(viteBuilt, 'loader', 'boot.js');
+	const bootText = existsSync(bootPath) ? readFileSync(bootPath, 'utf-8') : '';
+	const stylePath = join(viteBuilt, 'loader', 'style.css');
+	const styleText = existsSync(stylePath) ? readFileSync(stylePath, 'utf-8') : '';
+	const usesLocaleInlined = bootText !== '' && usesLocaleInlinedBoot(bootText);
+
+	const variantOnlyDir = join(frontendsDir, '_variant-client-assets', flavor);
+	const clientAssets = listFilesPosix(variantOnlyDir);
 	const langs = [];
 	for (const entry of readdirSync(viteBuilt, { withFileTypes: true })) {
+		if (shouldSkipViteEntry(entry.name, entry.isDirectory(), { usesLocaleInlined })) continue;
 		if (entry.isDirectory() && LANG_DIR_RE.test(entry.name)) {
-			if (!BUNDLED_LANGS.includes(entry.name)) continue; // 言語間引き
+			if (!BUNDLED_LANGS.includes(entry.name)) continue;
 			langs.push(entry.name);
 		}
-		// .map はアプリに同梱しない（Sentry にだけ上げる。古いビルドに残っていても弾く）
-		cpSync(join(viteBuilt, entry.name), join(dest, entry.name), {
-			recursive: true,
-			filter: (src) => !src.endsWith('.map'),
-		});
 	}
 
-	rewriteViteBase(dest, flavor);
-	const mapCount = writeVariantSourcemaps(flavor, viteBuilt, dest);
-	if (mapCount > 0) console.log(`  variant ${flavor}: Sentry 用ソースマップ ${mapCount} 本 → sourcemaps/${flavor}/`);
+	// build-shell.mjs の展開・書き換えロジックを変更したときは v を上げてキャッシュを無効化する
+	const flavorStamp = shortHash(JSON.stringify({
+		v: 3,
+		metaRaw,
+		manifestRaw,
+		bootSha: shortHash(bootText),
+		styleSha: shortHash(styleText),
+		usesLocaleInlined,
+		langs,
+		clientAssets,
+	}));
+	const dest = join(wwwDir, 'vite', flavor);
+	const canReuseVariant = !cleanBuild && prevOutState.variants?.[flavor] === flavorStamp && existsSync(dest);
+
+	if (!canReuseVariant) {
+		rmSync(dest, { recursive: true, force: true });
+		mkdirSync(dest, { recursive: true });
+		for (const entry of readdirSync(viteBuilt, { withFileTypes: true })) {
+			if (shouldSkipViteEntry(entry.name, entry.isDirectory(), { usesLocaleInlined })) continue;
+			if (entry.isDirectory() && LANG_DIR_RE.test(entry.name) && !BUNDLED_LANGS.includes(entry.name)) continue;
+			// .map と macOS メタデータ（._* / .DS_Store）はアプリに同梱しない
+			cpSync(join(viteBuilt, entry.name), join(dest, entry.name), {
+				recursive: true,
+				filter: (src) => !src.endsWith('.map') && !isMacJunkName(basename(src)),
+			});
+		}
+		// variant 専用 client-assets（例: juice の GeneralUser-GS.sf2）は www/vite/<flavor>/client-assets/ に置く
+		if (clientAssets.length > 0) {
+			cpSync(variantOnlyDir, join(dest, 'client-assets'), { recursive: true, filter: noMacJunk });
+		}
+		rewriteViteBase(dest, flavor);
+	} else {
+		reusedVariants++;
+	}
+	nextOutState.variants[flavor] = flavorStamp;
+
+	if (buildSourcemaps) {
+		const mapCount = writeVariantSourcemaps(flavor, viteBuilt, dest);
+		if (mapCount > 0) console.log(`  variant ${flavor}: Sentry 用ソースマップ ${mapCount} 本 → ${relative(repoRoot, join(sourcemapsDir, flavor))}/`);
+	}
 
 	variants[flavor] = {
 		version,
 		clientEntry: entryJs,
 		css,
 		langs,
+		...(clientAssets.length > 0 ? { clientAssets } : {}),
 		// 起動の仕方が違う fork への手当ての印（script/variant-rules.json の quirks）
 		...(variantRules.quirks?.[flavor] != null ? { quirks: variantRules.quirks[flavor] } : {}),
 	};
-	console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
+	if (!canReuseVariant) console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
 }
+if (reusedVariants > 0) console.log(`  variants: ${reusedVariants} / ${flavorNames.length} 件は変更なし（増分再利用）`);
+
+allBuildStates[wwwDir] = nextOutState;
+writeFileSync(buildStatePath, JSON.stringify(allBuildStates, null, '\t'));
 
 // OTA の公開鍵（capacitor.config.json の plugins.CapacitorUpdater.publicKey）。無ければ新しい規則は使わない
 const rulesPublicKey = (() => {

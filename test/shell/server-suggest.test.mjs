@@ -143,7 +143,7 @@ test('同梱の一覧（src/shell/data/server-list.json）の形', () => {
 	assert.ok(Array.isArray(data.servers) && data.servers.length > 0);
 	assert.equal(data.count, data.servers.length);
 	for (const s of data.servers) {
-		assert.deepEqual(Object.keys(s).sort(), ['h', 'n', 'u', 'v']);
+		assert.deepEqual(Object.keys(s).sort(), ['h', 'n', 'u']);
 		assert.match(s.h, /^[a-z0-9.-]+(:\d+)?$/);
 		assert.equal(typeof s.n, 'string');
 		assert.equal(s.n, s.n.trim());

@@ -60,3 +60,23 @@ test('io の利用状況の報告 /api/usage は送らずに止める', () => {
 	assert.equal(instanceRewrite('/api/usages', page, instance).kind, 'api');
 	assert.equal(instanceRewrite('https://other.example/api/usage', page, instance), null);
 });
+
+test('variant 専用の client-assets（juice の GeneralUser-GS.sf2 等）は同一オリジン内の /vite/<variant>/client-assets/ へ解決する', () => {
+	const juiceAssets = { variant: 'juice', files: ['GeneralUser-GS.sf2'] };
+	assert.deepEqual(
+		instanceRewrite('/client-assets/GeneralUser-GS.sf2', page, instance, juiceAssets),
+		{ kind: 'local', target: 'https://localhost/vite/juice/client-assets/GeneralUser-GS.sf2' },
+	);
+	assert.deepEqual(
+		instanceRewrite('/client-assets/GeneralUser-GS.sf2', 'capacitor://localhost/', instance, juiceAssets),
+		{ kind: 'local', target: 'capacitor://localhost/vite/juice/client-assets/GeneralUser-GS.sf2' },
+	);
+	// 開発プレビュー（同一オリジン）でも variant 専用アセットは解決する
+	assert.deepEqual(
+		instanceRewrite('/client-assets/GeneralUser-GS.sf2', 'http://localhost:4780/', 'http://localhost:4780', juiceAssets),
+		{ kind: 'local', target: 'http://localhost:4780/vite/juice/client-assets/GeneralUser-GS.sf2' },
+	);
+	// リストに無い共通アセットや他 variant では付け替えない
+	assert.equal(instanceRewrite('/client-assets/sounds/flush.mp3', page, instance, juiceAssets), null);
+	assert.equal(instanceRewrite('/client-assets/GeneralUser-GS.sf2', page, instance, null), null);
+});
