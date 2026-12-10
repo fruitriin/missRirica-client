@@ -1186,3 +1186,11 @@ worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）�
 (3) Android の delete() は同じ版名の取得を全部取り消す（CapgoUpdater.deleteBundle → cancelVersionDownloadAndAwait(versionName)）。言語・variant の追加は同じ版名で取り直すので、前面復帰の checkForUpdate → cleanupBundles が古い同名の版（error など）を消すと進行中の取得が「Failed to download from …/manifest」で落ちる（5G の 3 件は裏→前面の直後に失敗）。
 **次の自分へ**: オーナーの了承後に release/2.0.4 で直す（打ち切りを「70% 以降は待つ・手元の版で開くボタン」に、言語も同じ進み具合の判定に、取得中は同じ版名の版を消さない）→ 2.0 にも → `--native 2.0.4` の OTA。
 **気になっていること**: 直したシェルも OTA で届くので、取得が落ち続ける端末には届きにくい（裏での取得は打ち切られないので、前面に戻さなければ届く見込み）
+
+##### 2026-12-10 — ブランチの組み替えと、OTA の取得が止まる不具合の修正（OTA 2.0.4+ota.20261210.2 / 2.0.3+ota.20261210.2）
+**やったこと**: オーナー方針で `ota/2.0.2-2.0.3`（2.0.3 のシェル、worktree ../missRirica-client-wt-2.0.4、frontends は本体へのリンク）を切り、2.0 に release/2.0.4 をマージして 2.0.4 の本線に（edf329fa60、CLAUDE.repo.md d7b3c64459）。
+修正（サブエージェント）: 2.0 7005ceca0f（取得中は何も消さない・同じ版名を消さない、足りない画面・言語は待たせず本家などで先に起動して裏でダウンロード、進み具合は消えないシステムメッセージ、文言は「版」「手元」を使わない）、
+6248914ca1（patch-package で Android の進み具合を 10〜70 に線形に。ネイティブ 2.0.5 から。iOS は元から線形）、ota 側 b8c26f4ec1（片付けのガードだけ）。テスト 309 / 261。
+オーナーの指示で 2.0.4・2.0.3 向けに production 配信。/check: iOS 28・Android 20006 → 2.0.3+ota.20261210.2、Android 20007 → 2.0.4+ota.20261210.2、iOS 29 は hold、2.0.2 は .20261210.1 のまま。
+**次の自分へ**: 実機（Android 2.0.4）で、裏に回して戻してもダウンロードが続くか・「今すぐ切り替える」・7 割以上済みの表示を確かめる。Sentry 5G が止まるかを見る。2.0.2 向けに出すかはオーナー判断。Capgo への提案の下書き docs/upstream/capgo-progress-scale.md。
+**気になっていること**: node_modules を worktree と共有しているので、worktree で sync すると本体の iOS のビルドが壊れる（本体で npm run sync し直す）。push は未実施（2.0・ota/2.0.2-2.0.3）
