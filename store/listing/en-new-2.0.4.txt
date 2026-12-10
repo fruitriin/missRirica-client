@@ -1,0 +1,8 @@
+- Sharing to MissRirica now opens the post form over your timeline
+- Smaller app size. Some server screens download at login
+- In-app updates install more reliably and fetch only the languages you use
+- iOS: images are less likely to go missing from notifications
+- Android: the app is less likely to freeze when sharing
+- Includes improvements from in-app updates since 2.0.3 (more servers, server suggestions at login, richer chat notifications)
+
+We hope Ririca serves you well!

@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- ローカル開発インスタンス（http://devN.localhost:3080 等）への平文 HTTP 許可。
-     iOS 側の Info.plist の ATS 例外（localhost + サブドメイン）と対になる設定で、
-     https のインスタンスには影響しない -->
+<!-- Release ビルドではすべての平文 HTTP 通信を禁止する。
+     ローカル開発用の localhost 平文許可は src/debug/res/xml/network_security_config.xml に分離している -->
 <network-security-config>
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="false" />
 </network-security-config>

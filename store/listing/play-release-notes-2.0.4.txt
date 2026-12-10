@@ -1,0 +1,21 @@
+<ja-JP>
+・共有シートから MissRirica を選ぶと、タイムラインの上に投稿フォームが開くようになりました
+・アプリの容量を小さくしました。一部のサーバー用の画面は、ログインしたときに必要な分だけ取得します
+・アプリ内の更新を、より確実に取り込めるようにしました
+・アプリ内の更新で取得するデータを、使っている言語の分だけにしました
+・iOS: 画像付きの通知で、画像が出ないことを起きにくくしました
+・Android: 共有したときにアプリが応答しなくなることを起きにくくしました
+・2.0.3 の公開後にアプリ内の更新で届けてきた改善（対応サーバーの追加、ログイン画面のサーバー候補、チャットの通知の本文表示など）も含みます
+
+リリカさんをよろしくお願いします
+</ja-JP>
+<en-US>
+- Sharing to MissRirica now opens the post form over your timeline
+- Smaller app size. Some server screens download at login
+- In-app updates install more reliably and fetch only the languages you use
+- iOS: images are less likely to go missing from notifications
+- Android: the app is less likely to freeze when sharing
+- Includes improvements from in-app updates since 2.0.3 (more servers, server suggestions at login, richer chat notifications)
+
+We hope Ririca serves you well!
+</en-US>

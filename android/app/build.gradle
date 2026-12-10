@@ -22,14 +22,16 @@ android {
         applicationId "space.riinswork.missririca"
         minSdkVersion rootProject.ext.minSdkVersion
         // Play の 1.x 公開版より大きい値から 2.0 系を開始する
-        versionCode 20006
-        versionName "2.0.3"
+        versionCode 20007
+        versionName "2.0.4"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        aaptOptions {
-             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
-             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
-            ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-        }
+    }
+    androidResources {
+        // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+        // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+        ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        // 不要な AndroidX / Play Services の多言語リソースを削る（アプリ対応は日英のみ）
+        localeFilters += ['en', 'ja']
     }
     signingConfigs {
         release {
@@ -44,12 +46,42 @@ android {
     buildTypes {
         release {
             minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (keystorePropertiesFile.exists()) {
                 signingConfig signingConfigs.release
             }
         }
     }
+}
+
+// iOS Fastfile と対になるリリース時ガード: 開発用 server.url の残留と開発用 OTA 公開鍵での配布を防ぐ
+tasks.register('verifyReleaseConfig') {
+    doLast {
+        def repoRoot = rootProject.projectDir.parentFile
+        def capConfigFile = new File(repoRoot, 'capacitor.config.json')
+        def capConfig = new groovy.json.JsonSlurper().parse(capConfigFile)
+        def devUrl = capConfig?.server?.url
+        if (devUrl != null && !devUrl.toString().trim().isEmpty()) {
+            throw new GradleException("capacitor.config.json に開発用の server.url（${devUrl}）が残っています。server ブロックを外して sync してください")
+        }
+        def pubKey = capConfig?.plugins?.CapacitorUpdater?.publicKey?.toString() ?: ''
+        if (pubKey.trim().isEmpty()) {
+            throw new GradleException("capacitor.config.json に plugins.CapacitorUpdater.publicKey がありません")
+        }
+        def normalized = pubKey.replaceAll(/\s+/, '')
+        def digest = java.security.MessageDigest.getInstance('SHA-256').digest(normalized.getBytes('UTF-8'))
+        def fingerprint = digest.collect { String.format('%02x', it) }.join()
+        def releaseKeysFile = new File(repoRoot, 'script/ota-release-keys.json')
+        def allowed = new groovy.json.JsonSlurper().parse(releaseKeysFile)?.fingerprints ?: []
+        if (!allowed.contains(fingerprint)) {
+            throw new GradleException("capacitor.config.json の publicKey（指紋 ${fingerprint}）が script/ota-release-keys.json に登録されていません")
+        }
+    }
+}
+
+tasks.matching { it.name in ['assembleRelease', 'bundleRelease'] }.configureEach {
+    dependsOn 'verifyReleaseConfig'
 }
 
 dependencies {

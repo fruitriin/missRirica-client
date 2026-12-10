@@ -29,12 +29,16 @@ import { describeProbeResponse, nativeGetFailure, postJson } from './native-http
 import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
+	availableVariantLangs,
 	availableVariants,
 	bundleInfo,
 	checkForUpdate,
 	confirmAppReady,
+	fetchMissingLang,
 	fetchMissingVariant,
 	isVariantAvailable,
+	isVariantLangAvailable,
+	markLangUsed,
 	markVariantUsed,
 	refreshCatalog,
 	resetToBuiltin,
@@ -43,6 +47,12 @@ import {
 	storeUpdate,
 	variantRules,
 } from './live-update.js';
+import {
+	clearDeferredWantedLang,
+	pickFallbackLang,
+	resolveDesiredBootLang,
+	saveDeferredWantedLang,
+} from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
@@ -175,6 +185,13 @@ assetsPromise.then((assets) => startLiveUpdate({
 	isMisskeyScreen: () => showingMisskey,
 	loadAccounts: () => loadAccounts(),
 	onStoreInfo: () => refreshStoreNotice(),
+	// OTA の記録と失敗（2.0.4）。エラー報告がオフなら何もしない（live-update.js の控え ririca:otaLog には残る）
+	otaBreadcrumb: (crumb) => {
+		startErrorReporting().then((mod) => mod?.addOtaBreadcrumb?.(crumb)).catch(() => {});
+	},
+	otaFailure: (report) => {
+		startErrorReporting().then((mod) => mod?.reportOtaFailure?.(report)).catch(() => {});
+	},
 })).then(() => {
 	// 前回の /check で覚えたストアの版でも知らせる（/check は 1 時間に 1 回までなので、起動直後に来ないことがある）。
 	// ほかの案内（エラー報告・報告先）と重ならないよう少し遅らせる
@@ -608,14 +625,14 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion) {
 	return fallback;
 }
 
-// 手元に無い variant を取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019）。
+// 手元に無い variant や言語データを取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019 / Plan 0022）。
 // 取得の前の /check・/manifest や、ほかの取得の順番待ちのあいだは「準備しています」にして、0% で止まって見えないようにする
-function showVariantProgress(name) {
+function showVariantProgress(name, subject = `このサーバー用の画面（${name}）`) {
 	const el = document.createElement('div');
 	el.id = 'ririca-ota-progress';
 	el.setAttribute('role', 'status');
 	const text = document.createElement('p');
-	text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
+	text.textContent = `${subject}を準備しています…`;
 	const bar = document.createElement('progress');
 	bar.max = 100;
 	// value を付けないと、端から端へ動く「待ち」の棒になる（準備中）
@@ -629,21 +646,68 @@ function showVariantProgress(name) {
 		update(state) {
 			if (state?.phase === 'download') {
 				const percent = Math.max(0, Math.min(100, Math.round(Number(state.percent) || 0)));
-				text.textContent = `このサーバー用の画面（${name}）を取得しています…`;
+				text.textContent = `${subject}を取得しています…`;
 				bar.value = percent;
 				percentEl.textContent = `${percent}%`;
 			} else if (state?.phase === 'open') {
-				text.textContent = `このサーバー用の画面（${name}）を開いています…`;
+				text.textContent = `${subject}を開いています…`;
 				bar.value = 100;
 				percentEl.textContent = '100%';
 			} else {
-				text.textContent = `このサーバー用の画面（${name}）を準備しています…`;
+				text.textContent = `${subject}を準備しています…`;
 				bar.removeAttribute('value');
 				percentEl.textContent = '';
 			}
 		},
 		remove() { el.remove(); },
 	};
+}
+
+const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
+
+/**
+ * 起動先の言語データがこのバンドルにあるか確かめる（Plan 0022 項目 2）。
+ * - 使う言語を記録し、他 variant を取得するときもあらかじめ一緒に取れるようにする
+ * - 手元に無ければ OTA で追加取得して開き直す（最大 30 秒待機。取得できれば null を返す）
+ * - 同一セッションで同じ版・同じ言語の再取得は 1 回までに制限してループを防ぐ
+ * - 取得できなければ本来の希望言語を ririca:wantedLangs へ保留したうえで一時的に手元言語で開く
+ */
+async function ensureBootLang(instanceUrl, variantName, variant) {
+	const { wantedLang, fromDeferred } = resolveDesiredBootLang({
+		storage: localStorage,
+		instanceUrl,
+		navigatorLang: navigator.language,
+		supportedLangs: variant?.langs,
+	});
+	markLangUsed(wantedLang);
+	if (await isVariantLangAvailable(variantName, wantedLang, variant)) {
+		if (fromDeferred) {
+			try { localStorage.setItem('lang', wantedLang); } catch { /* 続行 */ }
+			clearDeferredWantedLang(localStorage, instanceUrl);
+		}
+		return wantedLang;
+	}
+	const currentBundle = await bundleInfo().catch(() => ({ version: 'unknown' }));
+	const attemptKey = `${currentBundle.version ?? 'unknown'}|${variantName}|${wantedLang}`;
+	let alreadyTried = false;
+	try { alreadyTried = sessionStorage.getItem(LANG_FETCH_ATTEMPT_KEY) === attemptKey; } catch { alreadyTried = false; }
+	if (!alreadyTried) {
+		try { sessionStorage.setItem(LANG_FETCH_ATTEMPT_KEY, attemptKey); } catch { /* 続行 */ }
+		confirmAppReady();
+		const overlay = showVariantProgress(variantName, `言語データ（${wantedLang}）`);
+		const fetched = await fetchMissingLang(variantName, wantedLang, (state) => overlay.update(state));
+		overlay.remove();
+		if (fetched) return null; // set() で読み直している
+	}
+	const available = await availableVariantLangs(variantName, variant);
+	const fallback = pickFallbackLang(wantedLang, available);
+	if (fallback != null && fallback !== wantedLang) {
+		saveDeferredWantedLang(localStorage, instanceUrl, wantedLang, fallback);
+		try { localStorage.setItem('lang', fallback); } catch { /* 保存できなくても続ける */ }
+		window.setTimeout(() => showSystemToast(`言語データ（${wantedLang}）を取得できなかったため、一時的に ${fallback} で開きました。オンラインで開き直すと元の言語を取得します`), 1500);
+		return fallback;
+	}
+	return wantedLang;
 }
 
 // サーバーの版と、起動した同梱 variant の元の版が食い違っていたらシステムトーストで知らせる
@@ -1221,6 +1285,10 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		await switchStorageProfile(localStorage.getItem(LAST_BOOT_KEY), instanceUrl);
 		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
 
+		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック。Plan 0022 項目 2）
+		const bootLang = await ensureBootLang(instanceUrl, variantName, variant);
+		if (bootLang == null) return; // 言語データを足した版で読み直している
+
 		// frontend のログイン状態（本家 accounts.ts の login() と同じ形式）。
 		// frontend がモジュール評価で読む前に揃える。復元されたプロファイルの
 		// account より台帳の最新を正とする
@@ -1275,6 +1343,13 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					active: a.id === activeId,
 				}));
 			},
+			// 共有の受け渡し（fork の utility/standalone-share.ts が起動時に一度だけ呼ぶ）。
+			// routeShare が置いた共有の内容（URLSearchParams の文字列）を渡し、今の画面の上で投稿ダイアログを開いてもらう
+			takePendingShare() {
+				const query = sessionStorage.getItem(SHARE_DIALOG_KEY);
+				sessionStorage.removeItem(SHARE_DIALOG_KEY);
+				return query;
+			},
 			switchAccount(id) {
 				if (!loadAccounts().some((a) => a.id === id)) return false;
 				leaveAccountPrivatePage(id);
@@ -1304,6 +1379,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		installBootErrorRescue(instanceUrl, variantName, variant.version);
 		// YouTube・Twitch の埋め込みを MissRirica で再生できる形に書き換える（embed-relay.js）
 		installEmbedRewrite();
+		fallBackToSharePage();
 		// エラー報告がオンなら、以後のすべてのイベントに variant と接続先のタグを付ける
 		{
 			let host = instanceUrl;
@@ -3676,6 +3752,10 @@ if (signedOutInApp) {
 // frontend を `/share?...`（本家の share ページ）で boot して投稿フォームに着地させる
 
 const PENDING_SHARE_KEY = 'ririca:pendingShare';
+// 投稿ダイアログで開く共有（routeShare が置き、frontend が __ririca.takePendingShare() で受け取る）
+const SHARE_DIALOG_KEY = 'ririca:shareDialog';
+// frontend が受け取るまで待つ時間（画面が描かれてから）。過ぎたら受け取る口の無い variant とみなす
+const SHARE_DIALOG_WAIT_MS = 6000;
 const LAUNCH_SHARE_HANDLED_KEY = 'ririca:launchShareHandled';
 
 function parseShareUrl(urlStr) {
@@ -3969,8 +4049,33 @@ async function routeShare() {
 
 	localStorage.setItem(ACTIVE_KEY, target.id);
 	sessionStorage.removeItem(VISITOR_KEY);
-	location.href = `/share?${query.toString()}`;
+	// 独立した /share ページではなく、タイムラインの上の投稿ダイアログで開く（2026-12-05 オーナー要望）。
+	// 受け取る口（fork の utility/standalone-share.ts）の無い variant では fallBackToSharePage が /share へ移す
+	sessionStorage.setItem(SHARE_DIALOG_KEY, query.toString());
+	location.href = '/';
 	return true;
+}
+
+// 投稿ダイアログで開くはずの共有が、画面が描かれてからしばらくたっても受け取られなければ、従来の /share ページへ移す
+function fallBackToSharePage() {
+	if (sessionStorage.getItem(SHARE_DIALOG_KEY) == null) return;
+	const startedAt = Date.now();
+	let mountedAt = null;
+	const timer = window.setInterval(() => {
+		const query = sessionStorage.getItem(SHARE_DIALOG_KEY);
+		if (query == null) {
+			window.clearInterval(timer);
+			return;
+		}
+		const mounted = (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
+		// 描かれないまま 30 秒たったら諦める（起動の失敗は救済画面が扱う）。共有は捨てずに /share へ
+		if (!mounted && Date.now() - startedAt < 30_000) return;
+		if (mounted && mountedAt == null) mountedAt = Date.now();
+		if (mounted && Date.now() - mountedAt < SHARE_DIALOG_WAIT_MS) return;
+		window.clearInterval(timer);
+		sessionStorage.removeItem(SHARE_DIALOG_KEY);
+		location.href = `/share?${query}`;
+	}, 500);
 }
 
 // ---- 通知のタップ ------------------------------------------------------------

@@ -1,7 +1,7 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-06
+last_verified: 2026-12-08
 depends_on:
   - file: .claude/addf/plans/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
@@ -116,6 +116,12 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
   （シェルは src/shell/updater-event.js の downloadPercentOf）。manifest の取得の percent は 10〜70 がファイル単位、終わりに 100
 - manifest の取得では、手元の同梱（builtin）・キャッシュと中身のハッシュが同じファイルはコピーで済ませる（ログの `using builtin file` / `copy from cache`）。
   絵文字などの共有アセットが多いので、同梱に無い variant でも実際に通信するのは一部だけ。シミュレータで約 1 万ファイルの版が 8 秒ほどで揃った
+- **BundleStatus の遷移**（2026-12-08、9.0.1 の iOS ネイティブ `CapgoUpdater.swift` で確認）: `download()` の開始で `downloading`、
+  取得し終えると `pending`（next() にしていなくても pending のまま `list()` に残る）、適用して notifyAppReady まで進むと `success`、
+  取得の失敗・起動できずに戻された版は `error`。`BundleInfo.downloaded` は ISO 8601 の文字列で、取得の開始時と完了時に書かれる。
+  取得の途中で WebView が読み直されると JS の `download()` の Promise は失われるが、ネイティブの取得は続いて pending の版が残る
+  （シェルはこれを拾い直して next() にする。`src/shell/ota-state.js` の pickAdoptableBundle。2.0.4）。
+  updaterEvent の `download` の data には `bundle`（id・version）が載るので、取得中の版の id はここで分かる
 - 試験用のエミュレータを選ぶときは `adb emu avd name` で AVD 名を確かめる（ほかのプロジェクトの AVD が動いていることがある）
 
 ## 参照

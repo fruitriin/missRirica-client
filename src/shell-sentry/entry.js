@@ -9,6 +9,7 @@ import { createRepeatLimiter } from './repeat-limit.js';
 import { shapeEvent } from './shape-event.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
 import { readLastIdbReload } from '../shell/idb-lost.js';
+import { otaFailureTitle } from '../shell/ota-state.js';
 
 function readDevReportsOptIn() {
 	try {
@@ -289,6 +290,38 @@ export function reportBootError({ details, host, variant, variantVersion, cause,
 		});
 		scope.setExtra('details', details);
 		Sentry.captureMessage(bootErrorTitle(normalized, variant));
+	});
+}
+
+/**
+ * ライブアップデートの記録をパンくず（category: ota）に残す（2.0.4）。確認・取得の開始・進み具合（25% ごと）・取得の完了・
+ * next の設定・適用・失敗・ロールバック。live-update.js が書き、launcher.js がエラー報告がオンのときだけここへ渡す。
+ * 中身は版名・variant 名・割合・大きさ・失敗の分類だけ（端末の識別子や URL のクエリは入れない。live-update.js の sanitizeOtaMessage）
+ */
+export function addOtaBreadcrumb({ message, data, level = 'info' }) {
+	Sentry.addBreadcrumb({ category: 'ota', type: level === 'error' ? 'error' : 'info', level, message, data });
+}
+
+/**
+ * ライブアップデートの取得の失敗とロールバックを送る（2.0.4。OTA を取り込めずに同梱のまま動く端末の原因を探るため）。
+ * 段階（ota_stage: manifest / download / next / rollback）と失敗の分類（ota_reason）の組で 1 issue にまとめ、
+ * どの版か（ota_version）・今の版（ota_from）・大きさの区分（ota_size）・失敗の回数（ota_failures）をタグに付ける。
+ * 端末の空き容量・メモリは、ネイティブ経由の送信で Sentry の device コンテキスト（free_storage・free_memory・low_memory）に入る。
+ * extra には取得の大きさ（files・bytes）・variant・端末に残っている版の数・直近の OTA の記録（ota_log。前のページの分も含む）を付ける。
+ * 送りすぎの抑え（同じ段階・版・分類は 24 時間に 1 回、オフライン・裏での通信の失敗は送らない）は live-update.js 側で行う
+ */
+export function reportOtaFailure({ stage, reason, tags = {}, extra = {} }) {
+	Sentry.withScope((scope) => {
+		scope.setLevel(stage === 'rollback' ? 'error' : 'warning');
+		scope.setFingerprint(['ota', stage, reason]);
+		scope.setTag('kind', 'ota');
+		for (const [key, value] of Object.entries(tags)) {
+			if (typeof value === 'string' && value !== '') scope.setTag(key, value);
+		}
+		for (const [key, value] of Object.entries(extra)) {
+			if (value !== undefined) scope.setExtra(key, value);
+		}
+		Sentry.captureMessage(otaFailureTitle(stage, reason));
 	});
 }
 

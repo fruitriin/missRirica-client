@@ -223,3 +223,17 @@ test('同じ画面のエラーはページの読み込みごとに 3 件まで�
 	const boot = () => ({ message: 'frontend の起動に失敗（その他）: io', fingerprint: ['boot-error', 'other', 'io'], tags: { kind: 'boot-error', variant: 'io' } });
 	for (let i = 0; i < 5; i++) assert.notEqual(shapeEvent(boot(), undefined, e), null);
 });
+
+test('ライブアップデートの失敗（2.0.4）: [OTA] を付け、段階と分類でまとめたまま送る', () => {
+	const ota = {
+		environment: 'android',
+		message: 'ライブアップデートの取得に失敗しました（disk）',
+		fingerprint: ['ota', 'download', 'disk'],
+		tags: { kind: 'ota', ota_stage: 'download', ota_reason: 'disk', ota_version: '2.0.4+ota.20261208.1' },
+	};
+	const out = shapeEvent(ota, { originalException: ota.message }, env());
+	assert.equal(out.message, '[OTA] ライブアップデートの取得に失敗しました（disk）');
+	assert.deepEqual(out.fingerprint, ['ota', 'download', 'disk']);
+	assert.equal(out.tags.kind, 'ota');
+	assert.equal(out.tags.ota_reason, 'disk');
+});

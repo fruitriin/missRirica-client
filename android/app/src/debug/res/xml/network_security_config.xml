@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug ビルド専用: ローカル開発インスタンス（http://devN.localhost:3080 等）への平文 HTTP 許可。
+     Release ビルドには含まれず、src/main/res/xml/network_security_config.xml（平文禁止）が使われる -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+    </domain-config>
+</network-security-config>

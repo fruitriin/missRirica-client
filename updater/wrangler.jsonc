@@ -21,5 +21,19 @@
 	],
 	"kv_namespaces": [
 		{ "binding": "UPDATER", "id": "4bc16829f3b14ec18373ecad6783a562" }
-	]
+	],
+	// Workers Logs（2.0.4。OTA を取り込めない端末の調査で、過去のログが無かったため有効にした）。
+	// 自動の呼び出しログ（invocation_logs）は切る: リクエストの URL・ヘッダ・接続元（IP・地域）が残るため。
+	// 残すのは src/log.ts の logLine で出す行だけ（許可した項目のみ。管理 API のトークンや端末の識別子は出さない）。
+	// トレースも同じ理由で使わない。URL のクエリは念のため伏せる
+	"observability": {
+		"enabled": true,
+		"redact_query_string": true,
+		"logs": {
+			"enabled": true,
+			"invocation_logs": false,
+			"head_sampling_rate": 1
+		},
+		"traces": { "enabled": false }
+	}
 }
