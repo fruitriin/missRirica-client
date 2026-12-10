@@ -258,6 +258,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Misskey の新しい版への追従・variant の追加と更新（fork の frontend の機能追加を含む。サーバー側の機能という整理）・
   不具合の修正・文言や見た目の手直し。**シェル（Riricaメニュー・通知・共有など MissRirica 自身の機能）の新機能はストア経由**。
   ネイティブ（Swift / Kotlin・プラグイン・capacitor.config.json）が変わるものは当然ストア経由
+- **ブランチ**（2026-12-10 オーナー方針）: `2.0` は 2.0.4 の開発の本線で、ストア 2.0.4 の端末向けの OTA（`--native 2.0.4`）はここから出す。
+  2.0.2・2.0.3 の端末向けの OTA は `ota/2.0.2-2.0.3`（2.0.3 のシェル。worktree `../missRirica-client-wt-2.0.4` に置き、`frontends` は本体へのシンボリックリンク）から出す。
+  2.0.3 以前には新機能を入れず、致命的な不具合の修正と variant の追加・更新だけを入れる。利用者にはストアの更新のお知らせ（`config --store`）で 2.0.4 への更新を促す
 - **版の付け方**: `<ストアの版>+ota.<YYYYMMDD>.<n>`（例 `2.0.1+ota.20261204.1`）。ストアの版は package.json の version
   （= ネイティブの版）。プラグインは版の major.minor.patch がネイティブの版より小さいものを拒むので、**バンドルはストアの版ごとに出す**。
   Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）
