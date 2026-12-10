@@ -280,3 +280,18 @@ test('2026-12-08: 本家 2025.12.2 の variant（misskey.cloud）を近い版と
 	// 同梱に無い端末（2.0.4 のストア版など、OTA を取れていないとき）は今までどおり 2026.3.2
 	assert.equal(recommendVariant('2025.12.2', table.rules, ALL), '2026.3.2');
 });
+
+test('2026-12-10: もげすきー（digitalsp/misskey-for-moge）の版の文字列で mogestudio を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', 'signalsky', 'mogestudio'];
+	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', table.rules, names), 'mogestudio');
+	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', shipped, names, 'https://github.com/digitalsp/misskey-for-moge'), 'mogestudio');
+	assert.equal(recommendVariant('2026.11.1-mogestudio-v1.0.7', table.rules, names), 'mogestudio');
+	// 同梱に無ければ本家の最新へ倒す（以前は近い版の 2026.10.1 で開いていた）
+	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', table.rules, ALL), '2026.11.1');
+	// 本家の版は巻き込まない
+	assert.equal(recommendVariant('2026.10.0', table.rules, names), '2026.10.1');
+	// variant の版（-ririca.N を外したもの）とサーバーの版が同じなら不一致にしない
+	assert.equal(sameServerVersion('2026.10.0-mogestudio-v1.0.6', '2026.10.0-mogestudio-v1.0.6'), true);
+	assert.equal(sameServerVersion('2026.10.0-mogestudio-v1.0.7', '2026.10.0-mogestudio-v1.0.6'), false);
+});

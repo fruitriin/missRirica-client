@@ -22,7 +22,8 @@
 		{ "match": "-haibala([.\\d-]|$)", "variant": "haibala", "note": "haibalaryo/misskey の master（msky.haibala.com。2025.12.2 ベース。例: 2025.12.2-haibala）" },
 		{ "match": "-square\\.", "variant": "square", "note": "yuriha-chan/misskey の yuriha-master（misskey-square.net。例: 2026.11.0-square.0）" },
 		{ "match": "-mewl\\.", "variant": "mewl", "note": "gitea.hs-sh.net/misskey/misskey の vmimi_nasubi（mewl.me・virtualkemomimi.net。/api/meta の repositoryUrl もこの Gitea。例: 2026.11.1-mewl.4。GitHub の m-hayabusa/misskey は古い〔mewl.0〕。vrtl〔anatawa12〕系）" },
-		{ "match": "^\\d{4}-\\d+\\.\\d+-Fix\\d", "variant": "signalsky", "note": "Gingarenpo/Signalsky の develop（signalskey.signal-st.com。2025.9 ベースで、版は「年-月.パッチ-Fix<n>」の形。例: 2025-9.0-Fix0）" }
+		{ "match": "^\\d{4}-\\d+\\.\\d+-Fix\\d", "variant": "signalsky", "note": "Gingarenpo/Signalsky の develop（signalskey.signal-st.com。2025.9 ベースで、版は「年-月.パッチ-Fix<n>」の形。例: 2025-9.0-Fix0）" },
+		{ "match": "-mogestudio-v\\d", "variant": "mogestudio", "note": "digitalsp/misskey-for-moge（もげすきー msky.crawling-with-love.com。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.10.0-mogestudio-v1.0.6。variant はこのタグから作っている）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/taiyme/misskey([/.?#]|$)", "version": "^2026\\.3\\.", "variant": "taiyme", "note": "taiyme/misskey の develop（submarin.online。素の本家の版〔例: 2026.3.2〕を名乗るので版では見分けられない。variant は 2026.3.2 から作っているので、2026.3 系のサーバーだけに当てる。2024.10.1-taiyme.3 などの古い版には当てない）" },

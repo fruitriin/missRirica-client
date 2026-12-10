@@ -57,6 +57,11 @@
 			"base": "signalsky/develop",
 			"notes": "二重連結で壊れている locales/index.d.ts を `node -e \"import('./locales/generateDTS.js').then(m=>m.default())\"` で再生成するコミットを統合後に積むこと（frontend-shared の tsc 通過に必要）"
 		},
+		{
+			"flavor": "mogestudio",
+			"base": "2026.10.0-mogestudio-v1.0.6",
+			"notes": "digitalsp/misskey-for-moge（もげすきー msky.crawling-with-love.com）。ベースは fork のタグ（misskey/ にリモート moge = https://github.com/digitalsp/misskey-for-moge.git が要る。タグは ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す"
+		},
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
 		{ "flavor": "2026.10.1", "base": "2026.10.1" },
 		{ "flavor": "2026.9.1", "base": "2026.9.1" },
