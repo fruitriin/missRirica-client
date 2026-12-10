@@ -1161,3 +1161,11 @@ App Store: ビルド 29 を 2.0.4 に紐付け、validate（blocking 0）→ asc
 完全公開になったら `config --remote --store ios:2.0.4`・`android:2.0.4`。release/2.0.4 を 2.0 へマージ（未 push）。updater のログの変更のデプロイ、Capgo への keep ルールの報告は未着手。
 worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）・android/key.properties は git 管理外のコピー。
 **気になっていること**: updater のログの変更（release/2.0.4 側）は未デプロイ
+
+##### 2026-12-10 — Sentry 5F・5E・5D の調査（読むだけ、監視セッション経由）
+**やったこと**: 現状確認（2.0 は a5a52698f9、OTA は全ストア版に +ota.20261210.1、2.0.4 は両ストア審査中で hold）のあと、サブエージェントで調査（生データ scratchpad/sentry-1210/）。
+3 件とも Plan 0020 とは無関係。5F は io の画面の reject(null)（idb-keyval の tx.error が null、4N と同系統、variant ごとに fingerprint が割れる）、
+5E は fork「もげすきー」（msky.crawling-with-love.com、2026.10.0-mogestudio-v1.0.6、digitalsp/misskey-for-moge、TestFlight 29 の同梱 2.0.4 から）、
+5D は本家 theme.ts の startViewTransition が画面消灯で止められた InvalidStateError（本家 issue #16562、実害なし）。
+**次の自分へ**: オーナーの判断待ち: 5F を 4N に統合してアーカイブ＋null/undefined の fingerprint から variant を外す、mogestudio の variant を足す、5D 系を端末側で落とすフィルタ（noise-filter.js）＋アーカイブ。
+**気になっていること**: hold 中の TestFlight 29 からは、同梱に無いサーバーの版の不一致が審査が終わるまで来る
