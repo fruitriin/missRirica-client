@@ -1169,3 +1169,12 @@ worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）�
 5D は本家 theme.ts の startViewTransition が画面消灯で止められた InvalidStateError（本家 issue #16562、実害なし）。
 **次の自分へ**: オーナーの判断待ち: 5F を 4N に統合してアーカイブ＋null/undefined の fingerprint から variant を外す、mogestudio の variant を足す、5D 系を端末側で落とすフィルタ（noise-filter.js）＋アーカイブ。
 **気になっていること**: hold 中の TestFlight 29 からは、同梱に無いサーバーの版の不一致が審査が終わるまで来る
+
+##### 2026-12-10 — 2.0.4 が Google Play で公開・Android の hold を外す・5F/5E/5D の対応に着手
+**やったこと**: オーナー「ストアに 2.0.4 が公開されたと思う」。確認: Play のページは 2.0.4、App Store は承認済みの PENDING_DEVELOPER_RELEASE（手動リリース待ち、公開中は 2.0.3）。
+`config --remote --unhold android:20007` と `--store android:2.0.4`。/check: Android 20007 → 2.0.4+ota.20261210.1、iOS 29 → hold、Android 2.0.3 の端末に store 2.0.4 のお知らせ。
+オーナー「5F〜5D まで提案で対応進めていいよ」: Sentry で 5F を 4N に統合してアーカイブ、5D をアーカイブ。サブエージェント 2 本: mogestudio の variant（5E）、
+シェルの 2 つ（null/undefined の fingerprint から variant を外す・ビュー遷移の InvalidStateError を送らない）。
+**次の自分へ**: App Store 2.0.4 の公開（`asc versions release`）はオーナーの指示待ち。公開の直前に `--unhold ios:29`、完全公開後に `--store ios:2.0.4`。
+シェルの修正は 2.0 にコミットされる。2.0.4 の端末向け OTA は release/2.0.4 のシェルから出すこと（2.0 にはまだ share-timeline などが入っていない）→ release/2.0.4 を 2.0 にマージする段取りをオーナーと決める。
+**気になっていること**: なし
