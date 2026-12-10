@@ -110,6 +110,19 @@ export function isAbortError(reason) {
 }
 
 /**
+ * 画面が隠れたために中断されたビュー遷移（document.startViewTransition）の reject か。2026-12-10 追加（MISSRIRICA-5D、オーナー了承済み）。
+ * Misskey 本体の packages/frontend/src/theme.ts の applyTheme() が startViewTransition を呼んだ直後に画面が隠れると、
+ * 「InvalidStateError: Transition was aborted because of invalid state. Document hidden」が誰にも受け取られずに出る
+ * （本家 issue #16562。見た目に影響なし）。MissRirica では直せないので送らない。
+ * name が InvalidStateError で、message に「Transition was aborted because of invalid state」を含むものだけを落とす
+ * （後ろの「Document hidden」などの文言には依存しない）。ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る
+ */
+export function isViewTransitionAborted(reason) {
+	return reason != null && typeof reason === 'object' && reason.name === 'InvalidStateError'
+		&& typeof reason.message === 'string' && reason.message.includes('Transition was aborted because of invalid state');
+}
+
+/**
  * Misskey の画面の起動から、接続先の API の成功（2xx の応答）がまだ 1 件も無い間の通信の失敗か。
  * 2026-12-08 追加（MISSRIRICA-4Q、オーナー了承済み）。nijimiss.moe で、アプリの起動直後（app_start_time とイベントの時刻の差が
  * 約 50ms）に API が全部 Load failed になった。端末側の一時的な通信不可で、起動の直後なので「前面に戻った直後」の判定

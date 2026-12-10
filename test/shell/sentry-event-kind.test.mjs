@@ -99,6 +99,33 @@ test('rewriteMeaninglessTitle: 文字列・null で reject されたときも値
 	assert.equal(rewriteMeaninglessTitle(exceptionEvent('Error', 'boom'), undefined, { variant: 'io' }), null);
 });
 
+test('rewriteMeaninglessTitle: null・undefined の reject は variant で issue を分けない（MISSRIRICA-5F と 4N）', () => {
+	for (const variant of ['io', '2026.11.1']) {
+		const nul = exceptionEvent('UnhandledRejection', 'Non-Error promise rejection captured with value: null');
+		assert.equal(rewriteMeaninglessTitle(nul, null, { variant, hasReason: true }), 'non-error');
+		assert.deepEqual(nul.fingerprint, ['non-error', 'null']);
+		// 題名には variant を残す（タグにも残る）
+		assert.equal(nul.exception.values[0].value, `null・${variant}`);
+		const undef = exceptionEvent('UnhandledRejection', 'Non-Error promise rejection captured with value: undefined');
+		assert.equal(rewriteMeaninglessTitle(undef, undefined, { variant, hasReason: true }), 'non-error');
+		assert.deepEqual(undef.fingerprint, ['non-error', 'undefined']);
+	}
+	// ほかの値は今までどおり variant で分ける
+	const str = exceptionEvent('UnhandledRejection', 'x');
+	rewriteMeaninglessTitle(str, 'x', { variant: 'io' });
+	assert.deepEqual(str.fingerprint, ['non-error', 'string', 'io']);
+	const obj = exceptionEvent('UnhandledRejection', 'x');
+	rewriteMeaninglessTitle(obj, { code: 1 }, { variant: 'io' });
+	assert.deepEqual(obj.fingerprint, ['non-error', 'object:Object:code', 'io']);
+	const num = exceptionEvent('UnhandledRejection', 'x');
+	rewriteMeaninglessTitle(num, 0, { variant: 'io' });
+	assert.deepEqual(num.fingerprint, ['non-error', 'number', 'io']);
+	// 元の値が渡らない（synthetic で判定した）ときは値が分からないので variant で分ける
+	const noHint = exceptionEvent('Error', 'x', { synthetic: true });
+	rewriteMeaninglessTitle(noHint, undefined, { variant: 'io' });
+	assert.deepEqual(noHint.fingerprint, ['non-error', 'undefined', 'io']);
+});
+
 test('rewriteMeaninglessTitle: 圧縮後の名前の型・値を作り直す（ふつうの Error はそのまま）', () => {
 	const typeEv = exceptionEvent('le', 'Request failed');
 	assert.equal(rewriteMeaninglessTitle(typeEv, new Error('Request failed'), { variant: 'mistems' }), 'minified-type');

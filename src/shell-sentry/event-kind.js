@@ -118,7 +118,8 @@ export function describeNonErrorValue(value) {
 /**
  * 意味のない題名を作り直す。対象と書き換え:
  *   - Error でない値（オブジェクト・文字列・null・Event など）が投げられた・reject された
- *       → 型「Error でない値」、値「<型とキーの一覧>・<variant>」、fingerprint ['non-error', <型とキー>, <variant>]。
+ *       → 型「Error でない値」、値「<型とキーの一覧>・<variant>」、fingerprint ['non-error', <型とキー>, <variant>]
+ *         （null・undefined で reject されたときだけは ['non-error', 'null' | 'undefined'] で variant を分けない）。
  *         値そのもの（SDK が message・value・extra.__serialized__ に入れる写し）は消す（トークンなどが混ざりうる）
  *   - 例外の型が圧縮後の名前（「le」など） → 型「名前が圧縮された例外」、値「<元の値>・<variant>」
  *   - 例外の値が圧縮後の名前 → 値「意味のないメッセージ「le」・<variant>」（型は変えない）
@@ -139,7 +140,11 @@ export function rewriteMeaninglessTitle(event, reason, { variant, hasReason = re
 		dropSentryOnlyStack(ex);
 		delete event.message;
 		if (event.extra != null) delete event.extra.__serialized__;
-		event.fingerprint = ['non-error', d.key, v];
+		// null・undefined は variant で分けない（2026-12-10、MISSRIRICA-5F と 4N。idb-keyval のトランザクションが error なしで止まり
+		// reject(tx.error = null) になる Misskey 本体の同じ原因が、variant ごとに別の issue になっていた）。variant はタグに残る。
+		// 元の値が渡らない（hasReason が false。synthetic で判定した）ときは値が分からないので、今までどおり variant で分ける
+		const plainEmpty = hasReason && (reason === null || reason === undefined);
+		event.fingerprint = plainEmpty ? ['non-error', d.key] : ['non-error', d.key, v];
 		return 'non-error';
 	}
 	if (isMinifiedName(ex.type)) {

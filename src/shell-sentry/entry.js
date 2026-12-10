@@ -92,6 +92,10 @@ function foregroundState() {
 //   - name が AbortError の reject（2026-12-07、MISSRIRICA-3Y）。画面を離れる・入力し直すなどで、Misskey の画面が
 //     自分で止めた通信の Promise を受け止めずに残したもの。失敗ではないので送らない。時間切れ（TimeoutError）は
 //     通信の失敗として扱い、上の「端末の状態による通信の失敗」の判定に任せる
+//   - 画面が隠れたために中断されたビュー遷移の reject（2026-12-10、MISSRIRICA-5D。isViewTransitionAborted）。name が InvalidStateError で
+//     message に「Transition was aborted because of invalid state」を含むもの。Misskey 本体の theme.ts の applyTheme() が
+//     startViewTransition を呼んだ直後に画面が隠れると出る（本家 issue #16562）。見た目に影響がなく MissRirica では直せない。
+//     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る
 //   - 同じエラー（例外の型＋文言＋例外の起きた側の in-app のフレーム）の 4 件目以降を、ページの読み込みごとに
 //     （2026-12-07、MISSRIRICA-24 が 1 台から 5 分で 115 件。起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 function beforeSend(event, hint) {

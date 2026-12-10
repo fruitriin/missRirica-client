@@ -197,6 +197,18 @@ test('AbortError の reject（MISSRIRICA-3Y の形）は送らず、TimeoutError
 	assert.equal(out.tags.kind, 'network');
 });
 
+test('画面が隠れて中断されたビュー遷移（MISSRIRICA-5D の形）は送らず、IndexedDB の InvalidStateError は送る', () => {
+	const DOMEx = globalThis.DOMException;
+	const msg = 'Transition was aborted because of invalid state. Document hidden';
+	const vt = rejection('InvalidStateError', msg, [frame('app:///vite/io/ja-JP/theme.js', 'applyTheme')]);
+	assert.equal(shapeEvent(vt, { originalException: new DOMEx(msg, 'InvalidStateError') }, env()), null);
+	const idbMsg = "Failed to execute 'transaction' on 'IDBDatabase': A version change transaction is running.";
+	const idb = rejection('InvalidStateError', idbMsg, [frame('app:///vite/io/ja-JP/idb.js', 'get')]);
+	const out = shapeEvent(idb, { originalException: new DOMEx(idbMsg, 'InvalidStateError') }, env());
+	assert.notEqual(out, null);
+	assert.equal(out.exception.values[0].type, 'InvalidStateError');
+});
+
 test('同じ画面のエラーはページの読み込みごとに 3 件まで（MISSRIRICA-24 が 1 台から 115 件）', async () => {
 	const { createRepeatLimiter } = await import('../../src/shell-sentry/repeat-limit.js');
 	const e = env({ repeatLimiter: createRepeatLimiter() });

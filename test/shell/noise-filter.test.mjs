@@ -102,6 +102,24 @@ test('AbortError の reject は送らず、TimeoutError やほかのエラーは
 	assert.equal(isAbortError(null), false);
 });
 
+test('画面が隠れて中断されたビュー遷移の InvalidStateError は送らず、ほかの InvalidStateError は対象外（MISSRIRICA-5D）', async () => {
+	const { isViewTransitionAborted } = await import('../../src/shell-sentry/noise-filter.js');
+	const DOMEx = globalThis.DOMException;
+	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state. Document hidden', 'InvalidStateError')), true);
+	// 後ろの文言に依存しない
+	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state', 'InvalidStateError')), true);
+	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state. Something else', 'InvalidStateError')), true);
+	// ほかの InvalidStateError（IndexedDB など）は送る
+	assert.equal(isViewTransitionAborted(new DOMEx("Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.", 'InvalidStateError')), false);
+	assert.equal(isViewTransitionAborted(new DOMEx('An attempt was made to use an object that is not, or is no longer, usable', 'InvalidStateError')), false);
+	// name が違えば同じ文言でも対象外
+	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state. Document hidden', 'AbortError')), false);
+	assert.equal(isViewTransitionAborted(new Error('Transition was aborted because of invalid state. Document hidden')), false);
+	assert.equal(isViewTransitionAborted('Transition was aborted because of invalid state'), false);
+	assert.equal(isViewTransitionAborted(null), false);
+	assert.equal(isViewTransitionAborted(undefined), false);
+});
+
 test('起動から API がまだ 1 件も成功していない間の通信の失敗は送らない（MISSRIRICA-4Q）', () => {
 	assert.equal(shouldDropNetworkFailureBeforeFirstApi({ booting: true, apiSucceeded: false }), true);
 });

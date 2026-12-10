@@ -13,7 +13,7 @@ import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, r
 import { findApiEndpoint, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
-	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied,
+	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied, isViewTransitionAborted,
 	shouldDropNetworkFailure, shouldDropNetworkFailureBeforeFirstApi,
 } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
@@ -38,6 +38,7 @@ export function shapeEvent(event, hint, env) {
 	// MissRirica では直せない報告は送らない（判定と落とす理由は noise-filter.js）
 	if (isAiScriptError(reason)) return null;
 	if (isAbortError(reason)) return null;
+	if (isViewTransitionAborted(reason)) return null;
 	if (isDevEvent(event, { optIn: env.devOptIn === true })) return null;
 	// IndexedDB の接続切れ（WebKit）は、シェルが自動で読み直すので送らない。読み直した直後にまた出て、
 	// 読み直しをあきらめたものだけ、タグ idb_lost: after-reload を付けて送る（launcher.js の installIdbLostReload）
