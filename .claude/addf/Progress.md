@@ -1178,3 +1178,11 @@ worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）�
 **次の自分へ**: App Store 2.0.4 の公開（`asc versions release`）はオーナーの指示待ち。公開の直前に `--unhold ios:29`、完全公開後に `--store ios:2.0.4`。
 シェルの修正は 2.0 にコミットされる。2.0.4 の端末向け OTA は release/2.0.4 のシェルから出すこと（2.0 にはまだ share-timeline などが入っていない）→ release/2.0.4 を 2.0 にマージする段取りをオーナーと決める。
 **気になっていること**: なし
+
+##### 2026-12-10 — 2.0.4 の Android で言語データ・variant の取得が途中で打ち切られる（利用者のノート 2 件）
+**やったこと**: misskey.systems のノート（aukl5nto64・auklvv7yfe、Pixel 10a・4G）と Sentry MISSRIRICA-5G（[OTA] 取得失敗 other、4 件、全部 Android 2.0.4、生データ scratchpad/sentry-ota/）を調べた。CDN の全 8,116 ファイルは HEAD 200。
+原因は 3 つと見立てた: (1) プラグインの進み具合はファイル数の割合で 10〜70% に丸められ、最後の 3 割のファイルのあいだ 70% のまま止まる（Android DownloadService.calcTotalPercent・iOS も同じ）→ variant の取得の「15 秒進まなければ打ち切り」が 70% で発火（ノートの「70% で放棄してコンパチブルに」）。
+(2) 言語データの取得は全体で 30 秒の上限（準備＋取得）で、言語を足すと同じ版名の版を丸ごと取り直す（mistems＋ja-KS で 8,634 件・55MB）→ 4G では足りない。
+(3) Android の delete() は同じ版名の取得を全部取り消す（CapgoUpdater.deleteBundle → cancelVersionDownloadAndAwait(versionName)）。言語・variant の追加は同じ版名で取り直すので、前面復帰の checkForUpdate → cleanupBundles が古い同名の版（error など）を消すと進行中の取得が「Failed to download from …/manifest」で落ちる（5G の 3 件は裏→前面の直後に失敗）。
+**次の自分へ**: オーナーの了承後に release/2.0.4 で直す（打ち切りを「70% 以降は待つ・手元の版で開くボタン」に、言語も同じ進み具合の判定に、取得中は同じ版名の版を消さない）→ 2.0 にも → `--native 2.0.4` の OTA。
+**気になっていること**: 直したシェルも OTA で届くので、取得が落ち続ける端末には届きにくい（裏での取得は打ち切られないので、前面に戻さなければ届く見込み）
