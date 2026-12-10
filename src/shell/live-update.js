@@ -16,6 +16,7 @@
 import { parseStoreInfo, storeUpdateFor } from './store-update.js';
 import { verifySignedRules } from './rules-signature.js';
 import { downloadPercentOf } from './updater-event.js';
+import { bundlesToDelete } from './ota-cleanup.js';
 
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
 const CATALOG_KEY = 'ririca:otaCatalog'; // { version, native, catalog } … 最後の /check の結果
@@ -54,6 +55,9 @@ let checking = null;
 let checkCall = null; // 問い合わせ中の /check（同時に 2 本出さない）
 // OTA の取得（download）を 1 本ずつに並べる（起動時の裏での更新と、起動を止めての variant の取得が重ならないように。Plan 0019）
 let downloadQueue = Promise.resolve();
+// 取得の順番待ち・取得中の数と、取得中の版名。0 でない間は片付けで何も消さない（Android の delete() は同じ版名の取得を取り消すため。2026-12-10）
+let downloadsInFlight = 0;
+const downloadingVersions = new Set();
 // 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
 const protectedIds = new Set();
 let appReadyConfirmed = false;
@@ -196,9 +200,15 @@ export async function refreshCatalog({ maxAgeMs = 10 * 60 * 1000, timeoutMs = 50
 
 /** OTA の取得を 1 本ずつ行う。前の取得が終わる（成否は問わない）のを待ってから task を実行する */
 function withDownloadLock(task) {
-	const run = downloadQueue.then(task, task);
+	downloadsInFlight++;
+	const run = downloadQueue.then(task, task).finally(() => { downloadsInFlight--; });
 	downloadQueue = run.catch(() => {});
 	return run;
+}
+
+/** JS が取得の途中（順番待ちを含む）か */
+function isDownloadBusy() {
+	return downloadsInFlight > 0;
 }
 
 async function nativeInfo() {
@@ -317,6 +327,7 @@ async function downloadReleaseNow(version, variants, onProgress) {
 			listener = null;
 		}
 	}
+	downloadingVersions.add(manifest.version);
 	try {
 		const bundle = await U.download({
 			// manifest のときは url は使われないが必須
@@ -327,13 +338,22 @@ async function downloadReleaseNow(version, variants, onProgress) {
 		});
 		return { bundle, variants: manifest.variants };
 	} finally {
+		downloadingVersions.delete(manifest.version);
 		await listener?.remove?.();
 	}
 }
 
-/** 今の版とひとつ前の版（と次の版）以外を消す */
+/**
+ * 今の版とひとつ前の版（と次の版）以外を消す。取得の途中（JS の取得・取得中の版・それと同じ版名の版）は消さない（判定は ota-cleanup.js）。
+ * Android の delete() は同じ版名の取得をすべて取り消すので、足りない variant を足して同じ版名で取り直している間に
+ * 古い版や取得中の版を消すと、その取得が落ちていた（2026-12-10、MISSRIRICA-5G）
+ */
 async function cleanupBundles() {
 	const U = updater();
+	if (isDownloadBusy()) {
+		console.log('[ota] 取得の途中なので、古い版の片付けを見送ります');
+		return;
+	}
 	try {
 		const current = await bundleInfo();
 		const kept = readJson(BUNDLES_KEY, { current: null, previous: null });
@@ -348,10 +368,17 @@ async function cleanupBundles() {
 		} catch {
 			return; // 次の版が分からないときは消さない（取得直後の版を消しかねないため）
 		}
-		const keep = new Set(['builtin', current.id, kept.previous, next?.id, ...protectedIds].filter((v) => v != null));
 		const { bundles } = await U.list();
+		const remove = new Set(bundlesToDelete(bundles, {
+			keepIds: ['builtin', current.id, kept.previous, next?.id, ...protectedIds],
+			now: Date.now(),
+			// list() を待つ間に取得が始まっていたら何も消さない
+			busy: isDownloadBusy(),
+			busyVersions: [...downloadingVersions],
+		}));
 		for (const b of bundles ?? []) {
-			if (keep.has(b.id)) continue;
+			// 消している途中で取得が始まったら、残りは消さない
+			if (!remove.has(b.id) || isDownloadBusy()) continue;
 			try {
 				await U.delete({ id: b.id });
 				console.log(`[ota] 古い版を消しました: ${b.version} (${b.id})`);
