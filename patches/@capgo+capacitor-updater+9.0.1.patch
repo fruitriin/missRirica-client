@@ -1,3 +1,23 @@
+diff --git a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
+index 5f82e5b..15b9677 100644
+--- a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
++++ b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
+@@ -787,10 +787,11 @@ public class DownloadService extends Worker {
+         if (contentLength <= 0) {
+             return 0;
+         }
+-        int percent = (int) (((double) downloadedBytes / contentLength) * 100);
+-        percent = Math.max(10, percent);
+-        percent = Math.min(70, percent);
+-        return percent;
++        // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch): scale the download share into 10..70
++        // linearly, like iOS (CapgoUpdater.calcTotalPercent). Upstream clamps it instead, so progress stays at 70
++        // for the last 30% of the files (manifest) / bytes (zip), and 10 for the first 10%.
++        double ratio = Math.max(0d, Math.min(1d, (double) downloadedBytes / contentLength));
++        return 10 + (int) (ratio * 60);
+     }
+ 
+     private void sendStatsAsync(String action, String version) {
 diff --git a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
 index e143865..2fef148 100644
 --- a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift

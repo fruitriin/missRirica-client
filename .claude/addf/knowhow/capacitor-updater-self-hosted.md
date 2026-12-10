@@ -1,7 +1,7 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-08
+last_verified: 2026-12-10
 depends_on:
   - file: .claude/addf/plans/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
@@ -122,6 +122,12 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
   取得の途中で WebView が読み直されると JS の `download()` の Promise は失われるが、ネイティブの取得は続いて pending の版が残る
   （シェルはこれを拾い直して next() にする。`src/shell/ota-state.js` の pickAdoptableBundle。2.0.4）。
   updaterEvent の `download` の data には `bundle`（id・version）が載るので、取得中の版の id はここで分かる
+- **Android の delete() は同じ版名の取得をすべて取り消す**（2026-12-10、9.0.1 の `CapgoUpdater.deleteBundle` → `DownloadWorkerManager.cancelVersionDownloadAndAwait(versionName)`）。
+  足りない variant・言語を足すときは同じ版名で取り直すので、取得中に片付けが同じ版名の古い版（status error・pending）や取得中の版を消すと、進行中の取得が落ちる。
+  シェルは JS の取得の途中は何も消さず、downloading の版とそれと同じ版名の版を残す（`ota-state.js` の `bundlesToDelete`・`busyDownloadVersions`。2.0.3 向けは `ota-cleanup.js`）
+- **取得の percent の意味は OS で違う**（2026-12-10）: iOS は「済んだファイル数 ÷ 全ファイル数」を 10〜70 に線形に縮め、70 で取得が済む。
+  Android 9.0.1 は同じ割合を 10〜70 に丸める（clamp）ので、最初の 1 割は 10、7 割済むと残りの間 70 のまま。71 以上は取得後の処理（Android は 71・91〔所定の場所へ移す〕・100、iOS は 100）で、
+  manifest の各ファイルの復号とハッシュの照合はダウンロード中に済んでいる。MissRirica は patch-package で Android も線形に直した（ネイティブ 2.0.5 から。`docs/upstream/capgo-progress-scale.md`）
 - 試験用のエミュレータを選ぶときは `adb emu avd name` で AVD 名を確かめる（ほかのプロジェクトの AVD が動いていることがある）
 
 ## 参照

@@ -328,6 +328,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   **コミットしない**）→ `node script/ota-publish.mjs publish --local --key-dir <鍵>` → `config --local --beta ios:1`（Debug のビルド番号）
 - 空き容量の判定は patch-package で手を当てている（`patches/@capgo+capacitor-updater+9.0.1.patch`、`npm install` の postinstall で当たる）。
   Capgo への提案の下書きは `docs/upstream/capgo-disk-check.md`。取り込まれたらプラグインを上げて手当てを外す
+- Android の取得の進み具合（`DownloadService.calcTotalPercent`）も同じ patch で、10〜70 に丸める（70 で止まる）のを iOS と同じ線形に直している（ネイティブ 2.0.5 から）。
+  シェルは `src/shell/ota-state.js` の `progressIsLinear` でネイティブの版を見て読み方を変える。提案の下書きは `docs/upstream/capgo-progress-scale.md`
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
