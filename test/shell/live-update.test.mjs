@@ -15,7 +15,7 @@ globalThis.localStorage = {
 globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} };
 Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true });
 
-const state = { bundles: [], current: 'builtin', nextId: null, nextFails: new Set(), calls: [], checks: 0 };
+const state = { bundles: [], current: 'builtin', nextId: null, nextFails: new Set(), calls: [], checks: 0, downloadGate: null };
 const U = {
 	current: async () => ({ bundle: state.bundles.find((b) => b.id === state.current) }),
 	list: async () => ({ bundles: state.bundles.map((b) => ({ ...b })) }),
@@ -25,13 +25,14 @@ const U = {
 		if (state.nextFails.has(id)) throw new Error('bundle is broken');
 		state.nextId = id;
 	},
-	set: async () => {},
+	set: async ({ id }) => { state.calls.push(['set', id]); },
 	delete: async ({ id }) => {
 		state.calls.push(['delete', id]);
 		state.bundles = state.bundles.filter((b) => b.id !== id);
 	},
 	download: async (o) => {
 		state.calls.push(['download', o.version]);
+		if (state.downloadGate != null) await state.downloadGate;
 		const b = { id: 'fresh', version: o.version, status: 'pending' };
 		state.bundles.push(b);
 		return b;
@@ -46,6 +47,7 @@ globalThis.window = {
 		Plugins: { CapacitorUpdater: U, App: { getInfo: async () => ({ version: '2.0.4', build: '20007' }), addListener() {} } },
 	},
 	setTimeout: () => 0,
+	clearTimeout: () => {},
 };
 globalThis.fetch = async (url, opts) => {
 	const u = String(url);
@@ -78,7 +80,15 @@ beforeEach(() => {
 	state.nextFails = new Set();
 	state.calls = [];
 	state.checks = 0;
+	state.downloadGate = null;
 });
+
+/** download() を止めておき、release() で進める */
+function holdDownload() {
+	let release = () => {};
+	state.downloadGate = new Promise((resolve) => { release = resolve; });
+	return () => { state.downloadGate = null; release(); };
+}
 
 test('L1: 拾い直しの next() が失敗したら、その版を消してふつうの取得に進む', async () => {
 	state.bundles.push({ id: 'broken', version: 'v2', status: 'pending' });
@@ -116,5 +126,45 @@ test('L3: 除外中の版の候補では確かめ直さない', async () => {
 	store.set('ririca:otaFailed', JSON.stringify([{ version: 'v2', count: 1, at: Date.now() }]));
 	assert.equal(await lu.checkForUpdate(), 'skipped');
 	assert.equal(state.checks, 0);
+	await settle();
+});
+
+// ---- 取得の途中の片付けと、起動を待たせる取得を裏に回す（2026-12-10） ----
+
+test('裏での取得の途中は、前面に戻ったときの確認で取得を重ねない', async () => {
+	const release = holdDownload();
+	const fetching = lu.fetchMissingVariant('io', () => {});
+	await settle();
+	assert.deepEqual(state.calls, [['download', 'v2']]);
+	assert.equal(await lu.checkForUpdate({ force: true }), 'skipped');
+	assert.deepEqual(state.calls, [['download', 'v2']]);
+	release();
+	const result = await fetching;
+	assert.equal(result.ok, true);
+	assert.equal(result.bundle.id, 'fresh');
+	await settle();
+});
+
+test('手元に無い variant の取得は起動を待たせず、取得し終えたら set() ではなく next() にする（切り替えは switchToBundle）', async () => {
+	const progress = [];
+	const result = await lu.fetchMissingVariant('io', (p) => progress.push(p));
+	assert.equal(result.ok, true);
+	await settle();
+	assert.deepEqual(state.calls.filter((c) => c[0] !== 'delete'), [['download', 'v2'], ['next', 'fresh']]);
+	assert.equal(state.nextId, 'fresh');
+	// 取得の前は準備、manifest を受け取ったら 0% と、percent を線形に読めるか（Android 2.0.4 は読めない）
+	assert.deepEqual(progress[0], { phase: 'prepare' });
+	assert.equal(progress.find((p) => p.phase === 'download')?.linear, false);
+	await lu.switchToBundle(result.bundle);
+	assert.deepEqual(state.calls.at(-1), ['set', 'fresh']);
+});
+
+test('拾い直しの next() が失敗しても、別の取得の途中なら消さない', async () => {
+	state.bundles.push({ id: 'broken', version: 'v2', status: 'pending' }, { id: 'dl', version: 'v2', status: 'downloading' });
+	state.nextFails.add('broken');
+	store.set('ririca:otaDownloads', JSON.stringify([{ version: 'v2', variants: ['2026.11.1', 'io'], id: 'broken', at: Date.now() }]));
+	await lu.checkForUpdate({ force: true });
+	assert.ok(!state.calls.some((c) => c[0] === 'delete' && c[1] === 'broken'));
+	assert.ok(!state.calls.some((c) => c[0] === 'delete' && c[1] === 'dl'));
 	await settle();
 });

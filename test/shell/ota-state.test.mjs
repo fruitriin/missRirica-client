@@ -2,13 +2,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	ORPHAN_DOWNLOAD_MS,
 	addDownloadRecord,
 	appendOtaLog,
+	busyDownloadVersions,
 	bundlesToDelete,
+	canDeleteNow,
 	classifyOtaError,
 	clearFailure,
 	completeDownloadRecord,
 	DOWNLOAD_STALE_MS,
+	downloadStageOf,
 	DOWNLOAD_TOUCH_INTERVAL_MS,
 	dropPendingRecord,
 	FAILURE_GIVE_UP_COUNT,
@@ -19,6 +23,7 @@ import {
 	OTA_LOG_KEEP,
 	otaFailureTitle,
 	pickAdoptableBundle,
+	progressIsLinear,
 	progressMilestone,
 	pruneDownloadRecords,
 	recordFailure,
@@ -173,13 +178,18 @@ test('片付け: 今の版か次の版がすでに最新なら、同じ版のほ
 	assert.deepEqual(bundlesToDelete(withNext, { keepIds: ['cur', 'nx'], latestVersion: 'v2', currentVersion: 'v1', nextVersion: 'v2', records: [], now: NOW }), ['dup']);
 });
 
-test('片付け: 取得中（15 分以内）の版は消さない', () => {
-	const bundles = [{ id: 'dl', version: 'v0', status: 'downloading' }, { id: 'st', version: 'v9', status: 'downloading' }];
+test('片付け: 取得中（downloading）の版は、便りが途絶えていても 1 日経つまで消さない', () => {
+	const bundles = [
+		{ id: 'dl', version: 'v0', status: 'downloading' },
+		{ id: 'st', version: 'v9', status: 'downloading' },
+		{ id: 'orphan', version: 'v8', status: 'downloading', downloaded: new Date(NOW - ORPHAN_DOWNLOAD_MS - 1).toISOString() },
+	];
 	const records = [
 		{ version: 'v0', variants: [], id: null, at: NOW - 60 * 1000 },
 		{ version: 'v9', variants: [], id: null, at: NOW - DOWNLOAD_STALE_MS - 1 },
 	];
-	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: null, currentVersion: 'v1', nextVersion: null, records, now: NOW }), ['st']);
+	// 70% から先は進み具合のイベントが来ないので、便りの途絶え（60 分）だけでは消さない。1 日経った置き去りの取得だけ消す
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: null, currentVersion: 'v1', nextVersion: null, records, now: NOW }), ['orphan']);
 });
 
 test('記録の整理: 残っているバンドルの記録と、取得中・拾い直し待ちの id の無い記録だけ残す', () => {
@@ -280,9 +290,11 @@ test('M1: 取得の開始から 15 分を超えても、取得中（最後の便
 	const slow = [{ version: 'v2', variants: ['io'], id: 'dl', at: NOW - 2 * HOUR, seen: NOW - 5 * 60 * 1000 }];
 	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: slow, now: NOW }), []);
 	assert.equal(pickAdoptableBundle(bundles, { version: 'v2', needed: ['io'], currentId: null, records: slow, now: NOW }).waiting, true);
-	// 便りが 60 分を超えて途絶えたら止まったとみなす
+	// 便りが 60 分を超えて途絶えても、取得の開始から 1 日経つまでは消さない（2026-12-10。70% から先はイベントが来ないため）
 	const dead = [{ version: 'v2', variants: ['io'], id: 'dl', at: NOW - 3 * HOUR, seen: NOW - DOWNLOAD_STALE_MS - 1 }];
-	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: dead, now: NOW }), ['dl']);
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: dead, now: NOW }), []);
+	const orphan = [{ version: 'v2', variants: ['io'], id: 'dl', at: NOW - ORPHAN_DOWNLOAD_MS - 1, seen: NOW - DOWNLOAD_STALE_MS - 1 }];
+	assert.deepEqual(bundlesToDelete(bundles, { keepIds: [], latestVersion: 'v1', currentVersion: 'v0', nextVersion: null, records: orphan, now: NOW }), ['dl']);
 });
 
 test('M1: 進み具合のイベントで、id の無い記録に id を入れ、seen は 1 分ごとに進める', () => {
@@ -324,4 +336,92 @@ test('L5: OOM は大文字の単語だけ（room・zoom に当たらない）', 
 	assert.equal(classifyOtaError(new Error('killed by OOM')), 'memory');
 	assert.equal(classifyOtaError(new Error('no room left in the zoom view')), 'other');
 	assert.equal(classifyOtaError(new Error('broom')), 'other');
+});
+
+// ---- 取得の途中の片付け（2026-12-10。Android の delete() は同じ版名の取得をすべて取り消す） ----
+
+test('片付け: JS が取得の途中（busy）なら何も消さない', () => {
+	const bundles = [{ id: 'old', version: 'v0', status: 'success' }, { id: 'bad', version: 'v2', status: 'error' }];
+	const base = { keepIds: [], latestVersion: null, currentVersion: 'v1', nextVersion: null, records: [], now: NOW };
+	assert.deepEqual(bundlesToDelete(bundles, base).sort(), ['bad', 'old']);
+	assert.deepEqual(bundlesToDelete(bundles, { ...base, busy: true }), []);
+});
+
+test('片付け: 取得中の版と同じ版名の版（失敗した版・古い取得）は消さない', () => {
+	const bundles = [
+		{ id: 'dl', version: 'v2', status: 'downloading', downloaded: new Date(NOW - 5 * 60 * 1000).toISOString() },
+		{ id: 'bad', version: 'v2', status: 'error' },
+		{ id: 'prev', version: 'v2', status: 'pending' },
+		{ id: 'old', version: 'v0', status: 'success' },
+	];
+	const base = { keepIds: [], latestVersion: null, currentVersion: 'v1', nextVersion: null, records: [], now: NOW };
+	assert.deepEqual(bundlesToDelete(bundles, base), ['old']);
+	// 取得中の版が置き去り（1 日以上前に始まり、便りも無い）なら、同じ版名の版も消してよい
+	const orphaned = bundles.map((b) => (b.id === 'dl' ? { ...b, downloaded: new Date(NOW - ORPHAN_DOWNLOAD_MS - 1).toISOString() } : b));
+	assert.deepEqual(bundlesToDelete(orphaned, base).sort(), ['bad', 'dl', 'old', 'prev']);
+});
+
+test('片付け: list() にまだ出ていない取得（id の無い取得中の記録・JS が取得中の版名）と同じ版名も消さない', () => {
+	const bundles = [{ id: 'bad', version: 'v2', status: 'error' }, { id: 'v3old', version: 'v3', status: 'error' }, { id: 'old', version: 'v0', status: 'success' }];
+	const records = [{ version: 'v2', variants: ['io'], id: null, at: NOW - 30 * 1000 }];
+	const base = { keepIds: [], latestVersion: null, currentVersion: 'v1', nextVersion: null, records, now: NOW };
+	assert.deepEqual(bundlesToDelete(bundles, base).sort(), ['old', 'v3old']);
+	assert.deepEqual(bundlesToDelete(bundles, { ...base, busyVersions: ['v3'] }), ['old']);
+});
+
+test('取得が続いている版名: downloading（置き去りを除く）・取得中の id の無い記録・extra', () => {
+	const bundles = [
+		{ id: 'a', version: 'v2', status: 'downloading' },
+		{ id: 'b', version: 'v8', status: 'downloading', downloaded: new Date(NOW - ORPHAN_DOWNLOAD_MS - 1).toISOString() },
+		{ id: 'c', version: 'v5', status: 'pending' },
+	];
+	const records = [
+		{ version: 'v4', variants: [], id: null, at: NOW - 1000, seen: NOW - 1000 },
+		{ version: 'v6', variants: [], id: null, at: NOW - DOWNLOAD_STALE_MS - 1 },
+	];
+	assert.deepEqual([...busyDownloadVersions(bundles, { records, now: NOW, extra: ['v7'] })].sort(), ['v2', 'v4', 'v7']);
+});
+
+test('拾い直せなかった版は、取得の途中や同じ版名の取得が続いている間はすぐには消さない', () => {
+	const broken = { id: 'broken', version: 'v2', status: 'pending' };
+	const quiet = { bundles: [broken], records: [{ version: 'v2', variants: ['io'], id: 'broken', at: NOW }], now: NOW };
+	assert.equal(canDeleteNow(broken, quiet), true);
+	assert.equal(canDeleteNow(broken, { ...quiet, busy: true }), false);
+	assert.equal(canDeleteNow(broken, { ...quiet, busyVersions: ['v2'] }), false);
+	assert.equal(canDeleteNow(broken, { ...quiet, bundles: [broken, { id: 'dl', version: 'v2', status: 'downloading' }] }), false);
+	// 違う版名の取得は関係ない
+	assert.equal(canDeleteNow(broken, { ...quiet, bundles: [broken, { id: 'dl', version: 'v3', status: 'downloading' }] }), true);
+});
+
+// ---- 取得の進み具合の読み方（2026-12-10） ----
+
+test('進み具合を線形に読めるのは iOS と、Android のネイティブ 2.0.5 から', () => {
+	assert.equal(progressIsLinear({ platform: 'ios', native: '2.0.4' }), true);
+	assert.equal(progressIsLinear({ platform: 'android', native: '2.0.4' }), false);
+	assert.equal(progressIsLinear({ platform: 'android', native: '2.0.5' }), true);
+	assert.equal(progressIsLinear({ platform: 'android', native: '2.1.0' }), true);
+	assert.equal(progressIsLinear({ platform: 'android', native: null }), false);
+	assert.equal(progressIsLinear({ platform: 'web', native: '9.9.9' }), false);
+});
+
+test('進み具合の段階: 線形なら 10〜70 を 0〜100% に、71 以上は仕上げ', () => {
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 0, linear: true }), { stage: 'download', percent: 0 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 10, linear: true }), { stage: 'download', percent: 0 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 40, linear: true }), { stage: 'download', percent: 50 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 70, linear: true }), { stage: 'download', percent: 100 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 71, linear: true }), { stage: 'finish' });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 100, linear: true }), { stage: 'finish' });
+});
+
+test('進み具合の段階: 丸めている（Android 2.0.4 まで）なら 69 まではそのまま、70 は「7 割以上」、71 以上は仕上げ', () => {
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 42 }), { stage: 'download', percent: 42 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 69, linear: false }), { stage: 'download', percent: 69 });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 70, linear: false }), { stage: 'mostly' });
+	assert.deepEqual(downloadStageOf({ phase: 'download', percent: 75, linear: false }), { stage: 'finish' });
+});
+
+test('進み具合の段階: 取得の前（/check・/manifest・順番待ち）は準備', () => {
+	assert.deepEqual(downloadStageOf({ phase: 'prepare' }), { stage: 'prepare' });
+	assert.deepEqual(downloadStageOf(null), { stage: 'prepare' });
+	assert.deepEqual(downloadStageOf({ phase: 'download' }), { stage: 'prepare' });
 });

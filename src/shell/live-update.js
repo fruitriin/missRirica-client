@@ -7,7 +7,8 @@
 //   - 起動時と前面に戻ったときに /check（1 時間に 1 回まで）→ 新しい版があれば、台帳から「この端末が使う variant」を
 //     計算して /manifest → download() → next()（アプリが裏に回ったときに切り替わる）
 //   - Misskey の画面で取得し終えたら System Message で知らせ、「今すぐ再読み込み」で set()（自動ではリロードしない）
-//   - 新しいサーバーで手元にない variant が要るときは、その variant を足した版を取得して set() で開き直す
+//   - 新しいサーバーで手元にない variant・言語が要るときは、近いもので開いたまま、それを足した版を裏で取得して next() にする
+//     （進み具合は launcher.js が System Message に出し、「今すぐ切り替える」で set()。2026-12-10 から起動を待たせない）
 //   - 古い版は delete() で消し、今の版とひとつ前の版（と次の版）だけを残す
 //   - /check の応答の store（ストアで公開中の最新版）を覚えておき、端末の版より新しければ launcher.js が知らせる
 //     （storeUpdate()。ストアの更新のお知らせ、2026-12-05）
@@ -29,6 +30,7 @@ import {
 	addDownloadRecord,
 	appendOtaLog,
 	bundlesToDelete,
+	canDeleteNow,
 	classifyOtaError,
 	clearFailure,
 	completeDownloadRecord,
@@ -39,6 +41,7 @@ import {
 	normalizeDownloadRecords,
 	normalizeFailures,
 	pickAdoptableBundle,
+	progressIsLinear,
 	progressMilestone,
 	pruneDownloadRecords,
 	recordFailure,
@@ -90,6 +93,9 @@ let checking = null;
 let checkCall = null; // 問い合わせ中の /check（同時に 2 本出さない）
 // OTA の取得（download）を 1 本ずつに並べる（起動時の裏での更新と、起動を止めての variant の取得が重ならないように。Plan 0019）
 let downloadQueue = Promise.resolve();
+// 取得の順番待ち・取得中の数と、取得中の版名。0 でない間は片付けで何も消さない（Android の delete() は同じ版名の取得を取り消すため。2026-12-10）
+let downloadsInFlight = 0;
+const downloadingVersions = new Set();
 // 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
 const protectedIds = new Set();
 let appReadyConfirmed = false;
@@ -390,9 +396,15 @@ export async function refreshCatalog({ maxAgeMs = 10 * 60 * 1000, timeoutMs = 50
 
 /** OTA の取得を 1 本ずつ行う。前の取得が終わる（成否は問わない）のを待ってから task を実行する */
 function withDownloadLock(task) {
-	const run = downloadQueue.then(task, task);
+	downloadsInFlight++;
+	const run = downloadQueue.then(task, task).finally(() => { downloadsInFlight--; });
 	downloadQueue = run.catch(() => {});
 	return run;
+}
+
+/** JS が取得の途中（順番待ちを含む）か */
+function isDownloadBusy() {
+	return downloadsInFlight > 0;
 }
 
 async function nativeInfo() {
@@ -403,8 +415,6 @@ async function nativeInfo() {
 }
 
 const FALLBACK_UPDATER_URL = 'https://missririca-updater.riinsworkspace.workers.dev';
-const DEFAULT_PREPARE_TIMEOUT_MS = 30_000;
-const DEFAULT_STALL_TIMEOUT_MS = 15_000;
 
 function serverUrl() {
 	return deps?.assets?.updater?.url ?? null;
@@ -481,7 +491,9 @@ export async function storeUpdate() {
 /** 版を取得する（シェル＋variants）。成功したら BundleInfo を返す */
 /**
  * 版を取得する（/manifest → download()）。取得は 1 本ずつ（withDownloadLock）。
- * onProgress には { phase: 'prepare' } → { phase: 'download', percent } を渡す（取得中の表示用。Plan 0019）
+ * onProgress には { phase: 'prepare' } → { phase: 'download', percent, linear } を渡す（取得中の表示用。Plan 0019）。
+ * manifest を受け取った時点で { phase: 'download', percent: 0, bytes, files, linear } を 1 回渡す。
+ * linear は percent を線形の割合として読めるか（ota-state.js の progressIsLinear・downloadStageOf）
  */
 function downloadRelease(version, variants, langs, onProgress) {
 	onProgress?.({ phase: 'prepare' });
@@ -515,6 +527,9 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 	const gotLangs = Array.isArray(manifest.langs) ? manifest.langs : null;
 	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes };
 	trail('download start', { version: manifest.version, variants: got, langs: gotLangs ?? 'all', files: manifest.files, bytes: manifest.bytes });
+	const { native } = await nativeInfo().catch(() => ({ native: null }));
+	const linear = progressIsLinear({ platform: device.platform, native });
+	onProgress?.({ phase: 'download', percent: 0, bytes: manifest.bytes, files: manifest.files, linear });
 	// 取得の記録（中身の variant・言語）。取得の途中で画面が読み直されても、取得済みの版を拾い直せるように先に書く
 	updateRecords((records) => addDownloadRecord(records, { version: manifest.version, variants: got, langs: gotLangs }, Date.now()));
 	let listener = null;
@@ -525,7 +540,7 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 		listener = await U.addListener('updaterEvent', (event) => {
 			const percent = downloadPercentOf(event);
 			if (percent == null) return;
-			onProgress?.({ phase: 'download', percent });
+			onProgress?.({ phase: 'download', percent, linear });
 			// パンくずは 25% ごとに間引く
 			const reached = progressMilestone(milestone, percent);
 			if (reached != null) {
@@ -536,6 +551,7 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 	} catch {
 		listener = null;
 	}
+	downloadingVersions.add(manifest.version);
 	try {
 		const bundle = await U.download({
 			// manifest のときは url は使われないが必須
@@ -551,6 +567,7 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 		updateRecords((records) => dropPendingRecord(records, manifest.version));
 		throw stageError('download', error, info);
 	} finally {
+		downloadingVersions.delete(manifest.version);
 		await listener?.remove?.();
 	}
 }
@@ -592,7 +609,12 @@ async function adoptDownloaded(version, needed, langs, currentId) {
 		// 拾い直せなかった版は消して、ふつうの取得に進む（残すと確認のたびに同じ版の拾い直しで失敗し続ける）
 		protectedIds.delete(adopt.id);
 		reportFailure('next', error, { version }).catch(() => {});
-		try { await updater().delete({ id: adopt.id }); } catch { /* 消せなければ片付けに任せる */ }
+		// 取得の途中や、同じ版名の取得が続いているときは消さない（Android の delete() は同じ版名の取得を取り消す。片付けに任せる）
+		if (canDeleteNow(adopt, { bundles, records, now: Date.now(), busy: isDownloadBusy(), busyVersions: [...downloadingVersions] })) {
+			try { await updater().delete({ id: adopt.id }); } catch { /* 消せなければ片付けに任せる */ }
+		} else {
+			trail('keep broken bundle while downloading', { version });
+		}
 		updateRecords((list) => list.filter((r) => r.id !== adopt.id && !(r.id == null && r.version === version)));
 		return null;
 	}
@@ -628,10 +650,16 @@ async function hasAdoptionCandidate() {
 
 /**
  * 今の版とひとつ前の版（と次の版）以外を消す。最後の /check の版の取得済みの版は、拾い直す候補として残す
- * （今の版か次の版がすでにその版なら消す。判定は ota-state.js の bundlesToDelete）
+ * （今の版か次の版がすでにその版なら消す。判定は ota-state.js の bundlesToDelete）。
+ * 取得の途中（JS の取得・取得中の版・同じ版名の版）は消さない。Android の delete() は同じ版名の取得をすべて取り消すので、
+ * 言語や variant を足して同じ版名で取り直している間に古い版を消すと、その取得が落ちていた（2026-12-10、MISSRIRICA-5G）
  */
 async function cleanupBundles() {
 	const U = updater();
+	if (isDownloadBusy()) {
+		trail('cleanup skipped', { reason: 'downloading' });
+		return;
+	}
 	try {
 		const current = await bundleInfo();
 		const kept = readJson(BUNDLES_KEY, { current: null, previous: null });
@@ -651,6 +679,9 @@ async function cleanupBundles() {
 		const records = loadRecords();
 		const latestVersion = readJson(CATALOG_KEY, null)?.version ?? null;
 		const remove = new Set(bundlesToDelete(bundles, {
+			// list() を待つ間に取得が始まっていたら何も消さない
+			busy: isDownloadBusy(),
+			busyVersions: [...downloadingVersions],
 			keepIds: ['builtin', current.id, kept.previous, next?.id, ...protectedIds],
 			latestVersion,
 			latestBlocked: latestVersion != null && failureState(loadFailures(), latestVersion, now).blocked,
@@ -661,7 +692,8 @@ async function cleanupBundles() {
 		}));
 		const left = [];
 		for (const b of bundles ?? []) {
-			if (!remove.has(b.id)) {
+			// 消している途中で取得が始まったら、残りは消さない
+			if (!remove.has(b.id) || isDownloadBusy()) {
 				left.push(b);
 				continue;
 			}
@@ -693,6 +725,11 @@ export function checkForUpdate({ force = false } = {}) {
 	const withinInterval = !force && Date.now() - last < CHECK_INTERVAL_MS;
 	checking = (async () => {
 		try {
+			// 足りない variant・言語の取得が裏で続いている間は確かめない（同じ版名の取得を重ねない。2026-12-10）
+			if (isDownloadBusy()) {
+				trail('check skipped', { reason: 'downloading' });
+				return 'skipped';
+			}
 			// 間隔の中でも、拾い直せる取得済みの版があれば確かめる（取得の途中で読み直された直後など。2.0.4）
 			if (withinInterval && (await bundleInfo()).kind === 'ota' && !(await hasAdoptionCandidate())) return 'skipped';
 			const result = await callCheck();
@@ -798,144 +835,84 @@ function announce(bundle) {
 	});
 }
 
+/** 取得し終えた版にすぐ切り替える（読み直す）。裏で取得した画面・言語データの「今すぐ切り替える」 */
+export async function switchToBundle(bundle) {
+	trail('set', { version: bundle.version, how: 'switch' });
+	await updater().set({ id: bundle.id });
+}
+
 /**
- * 起動を止めて待つ取得（fetchMissingVariant / fetchMissingLang）の待ち時間制御。
- * - 準備段階（/check・/manifest）は prepareTimeoutMs（既定 30 秒）
- * - 取得中（download 進捗）は stallTimeoutMs（variant: 進捗が 15 秒止まったら打ち切り、言語: 全体 30 秒上限）
- * 上限を超えたら false を返して即座にフォールバック起動させ、裏で取得が終わったときは set() ではなく next()＋トーストで案内する。
+ * 手元にない variant を、その variant を足した版を裏で取得する（新しいサーバーの追加など。2026-12-10 から起動を待たせない）。
+ * 呼ぶ側は結果を待たずに近い variant で開き、進み具合を System Message に出す（launcher.js の startBackgroundFetch）。
+ * 取得し終えたら next() にする（アプリが裏に回ったときに切り替わる。すぐ切り替えるなら switchToBundle）。取得そのものは打ち切らない。
+ * onProgress には { phase: 'prepare' | 'download', percent?, linear? } を渡す（percent の読み方は ota-state.js の downloadStageOf）
+ * @returns {Promise<{ ok: true, bundle: object } | { ok: false }>}
  */
-async function raceBootFetch({ prepareTimeoutMs = DEFAULT_PREPARE_TIMEOUT_MS, stallTimeoutMs = null }, run) {
-	const state = { timedOut: false, touchProgress: () => {} };
-	let timer = null;
-	let lastPercent = -1;
-	const timeout = new Promise((resolve) => {
-		const arm = (ms) => {
-			if (timer != null) window.clearTimeout(timer);
-			if (!(ms > 0)) return;
-			timer = window.setTimeout(() => {
-				state.timedOut = true;
-				resolve(false);
-			}, ms);
-		};
-		arm(prepareTimeoutMs);
-		if (stallTimeoutMs != null && stallTimeoutMs > 0) {
-			state.touchProgress = (p) => {
-				if (state.timedOut) return;
-				if (p?.phase === 'download') {
-					const pct = Math.round(Number(p.percent) || 0);
-					if (pct > lastPercent) {
-						lastPercent = pct;
-						arm(stallTimeoutMs);
-					}
-				} else if (p?.phase === 'open') {
-					arm(stallTimeoutMs);
-				}
-			};
-		}
-	});
-	const job = Promise.resolve().then(() => run(state));
+export async function fetchMissingVariant(name, onProgress) {
+	if (!isNative()) return { ok: false };
 	try {
-		return await Promise.race([job, timeout]);
-	} finally {
-		if (timer != null) window.clearTimeout(timer);
+		onProgress?.({ phase: 'prepare' });
+		// 保存済みのカタログの版は使わず、今の /check の結果に従う（緊急停止中・審査中のビルド・取り下げなら取得しない）
+		const result = await callCheck();
+		if (result?.version == null || result.catalog?.variants?.[name] == null) return { ok: false };
+		localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+		// 起動に失敗して戻された版は、期限までは取り直さない（近い variant のまま。2.0.4）
+		const failure = failureState(loadFailures(), result.version, Date.now());
+		if (failure.blocked) {
+			trail('skip failed version', { version: result.version, failures: failure.count, for: name });
+			return { ok: false };
+		}
+		const targetLangs = neededLangs();
+		trail('fetch variant', { version: result.version, variant: name, langs: targetLangs });
+		const { bundle, variants } = await downloadRelease(result.version, neededVariants([name]), targetLangs, onProgress);
+		if (!variants.includes(name)) return { ok: false };
+		protectedIds.add(bundle.id);
+		await setNext(bundle, 'variant-bg');
+		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		cleanupBundles();
+		return { ok: true, bundle };
+	} catch (error) {
+		console.log(`[ota] ${name} を取得できませんでした: ${String(error?.message ?? error)}`);
+		if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
+		else trail('fetch variant error', { variant: name, message: sanitizeOtaMessage(error?.message ?? error) });
+		return { ok: false };
 	}
 }
 
 /**
- * 手元にない variant を、その variant を足した版を取得して開き直す（新しいサーバーの追加など）。
- * 取得できれば set() で読み直すので戻らない。準備 30 秒超過または取得中の進捗が 15 秒停止したら裏で続行して false。
- * onProgress には { phase: 'prepare' | 'download' | 'open', percent? } を渡す（取得中の表示。Plan 0019）
+ * 手元にない言語データを、その言語を足した版を裏で取得する（Plan 0022 項目 2。2026-12-10 から起動を待たせない）。
+ * 呼ぶ側は代わりの言語で開く。戻り値と進み具合は fetchMissingVariant と同じ
+ * @returns {Promise<{ ok: true, bundle: object } | { ok: false }>}
  */
-export async function fetchMissingVariant(name, onProgress, {
-	prepareTimeoutMs = DEFAULT_PREPARE_TIMEOUT_MS,
-	stallTimeoutMs = DEFAULT_STALL_TIMEOUT_MS,
-} = {}) {
-	if (!isNative()) return false;
-	return raceBootFetch({ prepareTimeoutMs, stallTimeoutMs }, async (state) => {
-		try {
-			const notifyProgress = (p) => {
-				state.touchProgress(p);
-				if (!state.timedOut) onProgress?.(p);
-			};
-			notifyProgress({ phase: 'prepare' });
-			// 保存済みのカタログの版は使わず、今の /check の結果に従う（緊急停止中・審査中のビルド・取り下げなら取得しない）
-			const result = await callCheck();
-			if (result?.version == null || result.catalog?.variants?.[name] == null) return false;
-			localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
-			// 起動に失敗して戻された版は、期限までは開き直さない（手元の近い variant で開く。2.0.4）
-			const failure = failureState(loadFailures(), result.version, Date.now());
-			if (failure.blocked) {
-				trail('skip failed version', { version: result.version, failures: failure.count, for: name });
-				return false;
-			}
-			const targetLangs = neededLangs();
-			trail('fetch variant', { version: result.version, variant: name, langs: targetLangs });
-			const { bundle, variants } = await downloadRelease(result.version, neededVariants([name]), targetLangs, notifyProgress);
-			if (!variants.includes(name)) return false;
-			protectedIds.add(bundle.id);
-			if (state.timedOut) {
-				await setNext(bundle, 'variant-bg');
-				announce(bundle);
-				cleanupBundles();
-				return false;
-			}
-			localStorage.setItem(ANNOUNCED_KEY, bundle.version);
-			notifyProgress({ phase: 'open' });
-			trail('set', { version: bundle.version, for: name });
-			await updater().set({ id: bundle.id });
-			return true;
-		} catch (error) {
-			console.log(`[ota] ${name} を取得できませんでした: ${String(error?.message ?? error)}`);
-			if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
-			else trail('fetch variant error', { variant: name, message: sanitizeOtaMessage(error?.message ?? error) });
-			return false;
+export async function fetchMissingLang(variantName, lang, onProgress) {
+	if (!isNative()) return { ok: false };
+	try {
+		onProgress?.({ phase: 'prepare' });
+		const result = await callCheck();
+		if (result?.version == null || result.catalog?.variants?.[variantName] == null) return { ok: false };
+		localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
+		const failure = failureState(loadFailures(), result.version, Date.now());
+		if (failure.blocked) {
+			trail('skip failed version', { version: result.version, failures: failure.count, for: `${variantName}:${lang}` });
+			return { ok: false };
 		}
-	});
-}
-
-/**
- * 手元にない言語データを、その言語を足した版を取得して開き直す（Plan 0022 項目 2）。
- * 取得できれば set() で読み直すので戻らない。取得できなければ（または timeoutMs 超過時は裏で続行して）false。
- */
-export async function fetchMissingLang(variantName, lang, onProgress, { timeoutMs = DEFAULT_PREPARE_TIMEOUT_MS } = {}) {
-	if (!isNative()) return false;
-	return raceBootFetch({ prepareTimeoutMs: timeoutMs, stallTimeoutMs: null }, async (state) => {
-		try {
-			const notifyProgress = (p) => { if (!state.timedOut) onProgress?.(p); };
-			notifyProgress({ phase: 'prepare' });
-			const result = await callCheck();
-			if (result?.version == null || result.catalog?.variants?.[variantName] == null) return false;
-			localStorage.setItem(LAST_CHECK_KEY, String(Date.now()));
-			const failure = failureState(loadFailures(), result.version, Date.now());
-			if (failure.blocked) {
-				trail('skip failed version', { version: result.version, failures: failure.count, for: `${variantName}:${lang}` });
-				return false;
-			}
-			const targetLangs = neededLangs([lang]);
-			trail('fetch lang', { version: result.version, variant: variantName, lang, langs: targetLangs });
-			const { bundle, variants, langs } = await downloadRelease(result.version, neededVariants([variantName]), targetLangs, notifyProgress);
-			if (!variants.includes(variantName)) return false;
-			// サーバーが langParts に対応して langs を返したのに要求言語が入っていなければ、再読込ループを避ける
-			if (langs != null && !langs.includes(lang)) return false;
-			protectedIds.add(bundle.id);
-			if (state.timedOut) {
-				await setNext(bundle, 'lang-bg');
-				announce(bundle);
-				cleanupBundles();
-				return false;
-			}
-			localStorage.setItem(ANNOUNCED_KEY, bundle.version);
-			notifyProgress({ phase: 'open' });
-			trail('set', { version: bundle.version, for: `${variantName}:${lang}` });
-			await updater().set({ id: bundle.id });
-			return true;
-		} catch (error) {
-			console.log(`[ota] ${variantName}/${lang} を取得できませんでした: ${String(error?.message ?? error)}`);
-			if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
-			else trail('fetch lang error', { variant: variantName, lang, message: sanitizeOtaMessage(error?.message ?? error) });
-			return false;
-		}
-	});
+		const targetLangs = neededLangs([lang]);
+		trail('fetch lang', { version: result.version, variant: variantName, lang, langs: targetLangs });
+		const { bundle, variants, langs } = await downloadRelease(result.version, neededVariants([variantName]), targetLangs, onProgress);
+		if (!variants.includes(variantName)) return { ok: false };
+		// サーバーが langParts に対応して langs を返したのに要求言語が入っていなければ、切り替えても足りないので使わない
+		if (langs != null && !langs.includes(lang)) return { ok: false };
+		protectedIds.add(bundle.id);
+		await setNext(bundle, 'lang-bg');
+		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		cleanupBundles();
+		return { ok: true, bundle };
+	} catch (error) {
+		console.log(`[ota] ${variantName}/${lang} を取得できませんでした: ${String(error?.message ?? error)}`);
+		if (error?.otaStage != null) reportFailure(error.otaStage, error, error.otaInfo ?? {}).catch(() => {});
+		else trail('fetch lang error', { variant: variantName, lang, message: sanitizeOtaMessage(error?.message ?? error) });
+		return { ok: false };
+	}
 }
 
 /** 同梱の版に戻す（3 本指の診断から。すぐ読み直す） */

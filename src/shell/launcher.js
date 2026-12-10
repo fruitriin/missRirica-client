@@ -45,6 +45,7 @@ import {
 	serverCatalog,
 	startLiveUpdate,
 	storeUpdate,
+	switchToBundle,
 	variantRules,
 } from './live-update.js';
 import {
@@ -54,6 +55,8 @@ import {
 	saveDeferredWantedLang,
 } from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
+import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName } from './ota-progress-view.js';
+import { downloadStageOf } from './ota-state.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
@@ -522,6 +525,8 @@ async function retryPendingUnsubs() {
 // options: { actionLabel, onAction, duration } … 操作のボタンを 1 つ付けられる（ライブアップデートの「今すぐ再読み込み」など）
 //          { record: false } … 「システムメッセージ」タブの控えに残さない（「確かめています…」のような途中経過）
 //          { version } … アプリの更新の知らせ。控えからその版のチェンジログへ移れる
+//          { persistent: true } … 自動で消さない（裏での取得の進み具合など。閉じるのはボタンか close()。2026-12-10）
+// 戻り値: { setBody(text), setActions([{ label, onClick, secondary? }]), close() } … 出したあとに本文とボタンを差し替える
 function showSystemToast(body, options = {}) {
 	if (options.record !== false) recordSystemMessage(localStorage, body, { version: options.version });
 	const el = document.createElement('div');
@@ -539,46 +544,70 @@ function showSystemToast(body, options = {}) {
 	bodyEl.className = 'toast-body';
 	bodyEl.textContent = body;
 	textBox.append(header, bodyEl);
-	// 操作のボタン（主: actionLabel / onAction、副: secondaryLabel / onSecondary。押すとトーストを閉じる）
-	const actions = [];
-	if (typeof options.actionLabel === 'string' && typeof options.onAction === 'function') {
-		actions.push({ label: options.actionLabel, onClick: options.onAction, className: 'toast-action' });
-	}
-	if (typeof options.secondaryLabel === 'string' && typeof options.onSecondary === 'function') {
-		actions.push({ label: options.secondaryLabel, onClick: options.onSecondary, className: 'toast-action secondary' });
-	}
-	if (actions.length > 0) {
-		el.classList.add('has-action');
-		const row = document.createElement('div');
+	el.append(icon, textBox);
+	let closed = false;
+	const close = () => {
+		if (closed) return;
+		closed = true;
+		el.classList.remove('visible');
+		window.setTimeout(() => el.remove(), 400);
+	};
+	// 操作のボタン（押すとトーストを閉じてから onClick）。secondary は枠だけの控えめなボタン
+	let row = null;
+	const setActions = (actions) => {
+		row?.remove();
+		row = null;
+		el.classList.toggle('has-action', actions.length > 0);
+		if (actions.length === 0) return;
+		row = document.createElement('div');
 		row.className = 'toast-actions';
-		for (const { label, onClick, className } of actions) {
+		for (const { label, onClick, secondary } of actions) {
 			const button = document.createElement('button');
 			button.type = 'button';
-			button.className = className;
+			button.className = secondary ? 'toast-action secondary' : 'toast-action';
 			button.textContent = label;
 			button.addEventListener('click', () => {
-				el.classList.remove('visible');
-				window.setTimeout(() => el.remove(), 400);
+				close();
 				onClick();
 			});
 			row.append(button);
 		}
 		textBox.append(row);
+	};
+	const initial = [];
+	if (typeof options.actionLabel === 'string' && typeof options.onAction === 'function') {
+		initial.push({ label: options.actionLabel, onClick: options.onAction });
 	}
-	el.append(icon, textBox);
-	// 複数のトーストが同時に出ても重ならないよう、縦に積むコンテナに入れる
-	let stack = document.getElementById('ririca-toast-stack');
-	if (stack == null) {
-		stack = document.createElement('div');
-		stack.id = 'ririca-toast-stack';
-		document.body.appendChild(stack);
+	if (typeof options.secondaryLabel === 'string' && typeof options.onSecondary === 'function') {
+		initial.push({ label: options.secondaryLabel, onClick: options.onSecondary, secondary: true });
 	}
-	stack.appendChild(el);
+	setActions(initial);
+	// 複数のトーストが同時に出ても重ならないよう、縦に積むコンテナに入れる。
+	// 出しておく間に frontend の起動が body を組み替えても見えるよう、差し替えのたびに付け直す
+	const attach = () => {
+		if (closed || el.isConnected) return;
+		let stack = document.getElementById('ririca-toast-stack');
+		if (stack == null) {
+			stack = document.createElement('div');
+			stack.id = 'ririca-toast-stack';
+			document.body.appendChild(stack);
+		}
+		stack.appendChild(el);
+	};
+	attach();
 	window.requestAnimationFrame(() => el.classList.add('visible'));
-	window.setTimeout(() => {
-		el.classList.remove('visible');
-		window.setTimeout(() => el.remove(), 400);
-	}, options.duration ?? 6000);
+	if (options.persistent !== true) window.setTimeout(close, options.duration ?? 6000);
+	return {
+		setBody(text) {
+			bodyEl.textContent = text;
+			attach();
+		},
+		setActions(actions) {
+			setActions(actions);
+			attach();
+		},
+		close,
+	};
 }
 
 // ---- frontend variant（Plan 0009） --------------------------------------------
@@ -600,67 +629,81 @@ function recommendVariant(versionString, assets, repositoryUrl = null) {
 }
 
 /**
- * 起動する variant を決める。手元のバンドルに無ければ、その variant を足した版を取得して開き直す
- * （取得できれば戻らない）。取得できなければ手元の一番近い variant にして知らせる
+ * 起動する variant を決める。手元のバンドルに無ければ、近い variant ですぐ開き、その variant を足した版を裏で取得する
+ * （進み具合は System Message。取得し終えたら「今すぐ切り替える」、押さなければ裏に回ったときに切り替わる。2026-12-10）
  */
-async function resolveBootVariant(assets, preferredVariant, serverVersion) {
+async function resolveBootVariant(assets, preferredVariant, serverVersion, instanceUrl) {
 	const wanted = preferredVariant ?? assets.default;
 	if (assets.variants[wanted] != null && await isVariantAvailable(wanted)) return wanted;
 	const catalog = serverCatalog();
-	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
-		// 取得は appReadyTimeout（10 秒）を超えることがある。シェル自体は動いているので先に「成功」にする
-		confirmAppReady();
-		const overlay = showVariantProgress(wanted);
-		const fetched = await fetchMissingVariant(wanted, (state) => overlay.update(state));
-		overlay.remove();
-		if (fetched) return null; // set() で読み直している
-	}
 	const local = await availableVariants();
 	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, effectiveVariantRules(assets), local)
 		?? (local.includes(assets.default) ? assets.default : local[0]);
 	if (fallback == null) throw new Error('起動できる画面（frontend variant）がありません');
-	if (preferredVariant != null) {
-		window.setTimeout(() => showSystemToast(`${wanted} の画面を取得できなかったため、手元の ${fallback} で開きました。通信できるところで開き直すと取得します`), 1500);
+	const subject = `${hostLabel(instanceUrl)} 用の画面`;
+	const meanwhile = fallbackScreenPhrase(fallback);
+	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
+		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress));
+	} else if (preferredVariant != null) {
+		window.setTimeout(() => showSystemToast(`${subject}を用意できなかったため、代わりに${meanwhile}`), 1500);
 	}
 	return fallback;
 }
 
-// 手元に無い variant や言語データを取得している間の表示。段階（準備・取得・開く）と、取得の進み具合を % で出す（Plan 0019 / Plan 0022）。
-// 取得の前の /check・/manifest や、ほかの取得の順番待ちのあいだは「準備しています」にして、0% で止まって見えないようにする
-function showVariantProgress(name, subject = `このサーバー用の画面（${name}）`) {
-	const el = document.createElement('div');
-	el.id = 'ririca-ota-progress';
-	el.setAttribute('role', 'status');
-	const text = document.createElement('p');
-	text.textContent = `${subject}を準備しています…`;
-	const bar = document.createElement('progress');
-	bar.max = 100;
-	// value を付けないと、端から端へ動く「待ち」の棒になる（準備中）
-	bar.removeAttribute('value');
-	const percentEl = document.createElement('p');
-	percentEl.className = 'ota-progress-percent';
-	percentEl.textContent = '';
-	el.append(text, bar, percentEl);
-	document.body.appendChild(el);
-	return {
-		update(state) {
-			if (state?.phase === 'download') {
-				const percent = Math.max(0, Math.min(100, Math.round(Number(state.percent) || 0)));
-				text.textContent = `${subject}を取得しています…`;
-				bar.value = percent;
-				percentEl.textContent = `${percent}%`;
-			} else if (state?.phase === 'open') {
-				text.textContent = `${subject}を開いています…`;
-				bar.value = 100;
-				percentEl.textContent = '100%';
-			} else {
-				text.textContent = `${subject}を準備しています…`;
-				bar.removeAttribute('value');
-				percentEl.textContent = '';
-			}
-		},
-		remove() { el.remove(); },
+/** 接続先の表示名（ホスト名。読めなければそのまま） */
+function hostLabel(instanceUrl) {
+	try { return new URL(instanceUrl).host; } catch { return String(instanceUrl ?? 'このサーバー'); }
+}
+
+// 裏で取得している画面・言語データ（同じものを 1 つのページで重ねて取らない）
+const backgroundFetches = new Set();
+
+/**
+ * 手元に無い variant・言語データを裏でダウンロードし、進み具合を自動で消えない System Message に出す（2026-12-10）。
+ * 途中経過は「システムメッセージ」の控えに残さず（record: false）、終わり（用意しました・取得できませんでした）だけ残す。
+ * 文言は ota-progress-view.js、進み具合の読み方は ota-state.js の downloadStageOf
+ * @param {string} key 重ねないための名前
+ * @param {{ subject: string, fallback: string }} labels
+ * @param {(onProgress: (progress: object) => void) => Promise<{ ok: boolean, bundle?: object }>} run
+ */
+function startBackgroundFetch(key, labels, run) {
+	if (backgroundFetches.has(key)) return;
+	backgroundFetches.add(key);
+	const message = (stage, percent) => backgroundFetchMessage({ ...labels, stage, percent });
+	const toast = showSystemToast(message('prepare'), { record: false, persistent: true });
+	let last = '';
+	const onProgress = (progress) => {
+		const { stage, percent } = downloadStageOf(progress);
+		const body = message(stage, percent);
+		if (body === last) return;
+		last = body;
+		toast.setBody(body);
 	};
+	Promise.resolve()
+		.then(() => run(onProgress))
+		.catch(() => ({ ok: false }))
+		.then((result) => {
+			if (result?.ok === true && result.bundle != null) {
+				const body = message('ready');
+				recordSystemMessage(localStorage, body);
+				toast.setBody(body);
+				toast.setActions([
+					{
+						label: '今すぐ切り替える',
+						onClick: () => {
+							switchToBundle(result.bundle).catch((error) => showSystemToast(`切り替えられませんでした: ${String(error?.message ?? error)}`));
+						},
+					},
+					{ label: 'あとで', secondary: true, onClick: () => {} },
+				]);
+			} else {
+				const body = message('failed');
+				recordSystemMessage(localStorage, body);
+				toast.setBody(body);
+				toast.setActions([{ label: '閉じる', secondary: true, onClick: () => {} }]);
+			}
+		})
+		.finally(() => backgroundFetches.delete(key));
 }
 
 const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
@@ -668,9 +711,10 @@ const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
 /**
  * 起動先の言語データがこのバンドルにあるか確かめる（Plan 0022 項目 2）。
  * - 使う言語を記録し、他 variant を取得するときもあらかじめ一緒に取れるようにする
- * - 手元に無ければ OTA で追加取得して開き直す（最大 30 秒待機。取得できれば null を返す）
- * - 同一セッションで同じ版・同じ言語の再取得は 1 回までに制限してループを防ぐ
- * - 取得できなければ本来の希望言語を ririca:wantedLangs へ保留したうえで一時的に手元言語で開く
+ * - 手元に無ければ、代わりの言語（ja-KS なら ja-JP など。pickFallbackLang）ですぐ開き、その言語を足した版を裏で取得する
+ *   （進み具合は System Message。取得し終えたら「今すぐ切り替える」。2026-12-10 から起動を待たせない）
+ * - 同一セッションで同じ版・同じ言語の取得は 1 回までに制限してループを防ぐ
+ * - 本来の希望言語は ririca:wantedLangs へ保留し、言語データがそろった版で開いたときに戻す
  */
 async function ensureBootLang(instanceUrl, variantName, variant) {
 	const { wantedLang, fromDeferred } = resolveDesiredBootLang({
@@ -687,24 +731,24 @@ async function ensureBootLang(instanceUrl, variantName, variant) {
 		}
 		return wantedLang;
 	}
+	const available = await availableVariantLangs(variantName, variant);
+	const fallback = pickFallbackLang(wantedLang, available);
 	const currentBundle = await bundleInfo().catch(() => ({ version: 'unknown' }));
 	const attemptKey = `${currentBundle.version ?? 'unknown'}|${variantName}|${wantedLang}`;
 	let alreadyTried = false;
 	try { alreadyTried = sessionStorage.getItem(LANG_FETCH_ATTEMPT_KEY) === attemptKey; } catch { alreadyTried = false; }
+	const wantedName = langDisplayName(wantedLang);
+	const meanwhile = fallbackLangPhrase(fallback != null && fallback !== wantedLang ? fallback : null);
 	if (!alreadyTried) {
 		try { sessionStorage.setItem(LANG_FETCH_ATTEMPT_KEY, attemptKey); } catch { /* 続行 */ }
-		confirmAppReady();
-		const overlay = showVariantProgress(variantName, `言語データ（${wantedLang}）`);
-		const fetched = await fetchMissingLang(variantName, wantedLang, (state) => overlay.update(state));
-		overlay.remove();
-		if (fetched) return null; // set() で読み直している
+		startBackgroundFetch(`lang:${variantName}:${wantedLang}`, { subject: `${wantedName}の言語データ`, fallback: meanwhile }, (onProgress) => fetchMissingLang(variantName, wantedLang, onProgress));
 	}
-	const available = await availableVariantLangs(variantName, variant);
-	const fallback = pickFallbackLang(wantedLang, available);
 	if (fallback != null && fallback !== wantedLang) {
 		saveDeferredWantedLang(localStorage, instanceUrl, wantedLang, fallback);
 		try { localStorage.setItem('lang', fallback); } catch { /* 保存できなくても続ける */ }
-		window.setTimeout(() => showSystemToast(`言語データ（${wantedLang}）を取得できなかったため、一時的に ${fallback} で開きました。オンラインで開き直すと元の言語を取得します`), 1500);
+		if (alreadyTried && !backgroundFetches.has(`lang:${variantName}:${wantedLang}`)) {
+			window.setTimeout(() => showSystemToast(`${wantedName}の言語データを用意できなかったため、代わりに${meanwhile}。通信できるところで開き直すと、もう一度ダウンロードします`), 1500);
+		}
 		return fallback;
 	}
 	return wantedLang;
@@ -1271,9 +1315,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
 		const assets = await assetsPromise;
 		// variant 解決: 台帳の指定 → 既定（アセットの default）。手元のバンドルに無ければ
-		// 更新サーバーから取得して開き直す（Plan 0017 項目 8。取得できなければ手元の近いものへ倒す）
-		const variantName = await resolveBootVariant(assets, preferredVariant || null, null);
-		if (variantName == null) return; // 取得した版で読み直している
+		// 近いものですぐ開き、裏で取得する（Plan 0017 項目 8。2026-12-10 から起動を待たせない）
+		const variantName = await resolveBootVariant(assets, preferredVariant || null, null, instanceUrl);
+		if (variantName == null) return;
 		const variant = assets.variants[variantName];
 		if (variant == null) throw new Error(`frontend variant が見つかりません: ${variantName}`);
 		markVariantUsed(variantName);

@@ -98,33 +98,3 @@
 	font-weight: 400;
 	opacity: 0.85;
 }
-
-/* 手元に無い variant を取得している間の表示（Plan 0017 項目 8） */
-#ririca-ota-progress {
-	position: fixed;
-	inset: 0;
-	z-index: 3800000;
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	gap: 12px;
-	padding: 24px;
-	background: #1f2d23;
-	color: #dfddcc;
-	font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
-	text-align: center;
-}
-#ririca-ota-progress progress {
-	width: min(280px, 80vw);
-}
-#ririca-ota-progress p {
-	margin: 0;
-}
-/* 取得の進み具合（Plan 0019）。数字が変わっても幅が揺れないよう等幅の数字にする */
-#ririca-ota-progress .ota-progress-percent {
-	min-height: 1.4em;
-	font-size: 1.1em;
-	font-weight: 600;
-	font-variant-numeric: tabular-nums;
-}

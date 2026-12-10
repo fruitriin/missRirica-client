@@ -249,27 +249,85 @@ export function pickAdoptableBundle(bundles, { version, needed, neededLangs = []
 }
 
 /**
+ * 取得中（status downloading）のまま止まったとみなす長さ。取得を始めて（バンドルの downloaded・記録の at）からこれより経ち、
+ * 記録の便りも DOWNLOAD_STALE_MS 以上途絶えた downloading の版だけを、片付けで消してよい「置き去りの取得」とみなす。
+ * 取得中の版を消すと、Android は同じ版名の取得を全部取り消す（CapgoUpdater.deleteBundle → cancelVersionDownloadAndAwait）。
+ * 進み具合は 70% から先はイベントが来ない（プラグインが 10〜70 に丸める）ので、便りの途絶えだけでは判断せず、1 日待つ
+ */
+export const ORPHAN_DOWNLOAD_MS = 24 * HOUR;
+
+/** 取得を始めた時刻（バンドルの downloaded か、記録の at。分からなければ null） */
+function downloadStartedAt(bundle, records) {
+	const fromBundle = parseTime(bundle.downloaded);
+	if (fromBundle != null) return fromBundle;
+	const rec = records.find((r) => r.id === bundle.id) ?? pendingRecordFor(bundle, records);
+	return rec != null && Number.isFinite(rec.at) ? rec.at : null;
+}
+
+/** 置き去りの取得（downloading のまま、便りが途絶えて 1 日以上経ったもの）か。始めた時刻が分からなければ置き去りとみなさない */
+function isOrphanDownload(bundle, records, now) {
+	if (bundle.status !== 'downloading') return false;
+	if (isLiveDownload(bundle, records, now)) return false;
+	const startedAt = downloadStartedAt(bundle, records);
+	return startedAt != null && now - startedAt > ORPHAN_DOWNLOAD_MS;
+}
+
+/**
+ * 取得が続いている版名の一覧。Android の delete() は同じ版名の取得をすべて取り消すので、この版名の版は片付けで消さない。
+ *   - extra（JS が今取得している版名など）
+ *   - status downloading の版（置き去りの取得を除く）
+ *   - 取得中（最後の便りから DOWNLOAD_STALE_MS 以内）の、id の無い記録の版名（取得の途中で画面が読み直され、まだ list() に出ていない取得も含む）
+ * @returns {Set<string>}
+ */
+export function busyDownloadVersions(bundles, { records = [], now, extra = [] }) {
+	const out = new Set(extra.filter((v) => typeof v === 'string' && v !== ''));
+	for (const b of bundles ?? []) {
+		if (b == null || b.status !== 'downloading' || typeof b.version !== 'string') continue;
+		if (!isOrphanDownload(b, records, now)) out.add(b.version);
+	}
+	for (const r of records) {
+		if (r.id == null && now - seenOf(r) <= DOWNLOAD_STALE_MS) out.add(r.version);
+	}
+	return out;
+}
+
+/**
  * 片付けで消すバンドルの id。消さないもの:
+ *   - busy が true（JS が取得の途中。取得の順番待ちを含む）なら、何も消さない
  *   - keepIds（同梱・今の版・ひとつ前の版・次の版・取得して切り替える途中の版）
+ *   - status downloading の版（置き去りの取得〔ORPHAN_DOWNLOAD_MS〕を除く）
+ *   - 取得が続いている版名（busyDownloadVersions。busyVersions を含む）と同じ版名の版。Android は版名単位で取得を取り消すため
  *   - 最後の /check の版（latestVersion）の取得済みの版で、中身の variant が記録から分かるもの。
  *     ただし今の版か次の版がすでにその版なら、拾い直す必要がないので消す
- *   - 取得中（記録の最後の便りが DOWNLOAD_STALE_MS 以内）の版
  * latestBlocked が true（最後の /check の版が、起動に失敗して除外中・打ち切り）なら、その版の取得済みの版は残さない
  * （拾い直さないので、残すと容量を使うだけ。Android は 1 版約 410MB）
  * @returns {string[]}
  */
-export function bundlesToDelete(bundles, { keepIds, latestVersion, latestBlocked = false, currentVersion, nextVersion, records, now }) {
+export function bundlesToDelete(bundles, { keepIds, latestVersion, latestBlocked = false, currentVersion, nextVersion, records, now, busy = false, busyVersions = [] }) {
+	if (busy) return [];
 	const keep = new Set(keepIds.filter((v) => v != null));
+	const busyNames = busyDownloadVersions(bundles, { records, now, extra: busyVersions });
 	const adoptionNeeded = latestVersion != null && !latestBlocked && currentVersion !== latestVersion && nextVersion !== latestVersion;
 	const out = [];
 	for (const b of bundles ?? []) {
 		if (b == null || keep.has(b.id)) continue;
-		if (b.status === 'downloading' && isLiveDownload(b, records, now)) continue;
+		if (b.status === 'downloading' && !isOrphanDownload(b, records, now)) continue;
+		if (busyNames.has(b.version)) continue;
 		// 拾い直す候補（中身の variant が記録から分かるものだけ。分からないものは拾い直せないので、残すと容量を使うだけ）
 		if (adoptionNeeded && b.version === latestVersion && b.status !== 'error' && variantsOfBundle(b, records) != null) continue;
 		out.push(b.id);
 	}
 	return out;
+}
+
+/**
+ * 取得済みの版を拾い直せなかったとき（next() の失敗）に、その版をすぐ消してよいか。
+ * JS が取得の途中か、同じ版名の取得が続いているなら消さない（片付けに任せる。Android の delete() は同じ版名の取得を取り消す）
+ */
+export function canDeleteNow(bundle, { bundles, records = [], now, busy = false, busyVersions = [] }) {
+	if (busy || bundle == null) return false;
+	const others = (bundles ?? []).filter((b) => b != null && b.id !== bundle.id);
+	return !busyDownloadVersions(others, { records: records.filter((r) => r.id !== bundle.id), now, extra: busyVersions }).has(bundle.version);
 }
 
 /**
@@ -285,6 +343,54 @@ export function pruneDownloadRecords(records, bundles, now) {
 		if (now - seenOf(r) <= DOWNLOAD_STALE_MS) return true;
 		return list.some((b) => b.version === r.version && !recorded.has(b.id));
 	});
+}
+
+// ---- 取得の進み具合の読み方（2026-12-10） ------------------------------------------------------------
+
+/**
+ * プラグインの取得の進み具合（updaterEvent の download の percent）を、0〜100 の線形の割合として読めるか。
+ *   - iOS: 「済んだファイル数 ÷ 全ファイル数」を 10〜70 に線形に縮めて送る（CapgoUpdater.swift の calcTotalPercent）。
+ *     70 で取得が済み、そのあと確認（71〜）を経て 100
+ *   - Android 9.0.1: 同じ割合を 10〜70 に丸める（DownloadService.calcTotalPercent が clamp）。7 割のファイルが済むと
+ *     残りの間 70 のまま。MissRirica の patch-package で線形に直したのはネイティブ 2.0.5 から
+ * @param {{ platform: string | null | undefined, native: string | null | undefined }} info
+ */
+export function progressIsLinear({ platform, native }) {
+	if (platform === 'ios') return true;
+	if (platform === 'android') return compareVersionCore(native, '2.0.5') >= 0;
+	return false;
+}
+
+/** major.minor.patch だけを比べる（読めなければ -1。+ 以降・- 以降は無視） */
+function compareVersionCore(a, b) {
+	const parse = (v) => {
+		const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? ''));
+		return m == null ? null : [Number(m[1]), Number(m[2]), Number(m[3])];
+	};
+	const x = parse(a);
+	const y = parse(b);
+	if (x == null || y == null) return -1;
+	for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
+	return 0;
+}
+
+/**
+ * 取得の進み具合を、表示の段階にする（偽らない。2026-12-10 オーナー方針）。
+ *   - linear（iOS・Android 2.0.5 以降）: 70 までは (p - 10) / 60 を本当のダウンロード率として出し、71 以上は「仕上げ」
+ *   - それ以外（Android 2.0.4 まで）: 69 までは p をそのまま、70 は本当の割合が分からないので「7 割以上済み」、71 以上は「仕上げ」
+ * 71 以上を「確認」ではなく「仕上げ」とするのは、manifest の取得では各ファイルの復号とハッシュの照合がダウンロード中に
+ * 1 ファイルずつ済み（DownloadService / CapgoUpdater.downloadManifestFile）、そのあとは Android が 71 → 91 →（所定の場所へ移す
+ * flattenAssets）→ 100、iOS は状態を pending にして 100 を送るだけだから
+ * @param {{ phase?: string, percent?: number, linear?: boolean } | null | undefined} progress
+ * @returns {{ stage: 'prepare' | 'download' | 'mostly' | 'finish', percent?: number }}
+ */
+export function downloadStageOf(progress) {
+	if (progress?.phase !== 'download' || !Number.isFinite(Number(progress.percent))) return { stage: 'prepare' };
+	const p = Math.round(Number(progress.percent));
+	if (p > 70) return { stage: 'finish' };
+	if (progress.linear === true) return { stage: 'download', percent: Math.max(0, Math.min(100, Math.round(((p - 10) / 60) * 100))) };
+	if (p >= 70) return { stage: 'mostly' };
+	return { stage: 'download', percent: Math.max(0, p) };
 }
 
 // ---- 失敗の分類と報告 -----------------------------------------------------------------------------
