@@ -1194,3 +1194,10 @@ worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）�
 オーナーの指示で 2.0.4・2.0.3 向けに production 配信。/check: iOS 28・Android 20006 → 2.0.3+ota.20261210.2、Android 20007 → 2.0.4+ota.20261210.2、iOS 29 は hold、2.0.2 は .20261210.1 のまま。
 **次の自分へ**: 実機（Android 2.0.4）で、裏に回して戻してもダウンロードが続くか・「今すぐ切り替える」・7 割以上済みの表示を確かめる。Sentry 5G が止まるかを見る。2.0.2 向けに出すかはオーナー判断。Capgo への提案の下書き docs/upstream/capgo-progress-scale.md。
 **気になっていること**: node_modules を worktree と共有しているので、worktree で sync すると本体の iOS のビルドが壊れる（本体で npm run sync し直す）。push は未実施（2.0・ota/2.0.2-2.0.3）
+
+##### 2026-12-12 — Sentry 5W・5Y・5X・7 の調査（読むだけ、監視セッション経由）
+**やったこと**: 現状確認（2.0・ota ブランチとも 12-10 のまま未 push、OTA は 2.0.4/2.0.3 が .20261210.2、App Store は 2.0.3 公開中で 2.0.4 は手動リリース待ち）のあと、サブエージェントで調査（生データ scratchpad/sentry-1212/）。
+4 件とも 12-10 の変更とは無関係。5W は iOS 27.2.1 の WebView の入力欄の連続タップでキーボードの待ち（UIKeyboardTaskQueue）による App Hang。5Y は 1 台で裏表の行き来のあと launcher.js のソースが \0 に化けた SyntaxError（WebKit 側の見立て、シェルの機能が止まる）。
+5X・7 は同梱 2.0.3（ビルド 28）の端末で misskey.io の DNS 失敗。通信失敗を送らない直しの前のシェルなので送られた。この端末は 12-08 から OTA を取り込めていない。
+**次の自分へ**: オーナー判断待ち: 5W・5X・7 をアーカイブ（--until auto）、5Y は観察（再発したら sentry.js 側で 1 回だけ再読み込みの案）、App Store 2.0.4 の公開。
+**気になっていること**: 同梱のまま OTA を取り込めない iOS 端末がいる（2.0.4 の対策で減る見込み）
