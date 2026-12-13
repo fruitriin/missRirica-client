@@ -109,6 +109,9 @@ test('画面が隠れて中断されたビュー遷移の InvalidStateError は�
 	// 後ろの文言に依存しない
 	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state', 'InvalidStateError')), true);
 	assert.equal(isViewTransitionAborted(new DOMEx('Transition was aborted because of invalid state. Something else', 'InvalidStateError')), true);
+	// iOS で遷移の途中に画面の大きさが変わったもの（MISSRIRICA-5Z）
+	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because viewport size changed.', 'InvalidStateError')), true);
+	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because viewport size changed.', 'AbortError')), false);
 	// ほかの InvalidStateError（IndexedDB など）は送る
 	assert.equal(isViewTransitionAborted(new DOMEx("Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.", 'InvalidStateError')), false);
 	assert.equal(isViewTransitionAborted(new DOMEx('An attempt was made to use an object that is not, or is no longer, usable', 'InvalidStateError')), false);
