@@ -1201,3 +1201,10 @@ worktree の fastlane/.env・.bundle・vendor（シンボリックリンク）�
 5X・7 は同梱 2.0.3（ビルド 28）の端末で misskey.io の DNS 失敗。通信失敗を送らない直しの前のシェルなので送られた。この端末は 12-08 から OTA を取り込めていない。
 **次の自分へ**: オーナー判断待ち: 5W・5X・7 をアーカイブ（--until auto）、5Y は観察（再発したら sentry.js 側で 1 回だけ再読み込みの案）、App Store 2.0.4 の公開。
 **気になっていること**: 同梱のまま OTA を取り込めない iOS 端末がいる（2.0.4 の対策で減る見込み）
+
+##### 2026-12-13 — 版の不一致 4 件（Sentry 60〜63）に variant で対応・5Z の提案
+**やったこと**: 60 は本家 2026.12.0（4 サーバー）、61 は misskey.vip の tempura 2.0.30、62・63 は misskey.io の io.3s→io.3t。サブエージェントで 2026.12.0 を追加・io（io/main df564303f0 = mhq.3u）と tempura（2.0.30）を作り直し、fork へ push（2.0 2d53e34e49・ota 6334df31de）。
+build-shell が本家の最新を自動で既定にするため、`script/bundled-variants.json` に `"default": "2026.11.1"` を足して固定（全端末が 2026.12.0 を取りに行かないように）。チェンジログ（2.0 b815af93a7・ota a64c69a83c）。生データ scratchpad/sentry-1213/。
+5Z（iOS の「Skipping view transition because viewport size changed」）は 5D のフィルタの文言違い。フィルタに足す提案のみ（未実施）。
+**次の自分へ**: オーナーの了承後に OTA（2.0 から --native 2.0.4、worktree から --native 2.0.3）。配信後に 60・61・62・63 を --in で解決（io は mhq.3u でサーバーの 3t と一つずれるので 63 は 3u に上がるまで続く）。既定を 2026.12.0 に上げるのは次のストア版で（意見）。未回答: 5W・5X・7 のアーカイブ、5Z のフィルタ、App Store 2.0.4 の公開、2.0.2 向け OTA、push。
+**気になっていること**: misskey/ は ririca-main-2026.12.0 をチェックアウト中
