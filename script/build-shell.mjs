@@ -602,11 +602,15 @@ const rulesPublicKey = (() => {
 	return typeof pem === 'string' && pem !== '' ? spkiBase64FromPem(pem) : null;
 })();
 
-// 既定 variant: upstream 系（数字始まりの flavor）の最新版。無ければ名前順の先頭
+// 既定 variant: script/bundled-variants.json の default（入れる variant に含まれていれば）。
+// 無ければ upstream 系（数字始まりの flavor）の最新版、それも無ければ名前順の先頭。
+// 本家の新しい月次の variant を足しただけで既定（OTA の端末が必ず取得する variant）が動かないよう、明示して固定する（2026-12-13）
+const pinnedDefault = JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).default;
 const upstreamFlavors = flavorNames
 	.filter((n) => /^\d{4}\./.test(n))
 	.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-const defaultFlavor = upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
+const defaultFlavor = (typeof pinnedDefault === 'string' && flavorNames.includes(pinnedDefault) ? pinnedDefault : null)
+	?? upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	shellVersion,
