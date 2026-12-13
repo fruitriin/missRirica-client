@@ -295,3 +295,27 @@ test('2026-12-10: もげすきー（digitalsp/misskey-for-moge）の版の文字
 	assert.equal(sameServerVersion('2026.10.0-mogestudio-v1.0.6', '2026.10.0-mogestudio-v1.0.6'), true);
 	assert.equal(sameServerVersion('2026.10.0-mogestudio-v1.0.7', '2026.10.0-mogestudio-v1.0.6'), false);
 });
+
+test('2026-12-13: 本家 2026.12.0 の variant があれば 2026.12.0 のサーバーはそれを選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0'];
+	// misskey.bakedmochacha.net・lokyoski.casacamelia.xyz・misskey.t1nyb0x.cloud・mi.lapiskey.xyz など
+	assert.equal(recommendVariant('2026.12.0', table.rules, names), '2026.12.0');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/misskey-dev/misskey'), '2026.12.0');
+	assert.equal(recommendVariant('2026.12.3', table.rules, names), '2026.12.0');
+	assert.equal(recommendVariant('2027.1.0', table.rules, names), '2026.12.0');
+	// 2026.11 系のサーバーは今までどおり 2026.11.1
+	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.0', table.rules, names), '2026.11.1');
+	// 2026.12.0 を名乗る fork は fork の variant（tempura 2.0.30・MISTEMS）
+	assert.equal(recommendVariant('2026.12.0-tempura-2.0.30', table.rules, names), 'tempura');
+	assert.equal(recommendVariant('2026.12.0-alpha.2-MISTEMS.125', table.rules, names), 'mistems');
+	// 2026.12.0 を取れていない端末（同梱 3 本のストア版など）は今までどおり 2026.11.1
+	assert.equal(recommendVariant('2026.12.0', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(sameServerVersion('2026.12.0', '2026.12.0'), true);
+});
+
+test('2026-12-13: io の新しい版（サーバー io.3t・io/main mhq.3u）も io を選ぶ', () => {
+	assert.equal(recommendVariant('2026.7.0-io.3t-4cfccf6d7c', table.rules, ALL), 'io');
+	assert.equal(recommendVariant('2026.7.0-mhq.3u', table.rules, ALL), 'io');
+});
