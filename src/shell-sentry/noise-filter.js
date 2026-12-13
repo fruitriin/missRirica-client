@@ -117,9 +117,16 @@ export function isAbortError(reason) {
  * name が InvalidStateError で、message に「Transition was aborted because of invalid state」を含むものだけを落とす
  * （後ろの「Document hidden」などの文言には依存しない）。ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る
  */
+// 2026-12-13 追加（MISSRIRICA-5Z、オーナー了承済み）: iOS（WebKit）で、遷移の途中に画面の大きさが変わって飛ばされたときの
+// 「Skipping view transition because viewport size changed.」も同じ applyTheme() の遷移なので落とす
+const VIEW_TRANSITION_ABORT_MESSAGES = [
+	'Transition was aborted because of invalid state',
+	'Skipping view transition because viewport size changed',
+];
+
 export function isViewTransitionAborted(reason) {
 	return reason != null && typeof reason === 'object' && reason.name === 'InvalidStateError'
-		&& typeof reason.message === 'string' && reason.message.includes('Transition was aborted because of invalid state');
+		&& typeof reason.message === 'string' && VIEW_TRANSITION_ABORT_MESSAGES.some((m) => reason.message.includes(m));
 }
 
 /**

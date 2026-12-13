@@ -95,7 +95,8 @@ function foregroundState() {
 //   - 画面が隠れたために中断されたビュー遷移の reject（2026-12-10、MISSRIRICA-5D。isViewTransitionAborted）。name が InvalidStateError で
 //     message に「Transition was aborted because of invalid state」を含むもの。Misskey 本体の theme.ts の applyTheme() が
 //     startViewTransition を呼んだ直後に画面が隠れると出る（本家 issue #16562）。見た目に影響がなく MissRirica では直せない。
-//     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る
+//     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る。
+//     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も足した
 //   - 同じエラー（例外の型＋文言＋例外の起きた側の in-app のフレーム）の 4 件目以降を、ページの読み込みごとに
 //     （2026-12-07、MISSRIRICA-24 が 1 台から 5 分で 115 件。起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 function beforeSend(event, hint) {
