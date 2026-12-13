@@ -1208,3 +1208,9 @@ build-shell が本家の最新を自動で既定にするため、`script/bundle
 5Z（iOS の「Skipping view transition because viewport size changed」）は 5D のフィルタの文言違い。フィルタに足す提案のみ（未実施）。
 **次の自分へ**: オーナーの了承後に OTA（2.0 から --native 2.0.4、worktree から --native 2.0.3）。配信後に 60・61・62・63 を --in で解決（io は mhq.3u でサーバーの 3t と一つずれるので 63 は 3u に上がるまで続く）。既定を 2026.12.0 に上げるのは次のストア版で（意見）。未回答: 5W・5X・7 のアーカイブ、5Z のフィルタ、App Store 2.0.4 の公開、2.0.2 向け OTA、push。
 **気になっていること**: misskey/ は ririca-main-2026.12.0 をチェックアウト中
+
+##### 2026-12-13 — OTA 2.0.4+ota.20261213.1 / 2.0.3+ota.20261213.1（2026.12.0・io mhq.3u・tempura 2.0.30・5Z のフィルタ）
+**やったこと**: オーナー「フィルタ追加、アーカイブ ok、ota 出して」。5W・5X・7 を --until auto でアーカイブ、5Z のフィルタ（2.0 7ae778782c・ota 294f76c710）と 5Z のアーカイブ。両ブランチから production に配信。
+/check: iOS 28・Android 20006 → 2.0.3+ota.20261213.1、Android 20007 → 2.0.4+ota.20261213.1（33 variant・default 2026.11.1・io mhq.3u）、iOS 29 は hold、2.0.2 は .20261210.1 のまま。
+**次の自分へ**: 版のイベントが届いたら 60・61・62 を `--in missririca@2.0.3+ota.20261213.1`（または 2.0.4 側）で解決。63 は misskey.io が 3u に上がるまで続く見込み。未回答: App Store 2.0.4 の公開、2.0.2 向け OTA、push。
+**気になっていること**: なし
