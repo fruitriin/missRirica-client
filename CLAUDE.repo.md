@@ -149,6 +149,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
       - fork（版の文字列に独自の接尾辞がある、`/api/meta` の repositoryUrl が本家以外）は、**1 サーバーしか見えなくても** variant を作る。
         手順は add-frontend-variant スキル。判定の規則（`script/variant-rules.json`）とテスト（`test/shell/variant-select.test.mjs`）も足す
       - fork の新しい版（例: io の `-io.3r` と同梱の `-mhq.3q`）なら、その variant を作り直す
+        （io は番号だけの差でも都度作り直す。画面に変更の無い版を一覧で同じ扱いにする案は、端末では判定できず利用者への版の不一致の知らせも消せないので採らない。2026-12-14 オーナー判断）
       - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで
         壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
       - Misskey 以外の実装（Sharkey・Cluckey〔Plan 0018〕など）は対象外。版の文字列で区別できない fork（本家と同じ版を名乗るもの）も作らない
