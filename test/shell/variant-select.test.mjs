@@ -319,3 +319,25 @@ test('2026-12-13: io の新しい版（サーバー io.3t・io/main mhq.3u）も
 	assert.equal(recommendVariant('2026.7.0-io.3t-4cfccf6d7c', table.rules, ALL), 'io');
 	assert.equal(recommendVariant('2026.7.0-mhq.3u', table.rules, ALL), 'io');
 });
+
+test('2026-12-14: io の新しい版（サーバー io.3v・io/main mhq.3v）も io を選び、同じ版として扱う', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	assert.equal(recommendVariant('2026.7.0-io.3v-205d83aa94', table.rules, ALL), 'io');
+	assert.equal(sameServerVersion('2026.7.0-io.3v-205d83aa94', '2026.7.0-mhq.3v'), true);
+	assert.equal(sameServerVersion('2026.7.0-io.3v-205d83aa94', '2026.7.0-mhq.3u'), false);
+});
+
+test('2026-12-14: azkey（azuki774/azkey）の版の文字列で azkey を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'mogestudio', 'azkey'];
+	// azkey.azuki.blue（あずきインターネット）
+	assert.equal(recommendVariant('2026.12.0-azk.1', table.rules, names), 'azkey');
+	assert.equal(recommendVariant('2026.12.0-azk.1', shipped, names, 'https://github.com/azuki774/azkey'), 'azkey');
+	assert.equal(recommendVariant('2027.1.0-azk.2', table.rules, names), 'azkey');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2026.12.0-azk.1', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	// 本家の版は巻き込まない
+	assert.equal(recommendVariant('2026.12.0', table.rules, names), '2026.12.0');
+	assert.equal(sameServerVersion('2026.12.0-azk.1', '2026.12.0-azk.1'), true);
+	assert.equal(sameServerVersion('2026.12.0-azk.2', '2026.12.0-azk.1'), false);
+});
