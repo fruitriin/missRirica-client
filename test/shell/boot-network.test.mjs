@@ -162,3 +162,46 @@ test('CORS のヘッダーが無いサーバー（ネイティブでは 2xx・ac
 	assert.equal(normalizeBootCause('cors'), 'cors');
 	assert.match(bootErrorTitle('cors', 'mistems'), /CORS なし/);
 });
+
+// MISSRIRICA-6P: charisskey.com が Cloudflare Tunnel の 530（error 1033）を返していた（2026-12-15）
+const SERVER_DOWN = '診断 charisskey.com（ネイティブ）→ 530 server=cloudflare cf-mitigated=- acao=- type=text/plain 本文=error code: 1033';
+
+test('isServerDownProbeText: ネイティブの診断が 5xx のときだけ true', async () => {
+	const { isServerDownProbeText } = await import('../../src/shell/boot-network.js');
+	assert.equal(isServerDownProbeText(SERVER_DOWN), true);
+	assert.equal(isServerDownProbeText('診断 a.example（ネイティブ）→ 502 server=nginx cf-mitigated=- acao=- type=text/html'), true);
+	assert.equal(isServerDownProbeText('診断 a.example（ネイティブ）→ 200 server=nginx cf-mitigated=- acao=* type=application/json'), false);
+	assert.equal(isServerDownProbeText('診断 misskey.io（ネイティブ）→ 403 server=cloudflare cf-mitigated=challenge acao=- type=text/html'), false);
+	assert.equal(isServerDownProbeText('診断 a.example（ネイティブ）→ 失敗 timeout 500ms'), false);
+	assert.equal(isServerDownProbeText(undefined), false);
+});
+
+test('サーバーの停止（5xx）: 起動エラーの原因は server-down、待ちの表示にして読み直す', async () => {
+	const { classifyBootError, networkWaitMessage, SERVER_DOWN_RETRY_MS } = await import('../../src/shell/boot-network.js');
+	assert.equal(classifyBootError({ apiRecords: ALL_NETWORK, shellOrigin: SHELL, screenText: '', probeTexts: [SERVER_DOWN] }), 'server-down');
+	// API に応答があるときは server-down にしない
+	assert.equal(classifyBootError({ apiRecords: API_OK, shellOrigin: SHELL, screenText: '', probeTexts: [SERVER_DOWN] }), 'other');
+	const base = { apiRecords: ALL_NETWORK, shellOrigin: SHELL, wasHidden: false, online: true, probeTexts: [SERVER_DOWN], retried: false };
+	assert.deepEqual(decideNetworkWait(base), { wait: true, reasons: ['server'] });
+	// 読み直したあとも 5xx なら待たない（救済画面と報告）
+	assert.deepEqual(decideNetworkWait({ ...base, retried: true }), { wait: false, reasons: ['server'] });
+	assert.ok(SERVER_DOWN_RETRY_MS >= 10_000);
+	// 文言に仕組みの語を出さない（docs/design.md）
+	assert.equal(networkWaitMessage(['server']), 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。');
+	assert.doesNotMatch(networkWaitMessage(['server']), /5\d\d|Cloudflare|HTTP/);
+	assert.equal(networkWaitMessage(['hidden']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
+	// 端末の通信の問題が重なるときは、端末の側の文言にする
+	assert.equal(networkWaitMessage(['offline', 'server']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
+});
+
+test('Sentry の起動エラー: サーバーの停止は host ごと・warning にまとめる', async () => {
+	const { bootErrorFingerprint, bootErrorLevel, bootErrorTitle, normalizeBootCause } = await import('../../src/shell-sentry/boot-error.js');
+	assert.equal(normalizeBootCause('server-down'), 'server-down');
+	assert.deepEqual(bootErrorFingerprint('server-down', '2026.12.0', 'charisskey.com'), ['boot-error', 'server-down', 'charisskey.com']);
+	assert.equal(bootErrorTitle('server-down', '2026.12.0', 'charisskey.com'), 'frontend の起動に失敗（サーバーが 5xx を返す・サーバーの停止）: charisskey.com');
+	assert.equal(bootErrorLevel('server-down'), 'warning');
+	assert.equal(bootErrorLevel('network'), 'error');
+	// ほかの原因は今までどおり variant ごと（host を渡しても変わらない）
+	assert.deepEqual(bootErrorFingerprint('network', 'mistems', 'charisskey.com'), ['boot-error', 'network', 'mistems']);
+	assert.equal(bootErrorTitle('network', 'mistems', 'charisskey.com'), 'frontend の起動に失敗（通信できない・API が全部失敗）: mistems');
+});

@@ -26,7 +26,7 @@ import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
-import { allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError } from './boot-network.js';
+import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
 	availableVariantLangs,
@@ -1240,10 +1240,12 @@ function showNetworkWait(instanceUrl, reasons) {
 	// 判定までの間に前面・オンラインに戻っていたら、待たずに読み直す（DNS 解決の失敗だけのときは、
 	// 前面にいてもオンラインでもつながらないので、イベントかボタンを待つ）
 	if (reasons.includes('hidden') || reasons.includes('offline')) reloadWhenReady();
+	// サーバーの停止（ネイティブの診断が 5xx。2026-12-16、MISSRIRICA-6P）は、端末の側のイベントでは直らないので、時間をおいて読み直す
+	if (reasons.includes('server')) window.setTimeout(reloadWhenReady, SERVER_DOWN_RETRY_MS);
 
 	const bar = rescueBarElement('ririca-network-wait');
 	const text = document.createElement('div');
-	text.textContent = 'MissRirica: 通信できませんでした。つながったら読み込み直します。';
+	text.textContent = networkWaitMessage(reasons);
 	bar.append(
 		text,
 		rescueButton('今すぐ読み込み直す', true, reload),
@@ -1268,12 +1270,15 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
+			+ ` / サーバーの 5xx: ${probeResults.some(isServerDownProbeText) ? 'はい' : 'いいえ'}`
 			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
 		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
 		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults });
 		// サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない）。保存データを消しても直らないので、そう案内する
 		if (cause === 'cors') text.textContent = `MissRirica: ${CORS_BLOCKED_MESSAGE}。下のボタンで Riricaメニューに戻れます。`;
+		// サーバーが止まっている（読み直しても 5xx のまま）。保存データを消しても直らないので、時間をおくよう案内する
+		if (cause === 'server-down') text.textContent = 'MissRirica: サーバーが応答していません。時間をおいて開き直してください。';
 		let host = instanceUrl;
 		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
 		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried }));

@@ -6,6 +6,8 @@
 //   (a) アプリが裏に回った直後に画面が読み直され、裏で起動した（裏では通信が止められる）
 //   (b) navigator.onLine が false（機内モード・圏外）
 //   (c) ネイティブの診断（probeOriginNatively）が DNS 解決の失敗を記録した
+//   (d) ネイティブの診断で、サーバーが 5xx を返した（2026-12-16、MISSRIRICA-6P。charisskey.com が Cloudflare Tunnel の
+//       530・error 1033。サーバーが止まっている間は画面の fetch も ACAO の無い 5xx で全部失敗する）
 // これらは端末の通信の問題で、MissRirica やサーバーの不具合ではない。救済画面（保存データを消す）を出さずに、
 // 前面に戻ったとき・オンラインに戻ったときに一度だけ読み直す。読み直しても失敗したら従来どおり救済画面と報告を出す
 
@@ -64,6 +66,31 @@ export function isCorsMissingProbeText(text) {
 	return /\bacao=- /.test(text);
 }
 
+/**
+ * ネイティブの診断の結果（native-http.js の describeProbeResponse の 1 行）が、サーバーが 5xx を返したことを示しているか
+ * （2026-12-16、MISSRIRICA-6P）。サーバーの停止（Cloudflare の 52x・Tunnel の 530、nginx の 502・503 など）で、
+ * MissRirica でもアプリの通信でもなく、待つしかない
+ */
+export function isServerDownProbeText(text) {
+	return typeof text === 'string' && /（ネイティブ）→ 5\d\d /.test(text);
+}
+
+/** サーバーの停止（isServerDownProbeText）の待ちのあと、読み直すまでの時間 */
+export const SERVER_DOWN_RETRY_MS = 30_000;
+
+/**
+ * 「つながったら読み直す」の待ちの表示の文言（docs/design.md に沿い、仕組みの語を出さない）。
+ * サーバーの停止だけが当てはまるときは、端末の通信ではなくサーバーの側だと分かる文言にする
+ * @param {string[]} reasons decideNetworkWait の reasons
+ */
+export function networkWaitMessage(reasons) {
+	const list = reasons ?? [];
+	if (list.includes('server') && !list.includes('hidden') && !list.includes('offline') && !list.includes('dns')) {
+		return 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。';
+	}
+	return 'MissRirica: 通信できませんでした。つながったら読み込み直します。';
+}
+
 /** boot.js の表示（#errors の中の文字）から ERROR CODE を順に取り出す */
 export function parseBootErrorCodes(screenText) {
 	if (typeof screenText !== 'string') return [];
@@ -74,6 +101,8 @@ export function parseBootErrorCodes(screenText) {
  * 起動エラーの原因の種類（Sentry の issue を分ける単位）。
  *   'cors'       — 接続先の API が全部通信の失敗で、ネイティブの診断ではサーバーが 2xx を返すのに
  *                  Access-Control-Allow-Origin が無い（アプリからの接続を受け付けないサーバー。isCorsMissingProbeText）
+ *   'server-down' — 接続先の API が全部通信の失敗で、ネイティブの診断ではサーバーが 5xx を返す（サーバーの停止。isServerDownProbeText。
+ *                  2026-12-16、MISSRIRICA-6P）
  *   'network'    — 接続先の API が全部通信の失敗（端末の通信・前段での拒否など、サーバーに届いていない）
  *   'app-import' — boot.js の APP_IMPORT（frontend のスクリプトの読み込み・初期化の失敗。`reading 'accounts'` など）
  *   'other'      — それ以外（API のエラー応答・JSON の解析の失敗など）
@@ -81,7 +110,10 @@ export function parseBootErrorCodes(screenText) {
  */
 export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [] }) {
 	if (allApiFailedByNetwork(apiRecords, shellOrigin)) {
-		return (probeTexts ?? []).some(isCorsMissingProbeText) ? 'cors' : 'network';
+		const probes = probeTexts ?? [];
+		if (probes.some(isCorsMissingProbeText)) return 'cors';
+		if (probes.some(isServerDownProbeText)) return 'server-down';
+		return 'network';
 	}
 	if (parseBootErrorCodes(screenText).includes('APP_IMPORT')) return 'app-import';
 	return 'other';
@@ -89,7 +121,8 @@ export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTe
 
 /**
  * 救済画面と報告を出さずに「つながったら読み直す」待ちにするか。
- * API が全部通信の失敗で、かつ (a) 起動中に裏に回った・裏で起動した (b) オフライン (c) DNS 解決の失敗 のどれかに当たるとき。
+ * API が全部通信の失敗で、かつ (a) 起動中に裏に回った・裏で起動した (b) オフライン (c) DNS 解決の失敗
+ * (d) サーバーの停止（ネイティブの診断が 5xx。reason は 'server'）のどれかに当たるとき。
  * すでに一度読み直したあと（retried）は待たない（無限の読み直しにしない）。
  * 戻り値の reasons は当てはまった状態（報告のタグと画面の文言に使う）
  * @param {{ apiRecords: object[], shellOrigin: string, wasHidden: boolean, online: boolean|undefined, probeTexts: string[], retried: boolean }} state
@@ -100,6 +133,7 @@ export function decideNetworkWait({ apiRecords, shellOrigin, wasHidden, online, 
 	if (wasHidden) reasons.push('hidden');
 	if (online === false) reasons.push('offline');
 	if ((probeTexts ?? []).some(isDnsFailureText)) reasons.push('dns');
+	if ((probeTexts ?? []).some(isServerDownProbeText)) reasons.push('server');
 	const allNetwork = allApiFailedByNetwork(apiRecords, shellOrigin);
 	return { wait: !retried && allNetwork && reasons.length > 0, reasons: allNetwork ? reasons : [] };
 }

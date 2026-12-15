@@ -8,6 +8,8 @@ const CAUSE_LABELS = {
 	// 2026-12-07: サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない。Misskey 以外の実装など）
 	cors: 'CORS なし・アプリからの接続を受け付けないサーバー',
 	'app-import': 'APP_IMPORT・スクリプトの読み込みか初期化の失敗',
+	// 2026-12-16: ネイティブの診断でサーバーが 5xx を返す（サーバーの停止。MISSRIRICA-6P）
+	'server-down': 'サーバーが 5xx を返す・サーバーの停止',
 	other: 'その他',
 };
 
@@ -16,10 +18,23 @@ export function normalizeBootCause(cause) {
 	return Object.hasOwn(CAUSE_LABELS, cause) ? cause : 'other';
 }
 
-export function bootErrorFingerprint(cause, variant) {
-	return ['boot-error', normalizeBootCause(cause), String(variant ?? '')];
+/**
+ * サーバーの停止（server-down）は、variant ではなくサーバー（host）ごとにまとめる（2026-12-16、MISSRIRICA-6P）。
+ * MissRirica では直せないので、どのサーバーが止まっていたかの記録として残す
+ */
+export function bootErrorFingerprint(cause, variant, host) {
+	const normalized = normalizeBootCause(cause);
+	if (normalized === 'server-down') return ['boot-error', normalized, String(host ?? '')];
+	return ['boot-error', normalized, String(variant ?? '')];
 }
 
-export function bootErrorTitle(cause, variant) {
-	return `frontend の起動に失敗（${CAUSE_LABELS[normalizeBootCause(cause)]}）: ${variant}`;
+export function bootErrorTitle(cause, variant, host) {
+	const normalized = normalizeBootCause(cause);
+	const where = normalized === 'server-down' ? host : variant;
+	return `frontend の起動に失敗（${CAUSE_LABELS[normalized]}）: ${where}`;
+}
+
+/** 報告の level。サーバーの停止は MissRirica の不具合ではないので warning、ほかは error */
+export function bootErrorLevel(cause) {
+	return normalizeBootCause(cause) === 'server-down' ? 'warning' : 'error';
 }

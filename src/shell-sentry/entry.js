@@ -3,7 +3,7 @@
 // launcher.js は「エラー報告を送る」がオンのときだけ動的 import する（オフなら読み込みもしない）。
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
-import { bootErrorFingerprint, bootErrorTitle, normalizeBootCause } from './boot-error.js';
+import { bootErrorFingerprint, bootErrorLevel, bootErrorTitle, normalizeBootCause } from './boot-error.js';
 import { createSeenSet } from './misskey-api-error.js';
 import { createRepeatLimiter } from './repeat-limit.js';
 import { shapeEvent } from './shape-event.js';
@@ -98,6 +98,11 @@ function foregroundState() {
 //     startViewTransition を呼んだ直後に画面が隠れると出る（本家 issue #16562）。見た目に影響がなく MissRirica では直せない。
 //     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る。
 //     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も足した
+//   - 起動の失敗のうち、ネイティブの診断でサーバーが 5xx を返したもの（2026-12-16、MISSRIRICA-6P。charisskey.com が
+//     Cloudflare Tunnel の 530・error 1033）。サーバーの停止で MissRirica では直せない。launcher.js が救済画面ではなく
+//     待ちの表示にして 30 秒後に読み直し、その間は送らない（boot-network.js の decideNetworkWait の 'server'）。
+//     読み直しても開けないときだけ、原因 server-down としてサーバー（host）ごとの warning で送る（reportBootError。どのサーバーが
+//     止まっていたかの記録）。beforeSend ではなく送る側（launcher.js）で止めている
 //   - 同じエラー（例外の型＋文言＋例外の起きた側の in-app のフレーム）の 4 件目以降を、ページの読み込みごとに
 //     （2026-12-07、MISSRIRICA-24 が 1 台から 5 分で 115 件。起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 function beforeSend(event, hint) {
@@ -271,15 +276,16 @@ export function reportVersionMismatch({ serverVersion, host, variant, variantVer
 /**
  * frontend の起動エラー（boot.js の「読み込みに失敗しました」画面）を送る。
  * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。
- * 原因の種類（cause: 'network' / 'app-import' / 'other'）と variant の組で 1 issue にまとめる（boot-error.js）。
+ * 原因の種類（cause: 'network' / 'cors' / 'server-down' / 'app-import' / 'other'）と variant の組で 1 issue にまとめる（boot-error.js）。
+ * サーバーの停止（server-down）だけは、サーバー（host）ごとに warning でまとめる（MissRirica では直せない。2026-12-16、MISSRIRICA-6P）。
  * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗）、
  * retried は「つながったら読み直す」の読み直しのあとの失敗か
  */
 export function reportBootError({ details, host, variant, variantVersion, cause, conditions = [], retried = false }) {
 	const normalized = normalizeBootCause(cause);
 	Sentry.withScope((scope) => {
-		scope.setLevel('error');
-		scope.setFingerprint(bootErrorFingerprint(normalized, variant));
+		scope.setLevel(bootErrorLevel(normalized));
+		scope.setFingerprint(bootErrorFingerprint(normalized, variant, host));
 		scope.setTags({
 			kind: 'boot-error',
 			boot_cause: normalized,
@@ -290,7 +296,7 @@ export function reportBootError({ details, host, variant, variantVersion, cause,
 			variant_version: variantVersion,
 		});
 		scope.setExtra('details', details);
-		Sentry.captureMessage(bootErrorTitle(normalized, variant));
+		Sentry.captureMessage(bootErrorTitle(normalized, variant, host));
 	});
 }
 
