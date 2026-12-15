@@ -342,3 +342,40 @@ test('2026-12-14: azkey（azuki774/azkey）の版の文字列で azkey を選ぶ
 	assert.equal(sameServerVersion('2026.12.0-azk.1', '2026.12.0-azk.1'), true);
 	assert.equal(sameServerVersion('2026.12.0-azk.2', '2026.12.0-azk.1'), false);
 });
+
+test('2026-12-16: すしすきー（mendakon/sushiski）の「+sushi.」の版で sushi を選び、fork の版まで比べる', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'azkey', 'sushi', 'nala'];
+	// sushi.ski（版の接尾辞が「-」ではなく「+sushi.」）
+	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', table.rules, names), 'sushi');
+	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', shipped, names, 'https://github.com/mendakon/sushiski'), 'sushi');
+	assert.equal(recommendVariant('2026.12.0+sushi.1.2.0', table.rules, names), 'sushi');
+	// 同梱に無ければ本家の最新へ倒す
+	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	// 本家の版・ハッシュ付きの本家の版は巻き込まない
+	assert.equal(recommendVariant('2026.11.0', table.rules, names), '2026.11.1');
+	assert.equal(recommendVariant('2026.12.4+05cb07', table.rules, names), '2026.12.0');
+	// 「+」の後ろが fork の版なら外さずに比べる（sushi が上がったら不一致として知らせる）
+	assert.equal(sameServerVersion('2026.11.0+sushi.1.1.2', '2026.11.0+sushi.1.1.2'), true);
+	assert.equal(sameServerVersion('2026.11.0+sushi.1.1.3', '2026.11.0+sushi.1.1.2'), false);
+	assert.equal(sameServerVersion('2026.11.0', '2026.11.0+sushi.1.1.2'), false);
+	assert.equal(sameServerVersion('2026.11.1-juice+5.1', '2026.11.1-juice+5.1'), true);
+	assert.equal(sameServerVersion('2026.11.1-juice+5.2', '2026.11.1-juice+5.1'), false);
+	// 「+」の後ろがコミットのハッシュなら今までどおり外す
+	assert.equal(sameServerVersion('2026.11.1+abc1234', '2026.11.1'), true);
+	assert.equal(sameServerVersion('2026.11.1-hanami.29936+2b22843f33', '2026.11.1-hanami.29936'), true);
+});
+
+test('2026-12-16: ナーラ公苑内放牧地（t1nyb0x/misskey の nala）の版で nala を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'azkey', 'sushi', 'nala'];
+	// misskey.t1nyb0x.cloud
+	assert.equal(recommendVariant('2026.12.0-nala.1', table.rules, names), 'nala');
+	assert.equal(recommendVariant('2026.12.0-nala.1', shipped, names, 'https://github.com/t1nyb0x/misskey'), 'nala');
+	assert.equal(recommendVariant('2027.1.0-nala.2', table.rules, names), 'nala');
+	// 同梱に無ければ本家の最新へ倒す（以前は本家 2026.12.0 で開いていた端末は、OTA で nala を取る）
+	assert.equal(recommendVariant('2026.12.0-nala.1', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.12.0', table.rules, names), '2026.12.0');
+	assert.equal(sameServerVersion('2026.12.0-nala.1', '2026.12.0-nala.1'), true);
+	assert.equal(sameServerVersion('2026.12.0-nala.2', '2026.12.0-nala.1'), false);
+});

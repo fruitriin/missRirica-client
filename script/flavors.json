@@ -67,6 +67,16 @@
 			"base": "2026.12.0-azk.1",
 			"notes": "azuki774/azkey（あずきインターネット azkey.azuki.blue）。ベースは fork のタグ（misskey/ にリモート azkey = https://github.com/azuki774/azkey.git が要る。既定ブランチ release の先頭と同じコミット）。サーバーが新しいタグに上がったら base を差し替えて作り直す"
 		},
+		{
+			"flavor": "sushi",
+			"base": "sushi/master",
+			"notes": "mendakon/sushiski（すしすきー sushi.ski。misskey/ にリモート sushi = https://github.com/mendakon/sushiski.git が要る）。master は本番のタグ prod-YYYY-MM-DD と同じコミット。版はビルド時に scripts/build-pre.mjs が「package.json の版+sushi.<sushiski.json の版>」にするので、統合後の variant の版は 2026.11.0-ririca.0+sushi.1.1.2 になる"
+		},
+		{
+			"flavor": "nala",
+			"base": "nala/nala",
+			"notes": "t1nyb0x/misskey の nala ブランチ（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。misskey/ にリモート nala = https://github.com/t1nyb0x/misskey.git が要る）"
+		},
 		{ "flavor": "2026.12.0", "base": "2026.12.0" },
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
 		{ "flavor": "2026.10.1", "base": "2026.10.1" },

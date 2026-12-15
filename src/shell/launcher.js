@@ -2101,7 +2101,7 @@ function buildVariantPicker(instanceUrl, entries) {
 		for (const name of names) {
 			const option = document.createElement('option');
 			option.value = name;
-			option.textContent = `${name}（${String(versions[name]).replace(/-ririca\.\d+.*$/, '')}）`;
+			option.textContent = `${name}（${variantBaseVersion(versions[name])}）`;
 			select.appendChild(option);
 		}
 		select.value = manual ?? '';

@@ -106,7 +106,9 @@ export function hasQuirk(variant, quirk) {
 
 /**
  * サーバーの版と同梱 variant の元の版を比べるための正規化（版の不一致の警告用）。
- * - 末尾のコミットのハッシュを外す（misskey.io の `2026.7.0-io.3k-dfdb2e4ee2`、`2026.12.4+05cb07` など）
+ * - 末尾のコミットのハッシュを外す（misskey.io の `2026.7.0-io.3k-dfdb2e4ee2`、`2026.12.4+05cb07` など）。
+ *   「+」の後ろはハッシュ（16 進 6〜40 文字）のときだけ外す。`+sushi.1.1.2`（sushi.ski）や `+5.1`（juice）は
+ *   fork の独自の版なので残し、fork が上がったら不一致として知らせる（2026-12-16）
  * - misskey.io は時期によって `-io.` と `-mhq.`（MisskeyHQ）の名前を使い分けるので、同じものとして扱う
  *   （サーバーは io.3k、io/main のブランチは mhq.3k と名乗り、中身は同じ）
  */
@@ -114,7 +116,7 @@ export function normalizeServerVersion(version) {
 	if (typeof version !== 'string') return '';
 	return version
 		.trim()
-		.replace(/\+[0-9a-z.]+$/i, '')
+		.replace(/\+[0-9a-f]{6,40}$/i, '')
 		.replace(/-[0-9a-f]{7,40}$/i, '')
 		.replace(/-(io|mhq)\./i, '-io.');
 }

@@ -8,9 +8,14 @@
 // 版どうしの比べ方（sameServerVersion）は variant-select.js のものを呼び出し側から渡す
 // （シェルのモジュール同士の import には build-shell のキャッシュ対策の ?v= が付かないため）
 
-/** variant の版（「元の版-ririca.N」）から元の版を取り出す */
+/**
+ * variant の版（「元の版-ririca.N」）から元の版を取り出す。
+ * 旧ビルドの「-ririca.N-<flavor>」も外す。sushi.ski（mendakon/sushiski）はビルド時に package.json の版の後ろへ
+ * 「+sushi.<独自の版>」を付けるので、variant の版は「2026.11.0-ririca.0+sushi.1.1.2」になる。-ririca.N だけを外し、
+ * 後ろの「+sushi.…」は残す（サーバーの「2026.11.0+sushi.1.1.2」と比べるため。2026-12-16）
+ */
 export function variantBaseVersion(variantVersion) {
-	return String(variantVersion ?? '').replace(/-ririca\.\d+.*$/, '');
+	return String(variantVersion ?? '').replace(/-ririca\.\d+(?:-[^+]*)?/, '');
 }
 
 /**

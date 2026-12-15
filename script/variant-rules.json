@@ -24,7 +24,9 @@
 		{ "match": "-mewl\\.", "variant": "mewl", "note": "gitea.hs-sh.net/misskey/misskey の vmimi_nasubi（mewl.me・virtualkemomimi.net。/api/meta の repositoryUrl もこの Gitea。例: 2026.11.1-mewl.4。GitHub の m-hayabusa/misskey は古い〔mewl.0〕。vrtl〔anatawa12〕系）" },
 		{ "match": "^\\d{4}-\\d+\\.\\d+-Fix\\d", "variant": "signalsky", "note": "Gingarenpo/Signalsky の develop（signalskey.signal-st.com。2025.9 ベースで、版は「年-月.パッチ-Fix<n>」の形。例: 2025-9.0-Fix0）" },
 		{ "match": "-mogestudio-v\\d", "variant": "mogestudio", "note": "digitalsp/misskey-for-moge（もげすきー msky.crawling-with-love.com。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.10.0-mogestudio-v1.0.6。variant はこのタグから作っている）" },
-		{ "match": "-azk\\.\\d", "variant": "azkey", "note": "azuki774/azkey（あずきインターネット azkey.azuki.blue。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-azk.1。variant はこのタグから作っている）" }
+		{ "match": "-azk\\.\\d", "variant": "azkey", "note": "azuki774/azkey（あずきインターネット azkey.azuki.blue。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-azk.1。variant はこのタグから作っている）" },
+		{ "match": "\\+sushi\\.\\d", "variant": "sushi", "note": "mendakon/sushiski の master（すしすきー sushi.ski。/api/meta の repositoryUrl もこのリポジトリ。版はビルド時に「本家の版+sushi.<sushiski.json の版>」になる〔scripts/build-pre.mjs〕。例: 2026.11.0+sushi.1.1.2。接尾辞は「-」ではなく「+」でつなぐ。variant の版は「2026.11.0-ririca.0+sushi.1.1.2」になる）" },
+		{ "match": "-nala\\.\\d", "variant": "nala", "note": "t1nyb0x/misskey の nala（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-nala.1）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/taiyme/misskey([/.?#]|$)", "version": "^2026\\.3\\.", "variant": "taiyme", "note": "taiyme/misskey の develop（submarin.online。素の本家の版〔例: 2026.3.2〕を名乗るので版では見分けられない。variant は 2026.3.2 から作っているので、2026.3 系のサーバーだけに当てる。2024.10.1-taiyme.3 などの古い版には当てない）" },

@@ -10,6 +10,18 @@ test('variant の版から元の版を取り出す', () => {
 	assert.equal(variantBaseVersion('2026.11.1-io.3r-ririca.2'), '2026.11.1-io.3r');
 	assert.equal(variantBaseVersion('2026.11.1'), '2026.11.1');
 	assert.equal(variantBaseVersion(undefined), '');
+	// 旧ビルドの「-ririca.N-<flavor>」
+	assert.equal(variantBaseVersion('2026.11.1-ririca.0-mistems'), '2026.11.1');
+	// sushi.ski はビルドで -ririca.N の後ろに「+sushi.…」が付く。-ririca.N だけを外す
+	assert.equal(variantBaseVersion('2026.11.0-ririca.0+sushi.1.1.2'), '2026.11.0+sushi.1.1.2');
+	assert.equal(variantBaseVersion('2026.11.1-juice+5.1-ririca.0'), '2026.11.1-juice+5.1');
+});
+
+test('sushi.ski の variant の版はサーバーの「+sushi.」の版に合う', () => {
+	const sushiCatalog = { variants: { sushi: '2026.11.0-ririca.0+sushi.1.1.2' } };
+	assert.equal(catalogVariantFor(sushiCatalog, '2026.11.0+sushi.1.1.2', sameServerVersion), 'sushi');
+	assert.equal(catalogVariantFor(sushiCatalog, '2026.11.0+sushi.1.1.3', sameServerVersion), null);
+	assert.equal(catalogVariantFor(sushiCatalog, '2026.11.0', sameServerVersion), null);
 });
 
 test('OTA で取れる variant がサーバーの版に合えば、その名前を返す（報告しない）', () => {
