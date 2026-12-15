@@ -29,27 +29,40 @@ const repeatLimiter = createRepeatLimiter();
 
 // 最後に前面に戻った時刻（visibilitychange で visible・App の resume）。通信の失敗を送るかの判定に使う
 let lastForegroundAt = null;
+// 最後に前面に戻った・裏に回った時刻（visibilitychange の両方向・App の resume / pause）。
+// 切り替えの瞬間の reject(null) を送らない判定に使う（noise-filter.js の isEmptyRejectionAroundVisibilityChange）
+let lastVisibilityChangeAt = null;
 let teardownForeground = null;
 let teardownGlobalListeners = null;
 
 function trackForeground() {
 	if (teardownForeground != null) return;
-	const mark = () => { lastForegroundAt = Date.now(); };
+	const markChange = () => { lastVisibilityChangeAt = Date.now(); };
+	const mark = () => {
+		lastForegroundAt = Date.now();
+		markChange();
+	};
 	const onVis = () => {
 		if (globalThis.document?.visibilityState === 'visible') mark();
+		else markChange();
 	};
 	globalThis.document?.addEventListener('visibilitychange', onVis);
-	let appHandle = null;
-	try {
-		const p = globalThis.Capacitor?.Plugins?.App?.addListener?.('resume', mark);
-		if (p != null && typeof p.then === 'function') {
-			p.then((h) => { appHandle = h; }, () => { /* App プラグインが無くても visibilitychange で足りる */ });
-		}
-	} catch { /* 同上 */ }
+	const appHandles = [];
+	const listen = (name, fn) => {
+		try {
+			const p = globalThis.Capacitor?.Plugins?.App?.addListener?.(name, fn);
+			if (p != null && typeof p.then === 'function') {
+				p.then((h) => { appHandles.push(h); }, () => { /* App プラグインが無くても visibilitychange で足りる */ });
+			}
+		} catch { /* 同上 */ }
+	};
+	listen('resume', mark);
+	listen('pause', markChange);
 	teardownForeground = () => {
 		globalThis.document?.removeEventListener('visibilitychange', onVis);
-		try { appHandle?.remove?.(); } catch { /* 無視 */ }
-		appHandle = null;
+		for (const h of appHandles.splice(0)) {
+			try { h?.remove?.(); } catch { /* 無視 */ }
+		}
 		teardownForeground = null;
 	};
 }
@@ -72,6 +85,7 @@ function foregroundState() {
 		online: globalThis.navigator?.onLine,
 		visibilityState: globalThis.document?.visibilityState,
 		msSinceForeground: lastForegroundAt == null ? null : Date.now() - lastForegroundAt,
+		msSinceVisibilityChange: lastVisibilityChangeAt == null ? null : Date.now() - lastVisibilityChangeAt,
 	};
 }
 
@@ -105,6 +119,10 @@ function foregroundState() {
 //     待ちの表示にして 30 秒後に読み直し、その間は送らない（boot-network.js の decideNetworkWait の 'server'）。
 //     読み直しても開けないときだけ、原因 server-down としてサーバー（host）ごとの warning で送る（reportBootError。どのサーバーが
 //     止まっていたかの記録）。beforeSend ではなく送る側（launcher.js）で止めている
+//   - 前面に戻る・裏に回る瞬間（切り替えから 5 秒以内、または裏に回っている間）の、null・undefined での reject
+//     （2026-12-16、MISSRIRICA-5P・4N、オーナー了承済み。isEmptyRejectionAroundVisibilityChange）。iOS の WebKit が裏に回ったときに
+//     IndexedDB の接続を切り、Misskey 本体の idb-keyval が reject(tx.error = null) になる。画面は動き続け、MissRirica では直せない。
+//     ほかの時刻の null の reject と、Error・オブジェクトでの reject は送る
 //   - 同じエラー（例外の型＋文言＋例外の起きた側の in-app のフレーム）の 4 件目以降を、ページの読み込みごとに
 //     （2026-12-07、MISSRIRICA-24 が 1 台から 5 分で 115 件。起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 function beforeSend(event, hint) {

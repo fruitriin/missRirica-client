@@ -14,7 +14,8 @@ import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, r
 import { apiEndpointOf, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
-	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied, isViewTransitionAborted,
+	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isEmptyRejectionAroundVisibilityChange, isRestrictedTokenAdminDenied,
+	isViewTransitionAborted,
 	shouldDropNetworkFailure, shouldDropNetworkFailureBeforeFirstApi,
 } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
@@ -26,7 +27,8 @@ import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
  * @param {object} env
  * @param {boolean} [env.devOptIn] 開発の環境からも送る（localStorage の ririca:sentryDevReports）
  * @param {{ first(reason: unknown): boolean }} env.seenApiErrors 同じ API のエラーを 2 回送らないための記録
- * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null }} [env.foreground] 端末の状態
+ * @param {{ online?: boolean, visibilityState?: string, msSinceForeground?: number|null, msSinceVisibilityChange?: number|null }} [env.foreground] 端末の状態
+ *   （msSinceVisibilityChange は前面に戻る・裏に回るのどちらかが最後に起きてからの時間）
  * @param {{ booting?: boolean, apiSucceeded?: boolean }|null} [env.apiState] Misskey の画面の起動を始めたか・API が 1 件でも成功したか（launcher.js の bootApiState）
  * @param {string} [env.pathname] 今のパス（タグ screen の元）
  * @param {Function} [env.capacitorException] window.Capacitor.Exception
@@ -40,6 +42,8 @@ export function shapeEvent(event, hint, env) {
 	if (isAiScriptError(reason)) return null;
 	if (isAbortError(reason)) return null;
 	if (isViewTransitionAborted(reason)) return null;
+	// 前面に戻る・裏に回る瞬間の reject(null / undefined)（WebKit の IndexedDB の切断。noise-filter.js）
+	if (isEmptyRejectionAroundVisibilityChange(reason, { hasReason: hint != null && 'originalException' in hint, ...env.foreground })) return null;
 	if (isDevEvent(event, { optIn: env.devOptIn === true })) return null;
 	// IndexedDB の接続切れ（WebKit）は、シェルが自動で読み直すので送らない。読み直した直後にまた出て、
 	// 読み直しをあきらめたものだけ、タグ idb_lost: after-reload を付けて送る（launcher.js の installIdbLostReload）

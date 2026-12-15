@@ -285,3 +285,23 @@ test('tempura 以外の Error（name と code が一致しない・endpoint が�
 	// URL のような endpoint は使わず breadcrumb から探す
 	assert.equal(apiEndpointOf({ endpoint: 'https://x/api/i' }, [{ category: 'fetch', data: { url: 'https://x/api/meta', status_code: 500 } }]), '/api/meta');
 });
+
+test('前面に戻る・裏に回る瞬間の reject(null / undefined)（MISSRIRICA-5P・4N の形）は送らず、ほかの時刻と Error は送る', () => {
+	const make = () => rejection('Error', 'Non-Error promise rejection captured with value: null', [frame('app:///sentry.js', 'oe', false)], { synthetic: true });
+	const near = { online: true, visibilityState: 'visible', msSinceForeground: 900, msSinceVisibilityChange: 900 };
+	assert.equal(shapeEvent(make(), { originalException: null }, env({ foreground: near })), null);
+	assert.equal(shapeEvent(make(), { originalException: undefined }, env({ foreground: near })), null);
+	// 裏に回った直後（前面に戻った時刻は古い）
+	assert.equal(shapeEvent(make(), { originalException: null }, env({ foreground: { ...VISIBLE, msSinceVisibilityChange: 3_000 } })), null);
+	// 裏に回っている間
+	assert.equal(shapeEvent(make(), { originalException: null }, env({ foreground: { online: true, visibilityState: 'hidden', msSinceForeground: 60_000 } })), null);
+	// 切り替えから時間がたっていれば送る（題名は Error でない値: null）
+	const later = shapeEvent(make(), { originalException: null }, env({ foreground: { ...VISIBLE, msSinceVisibilityChange: 60_000 } }));
+	assert.notEqual(later, null);
+	assert.deepEqual(later.fingerprint, ['non-error', 'null']);
+	// 元の値が無い（hint に originalException が無い）ときは落とさない
+	assert.notEqual(shapeEvent(make(), {}, env({ foreground: near })), null);
+	// Error での reject は切り替えの瞬間でも送る
+	const err = rejection('TypeError', "Cannot read properties of null (reading 'x')", [frame('app:///vite/mistems/ja-JP/a.js', 'f')]);
+	assert.notEqual(shapeEvent(err, { originalException: new TypeError("Cannot read properties of null (reading 'x')") }, env({ foreground: near })), null);
+});

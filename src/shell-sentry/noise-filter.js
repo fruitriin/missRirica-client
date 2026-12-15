@@ -169,3 +169,24 @@ export function isRestrictedTokenAdminDenied(reason, { tokenKind, endpoint } = {
 		&& RESTRICTED_TOKEN_KINDS.has(tokenKind)
 		&& typeof endpoint === 'string' && endpoint.startsWith('/api/admin/');
 }
+
+// 前面に戻る・裏に回る瞬間とみなす時間
+export const VISIBILITY_CHANGE_GRACE_MS = 5_000;
+
+/**
+ * 前面に戻る・裏に回る瞬間（visibilitychange・App の resume / pause から VISIBILITY_CHANGE_GRACE_MS 以内、または裏に回っている間）の、
+ * null・undefined での reject か。2026-12-16 追加（MISSRIRICA-5P・4N、オーナー了承済み）。
+ * iOS の WebKit は裏に回ると IndexedDB の接続を切ることがあり、Misskey 本体が使う idb-keyval のトランザクションが
+ * error なしで止まって reject(tx.error = null) になる。5P は前面に戻った 1 秒以内（app.lifecycle と同じ時刻）に来ていた。
+ * MissRirica では直せず、画面も動き続けるので送らない。
+ * 落とすのは値が null・undefined そのもので、かつ前面と裏の切り替えの前後だけ。それ以外の時刻の null の reject
+ * （シェルや画面の不具合の手がかりになりうるもの）と、Error・オブジェクトでの reject は送る
+ * @param {unknown} reason hint.originalException
+ * @param {{ hasReason?: boolean, visibilityState?: string, msSinceVisibilityChange?: number|null }} state
+ *   hasReason は hint に originalException があるか（undefined で reject されたときと、元の値が無いときを分ける）
+ */
+export function isEmptyRejectionAroundVisibilityChange(reason, { hasReason = false, visibilityState, msSinceVisibilityChange } = {}) {
+	if (!hasReason || reason != null) return false;
+	if (visibilityState === 'hidden') return true;
+	return typeof msSinceVisibilityChange === 'number' && msSinceVisibilityChange >= 0 && msSinceVisibilityChange < VISIBILITY_CHANGE_GRACE_MS;
+}
