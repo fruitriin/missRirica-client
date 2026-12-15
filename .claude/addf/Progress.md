@@ -1247,3 +1247,13 @@ notifications.vue は resolve-flavor.py で解け、旧統合ブランチと同�
 OTA 2.0.4+ota.20261215.2・2.0.3+ota.20261215.2 を production に（34 variant、default 2026.11.1）。/check で 4 ビルドとも新版。
 **次の自分へ**: mistems はストアの同梱 3 本の 1 つ（審査用アカウント）。同梱の mistems は 2.0.4 のストア版のまま古いので、次のストア版で新しくなる。2.0.2 向け OTA はオーナー未回答のまま。
 **気になっていること**: build-frontend-flavor.sh はコンフリクトで止まると対話の入力待ちになる（background では即終了）。rerere に記録してやり直すのが速い
+
+##### 2026-12-16 — Sentry チェック・io のデッキが重い報告の調査・OTA .20261216.1（MISTEMS.127・sushi・nala）
+**やったこと**: オーナー「Sentry Check／misskey.io/notes/aus7ko7fx1pv4t58 も」。サブエージェント 3 本。variant: mistems を MISTEMS.127 で作り直し、sushi（mendakon/sushiski、`+sushi.1.1.2`）・nala（t1nyb0x/misskey、`-nala.1`）を追加、
+版の読み取り（normalizeServerVersion は + の後ろが 16 進のときだけ外す・variantBaseVersion は -ririca.N だけ外す）を直した（2.0 02b9862e54・ota 7423626da8）。OTA 2.0.4+ota.20261216.1・2.0.3+ota.20261216.1（36 variant）。6D・6F・5R・6G を解決。
+デッキの件（iPhone 16 Pro Max・2.0.4・io のデッキが重く TL・文字入力が固まる）: io の TL は minimize で購読し、ノート 1 件ごとに /notes/<id>.json を取る。シェルはこれを CapacitorHttp で 1 件ずつネイティブ往復（launcher.js nativeGetJson、fbbba53368）。カラム×流量で往復が増え、iOS の UI・WebContent のメインスレッドを詰まらせる見立て（実機未計測）。
+案 A: fork の io で standalone のとき minimize を送らない。案 B: シェルの note-json に同じ id のまとめ・短いキャッシュ・同時数の上限（OTA で配れる）。
+Sentry の残り（生データ scratchpad/sentry-1216/）: シェルの修正候補 = 45（tempura の独自権限 read:stats 等を MiAuth に・tempura の MisskeyApiError は Error のサブクラスで isMisskeyApiError に当たらない）、4E（routeShare の二重実行）、5G（other の失敗をすぐ取り直す・3 種類に分類）、5Q（/manifest の時間切れ 15 秒）。
+2.0.5 候補 = 2K（画像の長押しの「写真に追加」で NSPhotoLibraryAddUsageDescription が無く TCC で落ちる）、DownloadService の例外に失敗ファイル。アーカイブ候補 = 5A・4F・56/6M・6N・6C・6E・44・67・6P・5P・6B・6J。
+**次の自分へ**: オーナーの判断待ち: デッキの直し方（A か B）、シェルの修正（45・4E・5G・5Q）の OTA、アーカイブの一括、フィルタの提案 4 つ（6P の 5xx・tempura の API エラーの判定・裏での OTA の失敗・前面復帰時の null）、2.0.5 の Info.plist。
+**気になっていること**: 同梱 missririca@2.0.4 にソースマップが当たっていない（6M）。CDN が cf-cache-status DYNAMIC でキャッシュされていない
