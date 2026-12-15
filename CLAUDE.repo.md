@@ -46,7 +46,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build:frontend` — submodule `misskey/` の依存インストールとフルビルド（`built/_frontend_vite_` を生成する）
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
-- `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync する。
+- `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync し、その variant のソースマップを Sentry に上げる（下の Sentry の項）。
   fastlane の `ios beta` は `npm run sync:store:ios`（iOS のみ同期）を使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前は `npm run sync:store:android`（または `npm run sync:store`）を実行する**（`sync:store:ios` だけでは Android の assets は更新されず、`npm run sync` だと全 variant が入ってアプリが大きくなる）。
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
@@ -122,6 +122,19 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
        `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
        （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。
        **package.json の version を上げたら上げ直す**（リリース名で突き合わせるため）
+    - **ストアのビルドの同梱分は `sync:store*` が自動で上げる**（2026-12-16 から）。`build:shell:store` は `--sourcemaps` 付きで
+      同梱する variant（`script/bundled-variants.json`）の `sourcemaps/<flavor>/` を作り、`sync:store`・`sync:store:ios`（fastlane の `ios beta`）・
+      `sync:store:android` の最後の `npm run sourcemaps:store`（`upload-sourcemaps.mjs --store --optional`）が `missririca@<package.json の version>` に上げる。
+      上げる前に `sourcemaps/<flavor>/` の .js が `www/vite/<flavor>/` と同じ中身かを確かめ、違えば上げない。
+      Sentry の認証が無い・上げられないときは警告だけ出してビルドは止めない（あとで `npm run sourcemaps:store` を単独で実行し直す。
+      ただし www を作り直す前に）。手元の確認だけで sync:store を使うときは `RIRICA_SKIP_SOURCEMAP_UPLOAD=1` で上げない。
+      OTA の版（`+ota.…`）の分は従来どおり `ota-publish.mjs --sentry`。2.0.4 のストアのビルドの分は上がっていなかったので（2.0.3 までは手で上げていた）、
+      2.0.4（iOS 29・Android 20007）の分は 2026-12-16 にビルド時のスナップショット（worktree の frontends.copy-20261210）から上げ直した
+    - **マップの細かさは variant のビルドの rolldown の版で決まる**: rolldown 1.0〜1.1 系（io・nijimiss・2026.5.4〜2026.7.0）は、
+      `renderChunk` がネイティブの `RolldownMagicString` を返すと（frontend-builder の `pluginRemoveUnrefI18n`）マップの解像度が約 1/10〜1/20 に落ち、
+      `names` も空になる（1.2.16・1.3.4 では落ちない。2026-12-16 に rolldown 1.1.5 を直接動かして再現）。スタックの行がずれて見えるのはこのため。
+      その plugin が JS の magic-string で `{ code, map }` を返すようにすれば 1.1.5 でも細かいマップになる。
+      vite 7 系（2025.12.2・2026.3.2・haibala・signalsky・taiyme）のマップはさらに粗い（原因は未確認）
     - 確かめ方: Web（dev-server）でエラー報告をオンにし、**localStorage の `ririca:sentryDevReports` を `'on'` にして**
       （開発・検証の環境〔environment が web、接続先が localhost・*.localhost・*.orb.local、iOS シミュレータ・Android エミュレータ〕からの報告は
       既定で送らない。`src/shell-sentry/noise-filter.js` の isDevEvent）frontend のコードの中で例外を起こし、

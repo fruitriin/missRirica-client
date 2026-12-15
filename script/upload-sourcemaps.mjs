@@ -1,10 +1,15 @@
 // variant のソースマップを Sentry に上げる（Plan 0013 項目 4）。
-// 使い方: node script/upload-sourcemaps.mjs [--release <名前>] [--sourcemaps-dir <dir>] [--concurrency <n>] [--dry-run] [<flavor>...]
+// 使い方: node script/upload-sourcemaps.mjs [--release <名前>] [--sourcemaps-dir <dir>] [--concurrency <n>] [--store] [--optional] [--dry-run] [<flavor>...]
 //   --release         リリース名（既定 missririca@<package.json の version>）。ライブアップデートの版では
 //                     missririca@<版名>（script/ota-publish.mjs が渡す。Plan 0017）
 //   --sourcemaps-dir  ソースマップのディレクトリ（既定 sourcemaps/）
 //   --concurrency     並列アップロード数（既定 4）
+//   --store           ストアのビルドの同梱分（script/bundled-variants.json の variant）を上げる（npm run sourcemaps:store）。
+//                     上げる前に、sourcemaps/<flavor>/ の .js が www/vite/<flavor>/ の同じパスのファイルと同じ中身かを確かめ、
+//                     違えば上げない（古いマップを今の版の名前で上げないため）
+//   --optional        Sentry の認証が無い・上げられないときは警告だけ出して終了コード 0 で終える（ストアのビルドを止めない）
 //   --dry-run         Sentry には送らず、実行するコマンドだけを表示する
+//   環境変数 RIRICA_SKIP_SOURCEMAP_UPLOAD=1  何もせずに終える（sync:store を手元の確認だけに使うとき）
 // 前提: `npm run build:shell -- --sourcemaps` 済み（sourcemaps/<flavor>/ は --sourcemaps 指定時に生成される）。
 //       認証は `npx sentry auth login` 済みの資格情報か、環境変数 SENTRY_AUTH_TOKEN。
 //
@@ -16,7 +21,7 @@
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -29,6 +34,8 @@ const { values: cli, positionals } = parseArgs({
 		release: { type: 'string' },
 		'sourcemaps-dir': { type: 'string' },
 		concurrency: { type: 'string' },
+		store: { type: 'boolean', default: false },
+		optional: { type: 'boolean', default: false },
 		'dry-run': { type: 'boolean', default: false },
 	},
 	allowPositionals: true,
@@ -36,6 +43,7 @@ const { values: cli, positionals } = parseArgs({
 });
 const sourcemapsDir = cli['sourcemaps-dir'] != null ? resolve(cli['sourcemaps-dir']) : join(repoRoot, 'sourcemaps');
 const dryRun = cli['dry-run'];
+const optional = cli.optional;
 const version = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 const release = cli.release ?? `missririca@${version}`;
 if (!release.startsWith('missririca@')) {
@@ -44,12 +52,54 @@ if (!release.startsWith('missririca@')) {
 }
 const concurrency = Math.max(1, Math.min(8, Number(cli.concurrency ?? 4) || 4));
 
-if (!existsSync(sourcemapsDir)) {
-	console.error(`${sourcemapsDir} がありません。FRONTEND_SOURCEMAP=hidden 対応の variant をビルドしてから \`npm run build:shell -- --sourcemaps\` を実行してください`);
+/** 上げられないとき: --optional なら警告だけで 0、そうでなければ 1 で終える */
+function giveUp(message) {
+	if (optional) {
+		console.warn(`警告: ${message}（Sentry にソースマップを上げずに続けます。あとで \`node script/upload-sourcemaps.mjs${cli.store ? ' --store' : ''} --release ${release}\` で上げ直せます）`);
+		process.exit(0);
+	}
+	console.error(message);
 	process.exit(1);
 }
+
+if (process.env.RIRICA_SKIP_SOURCEMAP_UPLOAD === '1') {
+	console.log('RIRICA_SKIP_SOURCEMAP_UPLOAD=1 のため、ソースマップは上げません');
+	process.exit(0);
+}
+
+if (!existsSync(sourcemapsDir)) {
+	giveUp(`${sourcemapsDir} がありません。FRONTEND_SOURCEMAP=hidden 対応の variant をビルドしてから \`npm run build:shell -- --sourcemaps\`（ストアのビルドは build:shell:store）を実行してください`);
+}
 const available = readdirSync(sourcemapsDir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name);
-const flavors = positionals.length > 0 ? positionals : available;
+const storeVariants = cli.store
+	? JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).variants
+	: null;
+const flavors = positionals.length > 0 ? positionals : (storeVariants ?? available);
+
+// --store: sourcemaps/<flavor>/ の .js が、アプリに入る www/vite/<flavor>/ と同じ中身かを確かめる
+if (cli.store) {
+	const wwwVite = join(repoRoot, 'www', 'vite');
+	for (const flavor of flavors) {
+		const smRoot = join(sourcemapsDir, flavor);
+		if (!existsSync(smRoot)) giveUp(`${smRoot} がありません（build:shell:store が --sourcemaps 付きで動いていないか、この variant がマップ付きでビルドされていません）`);
+		let checked = 0;
+		const walk = (dir) => {
+			for (const entry of readdirSync(dir, { withFileTypes: true })) {
+				const full = join(dir, entry.name);
+				if (entry.isDirectory()) { walk(full); continue; }
+				if (!entry.name.endsWith('.js')) continue;
+				const shipped = join(wwwVite, flavor, relative(smRoot, full));
+				if (!existsSync(shipped) || !readFileSync(shipped).equals(readFileSync(full))) {
+					giveUp(`[${flavor}] ${relative(smRoot, full)} が www/vite/${flavor}/ の中身と一致しません。www とマップを同じ build:shell:store で作り直してください`);
+				}
+				checked++;
+			}
+		};
+		walk(smRoot);
+		if (checked === 0) giveUp(`[${flavor}] ${smRoot} に .js がありません`);
+		console.log(`[${flavor}] www/vite/${flavor}/ と一致: ${checked} 本`);
+	}
+}
 
 const localSentryBin = join(repoRoot, 'node_modules', '.bin', process.platform === 'win32' ? 'sentry.cmd' : 'sentry');
 const useLocalBin = existsSync(localSentryBin);
@@ -64,6 +114,24 @@ function runCommand(bin, cmdArgs) {
 		child.on('error', () => resolveCode(1));
 		child.on('close', (code) => resolveCode(code ?? 1));
 	});
+}
+
+function runSentry(cmdArgs) {
+	return useLocalBin ? runCommand(localSentryBin, cmdArgs) : runCommand('npx', ['sentry', ...cmdArgs]);
+}
+
+// --optional: 認証が無い環境（CI・別の端末）では、上げに行って失敗する前に警告して終える
+if (optional && !dryRun && !process.env.SENTRY_AUTH_TOKEN) {
+	const authCode = await new Promise((resolveCode) => {
+		const child = spawn(useLocalBin ? localSentryBin : 'npx', useLocalBin ? ['auth', 'status'] : ['sentry', 'auth', 'status'], {
+			cwd: repoRoot,
+			stdio: 'ignore',
+			env: { ...process.env, SENTRY_CLI_NO_TELEMETRY: '1' },
+		});
+		child.on('error', () => resolveCode(1));
+		child.on('close', (code) => resolveCode(code ?? 1));
+	});
+	if (authCode !== 0) giveUp('Sentry の認証がありません（`npx sentry auth login` か環境変数 SENTRY_AUTH_TOKEN）');
 }
 
 let failed = 0;
@@ -87,9 +155,7 @@ async function worker() {
 			console.log(`（--dry-run: 送らない）${useLocalBin ? localSentryBin : 'npx sentry'} ${subArgs.join(' ')}`);
 			continue;
 		}
-		const code = useLocalBin
-			? await runCommand(localSentryBin, subArgs)
-			: await runCommand('npx', ['sentry', ...subArgs]);
+		const code = await runSentry(subArgs);
 		if (code !== 0) {
 			console.error(`[${flavor}] アップロードに失敗しました（終了コード ${code}）`);
 			failed++;
@@ -98,4 +164,5 @@ async function worker() {
 }
 
 await Promise.all(Array.from({ length: Math.min(concurrency, flavors.length) }, () => worker()));
-process.exit(failed > 0 ? 1 : 0);
+if (failed > 0) giveUp(`${failed} 件の variant のソースマップを上げられませんでした（release=${release}）`);
+process.exit(0);

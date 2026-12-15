@@ -36,7 +36,9 @@ platform :ios do
 
     # cap sync 相当の反映。素の `npx cap sync` は使わない（CLAUDE.repo.md —
     # CapApp-SPM の tools version 修正が当たらず SPM 解決が壊れる）。
-    # iOS レーンなので sync:store:ios で iOS 側だけ同期する（Android 側へ不要な展開をしない）
+    # iOS レーンなので sync:store:ios で iOS 側だけ同期する（Android 側へ不要な展開をしない）。
+    # sync:store:ios は同梱する variant のソースマップを Sentry の missririca@<package.json の version> にも上げる
+    # （npm run sourcemaps:store。Sentry の認証が無ければ警告だけ出して続ける）
     begin
       sh("cd #{REPO_ROOT.shellescape} && npm run sync:store:ios")
     rescue StandardError => e
