@@ -1232,3 +1232,11 @@ io の版の扱いはオーナー判断で「都度作る」（画面に変更�
 App Store の公開ページ（jp・us）が 2.0.4 になったのを確かめて `config --remote --store ios:2.0.4`。/check で iOS 2.0.3・Android 2.0.3 の端末に store 2.0.4 のお知らせ、hold は無し。
 **次の自分へ**: 2.0.4 は両ストアで完全公開。2.0.2 向け OTA はオーナー未回答のまま。
 **気になっていること**: なし
+
+##### 2026-12-15 — 6A（空ファイルで OTA の取得が integrity 失敗）・68（kakurega 2026.12.0）・67、OTA .20261215.1
+**やったこと**: 6A は iOS 2.0.4（ビルド 29）が 2025.12.2 を取りに行き「Decoding the zip failed with this key」。原因は 2025.12.2・haibala・signalsky の空の CSS（tn0RQdqM.css）で、
+プラグインは復号結果が空だと失敗にする（iOS decryptPreparedFile・Android CryptoCipher とも）。ota-publish で空ファイルを改行 1 文字にして配る（2.0 80a82f07fb・ota 8c027342a8）。
+kakurega を dev-kakurega 5201a96cba（2026.12.0-kakurega.1.45.1）で作り直し（サブエージェント、テスト 987f9a70dd・e83f94497b）。67 は 12/14 の OTA で対応済み（最近の報告は古いシェルの端末）。
+OTA 2.0.4+ota.20261215.1・2.0.3+ota.20261215.1 を production に（34 variant、default 2026.11.1）。/check で 4 ビルドとも新版。6A・67・68 を解決。
+**次の自分へ**: 空ファイルの扱いは Capgo への報告の候補（復号結果が空のファイルを失敗にする）。mashiro のリモートの fetch がタグ 13.5.3 の衝突で失敗する（作り直しのときに直す）。2.0.2 向け OTA はオーナー未回答のまま。
+**気になっていること**: 改行 1 文字にした空ファイルを実機で取り込めたかは、6A が再発しないことで確かめる
