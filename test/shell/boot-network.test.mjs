@@ -190,6 +190,8 @@ test('サーバーの停止（5xx）: 起動エラーの原因は server-down、
 	assert.equal(networkWaitMessage(['server']), 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。');
 	assert.doesNotMatch(networkWaitMessage(['server']), /5\d\d|Cloudflare|HTTP/);
 	assert.equal(networkWaitMessage(['hidden']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
+	// 裏に回っていただけなら、サーバーの停止の文言を優先する
+	assert.equal(networkWaitMessage(['hidden', 'server']), 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。');
 	// 端末の通信の問題が重なるときは、端末の側の文言にする
 	assert.equal(networkWaitMessage(['offline', 'server']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
 });
@@ -204,4 +206,17 @@ test('Sentry の起動エラー: サーバーの停止は host ごと・warning 
 	// ほかの原因は今までどおり variant ごと（host を渡しても変わらない）
 	assert.deepEqual(bootErrorFingerprint('network', 'mistems', 'charisskey.com'), ['boot-error', 'network', 'mistems']);
 	assert.equal(bootErrorTitle('network', 'mistems', 'charisskey.com'), 'frontend の起動に失敗（通信できない・API が全部失敗）: mistems');
+});
+
+test('サーバーの停止の判定は、接続先が分かるときは接続先の診断だけを見る', async () => {
+	const { classifyBootError, isServerDownProbeText } = await import('../../src/shell/boot-network.js');
+	const other = '診断 cdn.example（ネイティブ）→ 503 server=nginx cf-mitigated=- acao=- type=text/html';
+	assert.equal(isServerDownProbeText(SERVER_DOWN, 'charisskey.com'), true);
+	assert.equal(isServerDownProbeText(other, 'charisskey.com'), false);
+	// 接続先が分からないときは今までどおり
+	assert.equal(isServerDownProbeText(other), true);
+	assert.equal(classifyBootError({ apiRecords: ALL_NETWORK, shellOrigin: SHELL, screenText: '', probeTexts: [other], instanceHost: 'charisskey.com' }), 'network');
+	const base = { apiRecords: ALL_NETWORK, shellOrigin: SHELL, wasHidden: false, online: true, retried: false, instanceHost: 'charisskey.com' };
+	assert.deepEqual(decideNetworkWait({ ...base, probeTexts: [other] }), { wait: false, reasons: [] });
+	assert.deepEqual(decideNetworkWait({ ...base, probeTexts: [other, SERVER_DOWN] }), { wait: true, reasons: ['server'] });
 });

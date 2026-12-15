@@ -1188,6 +1188,7 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				online: navigator.onLine,
 				probeTexts: probeResults,
 				retried,
+				instanceHost: hostOf(instanceUrl),
 			});
 			let decision = decide();
 			// (a)(b) に当たらず API が全部通信の失敗のときは、(c) DNS 解決の失敗かをネイティブの診断の結果で見る
@@ -1204,6 +1205,15 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
 	teardownBootErrorRescue = cleanup;
+}
+
+/** 接続先の URL のホスト（診断の 1 行の「診断 <host>（ネイティブ）」と同じ形。解釈できなければ null） */
+function hostOf(url) {
+	try {
+		return new URL(url).host;
+	} catch {
+		return null;
+	}
 }
 
 /** 走っている通信の診断（probeOriginNatively）を最大 6 秒待つ */
@@ -1272,11 +1282,11 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
-			+ ` / サーバーの 5xx: ${probeResults.some(isServerDownProbeText) ? 'はい' : 'いいえ'}`
+			+ ` / サーバーの 5xx: ${probeResults.some((t) => isServerDownProbeText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
 			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
 		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
-		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults });
+		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults, instanceHost: hostOf(instanceUrl) });
 		// サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない）。保存データを消しても直らないので、そう案内する
 		if (cause === 'cors') text.textContent = `MissRirica: ${CORS_BLOCKED_MESSAGE}。下のボタンで Riricaメニューに戻れます。`;
 		// サーバーが止まっている（読み直しても 5xx のまま）。保存データを消しても直らないので、時間をおくよう案内する
@@ -3791,6 +3801,8 @@ if (signedOutInApp) {
 // frontend を `/share?...`（本家の share ページ）で boot して投稿フォームに着地させる
 
 const PENDING_SHARE_KEY = 'ririca:pendingShare';
+// stashShare が共有を置いた回数（routeShare が実行中に届いた共有に気づくため）
+let shareGeneration = 0;
 // 投稿ダイアログで開く共有（routeShare が置き、frontend が __ririca.takePendingShare() で受け取る）
 const SHARE_DIALOG_KEY = 'ririca:shareDialog';
 // frontend が受け取るまで待つ時間（画面が描かれてから）。過ぎたら受け取る口の無い variant とみなす
@@ -3850,6 +3862,7 @@ function stashShare(urlShare, nativeShare) {
 	}
 	if (share.text == null && share.url == null && share.title == null && pendingNativeImages == null) return false;
 	sessionStorage.setItem(PENDING_SHARE_KEY, JSON.stringify(share));
+	shareGeneration += 1;
 	return true;
 }
 
@@ -4010,7 +4023,20 @@ async function pickShareAccount(accounts) {
 // pendingShare があれば共有先を決めて /share へ遷移する。遷移を始めたら true。
 // 同時に 1 本だけ走らせる（2026-12-16、MISSRIRICA-4E）。Android で共有からアプリに戻ると appUrlOpen と resume の両方が
 // routeShare を呼び、アカウントを選ぶアクションシートを二重に開いて「Fragment already added」で落ちていた
-const routeShare = singleFlight(routeShareNow);
+// 実行中に別の共有が届いた（stashShare が書き直した）ら、終わったあとにもう一度だけ扱う（最大 3 回。届いた共有を取りこぼさない）
+const routeShare = singleFlight(async () => {
+	for (let i = 0; i < 3; i += 1) {
+		const generation = shareGeneration;
+		const routed = await routeShareNow();
+		if (routed || generation === shareGeneration) return routed;
+	}
+	return false;
+});
+
+/** 読んだ共有（raw）がまだ残っているときだけ消す（実行中に届いた新しい共有を消さない） */
+function clearPendingShare(raw) {
+	if (sessionStorage.getItem(PENDING_SHARE_KEY) === raw) sessionStorage.removeItem(PENDING_SHARE_KEY);
+}
 
 async function routeShareNow() {
 	const raw = sessionStorage.getItem(PENDING_SHARE_KEY);
@@ -4022,7 +4048,7 @@ async function routeShareNow() {
 	try {
 		share = JSON.parse(raw);
 	} catch {
-		sessionStorage.removeItem(PENDING_SHARE_KEY);
+		clearPendingShare(raw);
 		return false;
 	}
 	const accounts = loadAccounts();
@@ -4035,7 +4061,7 @@ async function routeShareNow() {
 		pendingNativeImages = null;
 		// 画像しかない共有はテキスト分が空なので持ち越さない
 		if (share.text == null && share.url == null && share.title == null) {
-			sessionStorage.removeItem(PENDING_SHARE_KEY);
+			clearPendingShare(raw);
 		}
 		return false;
 	}
@@ -4050,10 +4076,10 @@ async function routeShareNow() {
 	}
 	if (target == null) {
 		// キャンセル: 共有を破棄して通常起動に戻る
-		sessionStorage.removeItem(PENDING_SHARE_KEY);
+		clearPendingShare(raw);
 		return false;
 	}
-	sessionStorage.removeItem(PENDING_SHARE_KEY);
+	clearPendingShare(raw);
 	const query = new URLSearchParams();
 	for (const key of ['text', 'url', 'title']) {
 		if (share[key] != null) query.set(key, share[key]);

@@ -160,7 +160,8 @@ async function reportFailure(stage, error, info = {}) {
 	const online = navigator.onLine;
 	const visibilityState = document.visibilityState;
 	// 取得を始めてから（info.startedAt）失敗するまでの間に裏に回ったか
-	const hiddenDuring = Number.isFinite(info.startedAt) && lastHiddenAt != null && lastHiddenAt >= info.startedAt;
+	const hiddenDuring = info.hiddenAtStart === true
+		|| (Number.isFinite(info.startedAt) && lastHiddenAt != null && lastHiddenAt >= info.startedAt);
 	if (!shouldSendOtaFailure({ reason, online, visibilityState, hiddenDuring })) {
 		trail('failure not reported', { stage, reason, why: visibilityState === 'hidden' || hiddenDuring ? 'hidden' : 'offline' });
 		return;
@@ -515,10 +516,12 @@ function downloadRelease(version, variants, langs, onProgress) {
 async function downloadReleaseNow(version, variants, langs, onProgress) {
 	// 取得の始まり（失敗の報告で、途中で裏に回ったかを見るため。reportFailure の hiddenDuring）
 	const startedAt = Date.now();
+	// 裏で始めた取得（裏に回った時刻が startedAt より前）も「途中で裏にいた」に数える
+	const hiddenAtStart = document.visibilityState === 'hidden';
 	const U = updater();
 	const base = serverUrl();
 	const device = await deviceParams();
-	if (device == null) throw stageError('manifest', new Error('端末の情報が取れません'), { version, requested: variants, startedAt });
+	if (device == null) throw stageError('manifest', new Error('端末の情報が取れません'), { version, requested: variants, startedAt, hiddenAtStart });
 	const requestedLangs = Array.isArray(langs) && langs.length > 0 ? langs : null;
 	let manifest;
 	try {
@@ -535,11 +538,11 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 		if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
 		manifest = await res.json();
 	} catch (error) {
-		throw stageError('manifest', error, { version, requested: variants, startedAt });
+		throw stageError('manifest', error, { version, requested: variants, startedAt, hiddenAtStart });
 	}
 	const got = Array.isArray(manifest.variants) ? manifest.variants : variants;
 	const gotLangs = Array.isArray(manifest.langs) ? manifest.langs : null;
-	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes, startedAt };
+	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes, startedAt, hiddenAtStart };
 	trail('download start', { version: manifest.version, variants: got, langs: gotLangs ?? 'all', files: manifest.files, bytes: manifest.bytes });
 	const { native } = await nativeInfo().catch(() => ({ native: null }));
 	const linear = progressIsLinear({ platform: device.platform, native });
@@ -589,6 +592,8 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 				if (delay == null) throw error;
 				retries += 1;
 				trail('download retry', { version: manifest.version, retry: retries, delay, message: sanitizeOtaMessage(error?.message ?? error) });
+				// 取り直すまでの間は「準備」の表示に戻す（進み具合が止まって見えないように）
+				onProgress?.({ phase: 'prepare' });
 				await new Promise((resolve) => window.setTimeout(resolve, delay));
 				// 待つ間に裏に回った・オフラインになったら取り直さない（裏では通信が止められる）
 				if (document.visibilityState !== 'visible' || navigator.onLine === false) throw error;

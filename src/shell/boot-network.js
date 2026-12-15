@@ -71,8 +71,10 @@ export function isCorsMissingProbeText(text) {
  * （2026-12-16、MISSRIRICA-6P）。サーバーの停止（Cloudflare の 52x・Tunnel の 530、nginx の 502・503 など）で、
  * MissRirica でもアプリの通信でもなく、待つしかない
  */
-export function isServerDownProbeText(text) {
-	return typeof text === 'string' && /（ネイティブ）→ 5\d\d /.test(text);
+export function isServerDownProbeText(text, instanceHost = null) {
+	if (typeof text !== 'string' || !/（ネイティブ）→ 5\d\d /.test(text)) return false;
+	// 接続先が分かるときは、接続先の診断だけを見る（別のオリジンの 5xx でサーバーの停止にしない）
+	return instanceHost == null || text.startsWith(`診断 ${instanceHost}（`);
 }
 
 /** サーバーの停止（isServerDownProbeText）の待ちのあと、読み直すまでの時間 */
@@ -85,7 +87,8 @@ export const SERVER_DOWN_RETRY_MS = 30_000;
  */
 export function networkWaitMessage(reasons) {
 	const list = reasons ?? [];
-	if (list.includes('server') && !list.includes('hidden') && !list.includes('offline') && !list.includes('dns')) {
+	// オフライン・DNS 解決の失敗が重なるときは端末の側の文言にする（裏に回っていただけならサーバーの文言を優先する）
+	if (list.includes('server') && !list.includes('offline') && !list.includes('dns')) {
 		return 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。';
 	}
 	return 'MissRirica: 通信できませんでした。つながったら読み込み直します。';
@@ -108,11 +111,11 @@ export function parseBootErrorCodes(screenText) {
  *   'other'      — それ以外（API のエラー応答・JSON の解析の失敗など）
  * API が全部届いていないときの APP_IMPORT は、通信の失敗の結果（meta・i が無くて初期化で落ちる）なので 'network' にする
  */
-export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [] }) {
+export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [], instanceHost = null }) {
 	if (allApiFailedByNetwork(apiRecords, shellOrigin)) {
 		const probes = probeTexts ?? [];
 		if (probes.some(isCorsMissingProbeText)) return 'cors';
-		if (probes.some(isServerDownProbeText)) return 'server-down';
+		if (probes.some((t) => isServerDownProbeText(t, instanceHost))) return 'server-down';
 		return 'network';
 	}
 	if (parseBootErrorCodes(screenText).includes('APP_IMPORT')) return 'app-import';
@@ -125,15 +128,16 @@ export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTe
  * (d) サーバーの停止（ネイティブの診断が 5xx。reason は 'server'）のどれかに当たるとき。
  * すでに一度読み直したあと（retried）は待たない（無限の読み直しにしない）。
  * 戻り値の reasons は当てはまった状態（報告のタグと画面の文言に使う）
- * @param {{ apiRecords: object[], shellOrigin: string, wasHidden: boolean, online: boolean|undefined, probeTexts: string[], retried: boolean }} state
+ * @param {{ apiRecords: object[], shellOrigin: string, wasHidden: boolean, online: boolean|undefined, probeTexts: string[], retried: boolean, instanceHost?: string|null }} state
+ *   instanceHost は接続先のホスト（サーバーの停止の判定で、接続先の診断だけを見るため）
  * @returns {{ wait: boolean, reasons: string[] }}
  */
-export function decideNetworkWait({ apiRecords, shellOrigin, wasHidden, online, probeTexts, retried }) {
+export function decideNetworkWait({ apiRecords, shellOrigin, wasHidden, online, probeTexts, retried, instanceHost = null }) {
 	const reasons = [];
 	if (wasHidden) reasons.push('hidden');
 	if (online === false) reasons.push('offline');
 	if ((probeTexts ?? []).some(isDnsFailureText)) reasons.push('dns');
-	if ((probeTexts ?? []).some(isServerDownProbeText)) reasons.push('server');
+	if ((probeTexts ?? []).some((t) => isServerDownProbeText(t, instanceHost))) reasons.push('server');
 	const allNetwork = allApiFailedByNetwork(apiRecords, shellOrigin);
 	return { wait: !retried && allNetwork && reasons.length > 0, reasons: allNetwork ? reasons : [] };
 }
