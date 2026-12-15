@@ -139,6 +139,7 @@ test('2026-12-06 に足した fork 10 本と io の新しい版の文字列を�
 		['2026.11.1-hanami.1', 'hanami'],
 		['2026.11.1-juice+5.1', 'juice'],
 		['2026.11.1-kakurega.1.45.1', 'kakurega'],
+		['2026.12.0-kakurega.1.45.1', 'kakurega'],
 		['2026.11.1-kinel.1', 'kinel'],
 		['2026.11.1-pie-3.7.3', 'pie'],
 		['2026.11.1-voskey', 'voskey'],
