@@ -1240,3 +1240,10 @@ kakurega を dev-kakurega 5201a96cba（2026.12.0-kakurega.1.45.1）で作り直�
 OTA 2.0.4+ota.20261215.1・2.0.3+ota.20261215.1 を production に（34 variant、default 2026.11.1）。/check で 4 ビルドとも新版。6A・67・68 を解決。
 **次の自分へ**: 空ファイルの扱いは Capgo への報告の候補（復号結果が空のファイルを失敗にする）。mashiro のリモートの fetch がタグ 13.5.3 の衝突で失敗する（作り直しのときに直す）。2.0.2 向け OTA はオーナー未回答のまま。
 **気になっていること**: 改行 1 文字にした空ファイルを実機で取り込めたかは、6A が再発しないことで確かめる
+
+##### 2026-12-15 — MISTEMS.126 の画面と OTA .20261215.2
+**やったこと**: オーナー「MISTEMS のバージョンが上がったから対応して OTA 配って」。misskey.systems は 2026.12.0-MISTEMS.126（mistems-main 8a8d14573c）。統合で MkCustomEmoji.vue（MISTEMS の isLocalObjectUrl と Ririca の instanceUrl の import が同じ行）が止まり、両方残して rerere に記録 → やり直しで自動解決。
+notifications.vue は resolve-flavor.py で解け、旧統合ブランチと同じ形。fork の ririca-main-mistems・base-mistems を push。visitor で misskey.systems が MISTEMS.126 で開くのを確認（.playwright-mcp/variant-mistems126-visitor.png）。
+OTA 2.0.4+ota.20261215.2・2.0.3+ota.20261215.2 を production に（34 variant、default 2026.11.1）。/check で 4 ビルドとも新版。
+**次の自分へ**: mistems はストアの同梱 3 本の 1 つ（審査用アカウント）。同梱の mistems は 2.0.4 のストア版のまま古いので、次のストア版で新しくなる。2.0.2 向け OTA はオーナー未回答のまま。
+**気になっていること**: build-frontend-flavor.sh はコンフリクトで止まると対話の入力待ちになる（background では即終了）。rerere に記録してやり直すのが速い
