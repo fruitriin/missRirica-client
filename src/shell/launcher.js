@@ -82,6 +82,7 @@ import {
 	switchStorageProfile,
 } from './storage-profile.js';
 import { describeFailure } from './failure-format.js';
+import { miauthPermissionsFor } from './miauth-permissions.js';
 
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
@@ -3551,34 +3552,7 @@ async function handlePasswordSignin() {
 
 // ---- MiAuth ----------------------------------------------------------------
 
-// クライアントが使う標準の権限（misskey-js の permissions から admin:*、deprecated の messaging、
-// 実体の無い user-groups を除いたもの）。本家 Web クライアント相当の操作ができる。
-// kind の無い secure な API（2FA・パスワード変更・エクスポート・sw/register など）は MiAuth では使えない。
-// 足した権限は、すでに MiAuth でログインしたアカウントにはログインし直すまで付かない（Sentry MISSRIRICA-31）
-const MIAUTH_PERMISSIONS = [
-	'read:account', 'write:account',
-	'read:blocks', 'write:blocks',
-	'read:drive', 'write:drive',
-	'read:favorites', 'write:favorites',
-	'read:following', 'write:following',
-	'read:mutes', 'write:mutes',
-	'write:notes',
-	'read:notifications', 'write:notifications',
-	'read:reactions', 'write:reactions',
-	'write:votes',
-	'read:pages', 'write:pages',
-	'read:page-likes', 'write:page-likes',
-	'read:channels', 'write:channels',
-	'read:gallery', 'write:gallery',
-	'read:gallery-likes', 'write:gallery-likes',
-	'read:flash', 'write:flash',
-	'read:flash-likes', 'write:flash-likes',
-	'read:clip-favorite', 'write:clip-favorite',
-	'read:chat', 'write:chat',
-	'read:invite-codes', 'write:invite-codes',
-	'read:federation',
-	'write:report-abuse',
-];
+// MiAuth で求める権限は miauth-permissions.js（tempura のサーバーにだけ独自の権限を足す。2026-12-16、MISSRIRICA-45）
 
 let miauthCancelled = false;
 
@@ -3604,6 +3578,21 @@ async function pollMiauthToken(instanceUrl, session) {
 		await new Promise((resolve) => window.setTimeout(resolve, 2000));
 	}
 	throw new Error(`MiAuth の承認を確認できませんでした（5分）。もう一度お試しください。${lastError == null ? '' : `（最後のエラー: ${lastError.message ?? lastError}）`}`);
+}
+
+/**
+ * MiAuth の権限を決めるための、サーバーの版と variant の手がかり。承認のページを開く前に待たないよう（window.open は
+ * 押した操作の中で呼ぶ）、サーバーの欄の下見の結果（/api/meta）と台帳の同じサーバーのアカウントの variant だけを見る。
+ * どちらも無ければ空（標準の権限だけを求める）
+ */
+function miauthServerHint(instanceUrl) {
+	const preview = serverPreviewCache.get(instanceUrl);
+	const version = preview?.state === 'ok' || preview?.state === 'moved' ? preview.server?.version ?? null : null;
+	let variant = null;
+	try {
+		variant = loadAccounts().find((a) => a.instanceUrl === instanceUrl && typeof a.frontendVariant === 'string')?.frontendVariant ?? null;
+	} catch { /* 台帳が読めなければ版だけで見る */ }
+	return { version, variant };
 }
 
 async function handleMiauth() {
@@ -3634,7 +3623,7 @@ async function handleMiauth() {
 		const session = window.crypto.randomUUID();
 		const authUrl = new URL(`/miauth/${session}`, instanceUrl);
 		authUrl.searchParams.set('name', 'MissRirica');
-		authUrl.searchParams.set('permission', MIAUTH_PERMISSIONS.join(','));
+		authUrl.searchParams.set('permission', miauthPermissionsFor(miauthServerHint(instanceUrl)).join(','));
 		// 外部ブラウザで承認ページを開く（WKWebView / Android WebView の _blank は
 		// Capacitor がシステムブラウザへ逃がす。Web で開発中は新しいタブになる）
 		window.open(authUrl.href, '_blank', 'noopener');

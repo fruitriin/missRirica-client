@@ -1,6 +1,6 @@
 // MiAuth でログインしたアカウントの API が PERMISSION_DENIED を返したときの案内（2026-12-07、オーナー了承済み）。
 // MiAuth のトークンは、ログインしたときに求めた権限しか持たない。MissRirica が求める権限を足しても
-// （launcher.js の MIAUTH_PERMISSIONS。Sentry MISSRIRICA-31）、すでにログインしたアカウントにはログインし直すまで付かない。
+// （miauth-permissions.js の MIAUTH_PERMISSIONS。Sentry MISSRIRICA-31）、すでにログインしたアカウントにはログインし直すまで付かない。
 // 画面には Misskey の「権限がありません」だけが出て理由が分からないので、システムメッセージで一度だけ案内する。
 // 出すのはアカウントごと・ページの読み込みごとに 1 回（覚えておくのはこのモジュールの変数だけで、保存しない）。
 //
