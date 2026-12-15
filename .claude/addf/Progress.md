@@ -1265,3 +1265,12 @@ MkStreamingNotesTimeline.vue の minimize 9 か所を standalone では undefine
 **次の自分へ**: 残り 3 本（シェルの修正＝フィルタ 1〜4・45・4E・5G・5Q／R2 の経路＝CDN のキャッシュと導線の撤去・ブランチは一覧だけ／ソースマップ＝2.0.4 同梱分と sync:store・fastlane の自動化）の報告を確かめる →
 CHANGELOG → build:shell → OTA（2.0.4・2.0.3）→ 版を 2.0.5（package.json・MARKETING_VERSION 6 か所。Android は 2.0.4 のまま）→ `publish --native 2.0.5 --promote` を先に → fastlane ios beta → asc で 2.0.5 版（手動リリース）・ビルド紐付け・hold・submit。
 **気になっていること**: iOS 実機のデッキでの効果は未確認
+
+##### 2026-12-16 — 一括指示の完了: OTA .20261216.2・iOS 2.0.5（ビルド 30）を審査へ
+**やったこと**: シェルの修正（2.0: a3536a3568 5xx・58f7ef030d tempura の API エラー・4dfb5ba297 裏の OTA 失敗・e1af22b815 切り替え時の null・da547d6a9b tempura の MiAuth 権限・17374e01d3 共有の二重実行・30b29d7d9c 取り直し・44897a92ef manifest 120 秒・19147796be レビュー対応。ota には 1・2・4・6）。
+CDN: ririca-cdn に Cache Rule（/files/* を 1 年、4xx/5xx は no-store）、ota-publish は本番で CDN 以外を組めず配信前に cf-cache-status を確かめる（b7f952d97e・b9cbce9466）。workers.dev の /files は 12-08 以前の版のため残す。
+ソースマップ: 2.0.4 の同梱 3 本を Sentry に上げ、sync:store* が sourcemaps:store を呼ぶ（be5d78da01）。io のマップを fork f7dab1e086（renderChunk を magic-string で）で細かく（154→6.6 B/seg、コードはバイト一致）。
+OTA 2.0.4+ota.20261216.2・2.0.3+ota.20261216.2・2.0.5+ota.20261216.1（production）。版を 2.0.5 に（f9322d1aa9。Android は 2.0.4/20007 のまま）、TestFlight 30、hold ios:30、ASC 2.0.5（手動リリース・2.0.4 から文面コピー・whatsNew）、validate blocking 0、submit（8156f426…、WAITING_FOR_REVIEW）。
+**次の自分へ**: 承認後、公開の直前に `config --remote --unhold ios:30` → `asc versions release` → App Store のページが 2.0.5 になったら `--store ios:2.0.5`。Android の次のビルドは package.json が 2.0.5 なので、Android も 2.0.5 にそろえるか決める。
+古い経路を含むブランチ（spike/live-update 未マージ・feat/live-update・feat/share-timeline・release/2.0.4 はマージ済み）の削除はオーナー判断。Sentry のアーカイブ（5A・4F・56/6M・6N・6C・6E・44・67・6P・5P・6B・6J）は未実施。
+**気になっていること**: rolldown 1.0〜1.1 の variant（2026.5.4・2026.6.0・2026.7.0・nijimiss）もマップが粗い。tempura の MiAuth は下見の前に押すと標準の権限だけ
