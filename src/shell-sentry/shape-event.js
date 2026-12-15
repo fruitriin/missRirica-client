@@ -11,7 +11,7 @@
 // 題名の先頭の種類は、まとめ方（fingerprint）を明示した報告と、題名を作り直した報告にだけ付ける（event-kind.js の冒頭の説明）
 
 import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
-import { findApiEndpoint, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
+import { apiEndpointOf, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
 	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied, isViewTransitionAborted,
@@ -56,7 +56,7 @@ export function shapeEvent(event, hint, env) {
 			// ALREADY_* は利用者の操作とサーバーの状態がぶつかっただけなので送らない（noise-filter.js）
 			if (isAlreadyStateApiError(reason)) return null;
 			// MiAuth・手入力のトークンで管理用の API が権限不足になったもの（トークンに管理の権限が付かない）は送らない
-			if (isRestrictedTokenAdminDenied(reason, { tokenKind: event.tags?.token_kind, endpoint: findApiEndpoint(event.breadcrumbs) })) return null;
+			if (isRestrictedTokenAdminDenied(reason, { tokenKind: event.tags?.token_kind, endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
 			if (!env.seenApiErrors.first(reason)) return null;
 			rewriteMisskeyApiErrorEvent(event, reason);
 			kind = 'api';

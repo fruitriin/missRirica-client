@@ -237,3 +237,51 @@ test('ライブアップデートの失敗（2.0.4）: [OTA] を付け、段階�
 	assert.equal(out.tags.kind, 'ota');
 	assert.equal(out.tags.ota_reason, 'disk');
 });
+
+// tempura の MisskeyApiError（packages/frontend/src/utility/misskey-api.ts）と同じ形の Error
+class TempuraMisskeyApiError extends Error {
+	constructor(error, endpoint) {
+		super(error.message ?? error.code ?? 'Misskey API error');
+		this.name = error.code || 'MisskeyApiError';
+		this.id = error.id;
+		this.code = error.code;
+		this.kind = error.kind;
+		this.endpoint = endpoint;
+	}
+}
+
+test('tempura の MisskeyApiError（MISSRIRICA-45 の形）: [API] の整形・ALREADY_*・管理用 API の権限不足のフィルタが効く', () => {
+	const tempuraEvent = (code, message) => ({
+		...rejection(code, message, [frame('app:///vite/tempura/ja-JP/a.js', 'toApiError')]),
+		tags: { ...TAGS, variant: 'tempura', server_host: 'misskey.vip', token_kind: 'miauth' },
+	});
+	const denied = new TempuraMisskeyApiError({ code: 'PERMISSION_DENIED', id: '1370e5b7', kind: 'permission', message: 'Your app does not have the necessary permissions to use this endpoint.' }, 'charts/user/notes');
+	const out = shapeEvent(tempuraEvent('PERMISSION_DENIED', denied.message), { originalException: denied }, env());
+	assert.equal(out.exception.values[0].type, '[API] MisskeyApiError');
+	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'PERMISSION_DENIED']);
+	// endpoint は reason のものを /api/ 付きで使う（breadcrumb が無くても分かる）
+	assert.equal(out.tags.api_endpoint, '/api/charts/user/notes');
+	assert.equal(out.tags.kind, 'api');
+	// ALREADY_* は送らない
+	const already = new TempuraMisskeyApiError({ code: 'ALREADY_CLIPPED', id: 'x', kind: 'client', message: 'The note has already been clipped.' }, 'clips/add-note');
+	assert.equal(shapeEvent(tempuraEvent('ALREADY_CLIPPED', already.message), { originalException: already }, env()), null);
+	// MiAuth のトークンで管理用 API の権限不足は送らない（endpoint は /api/ が付かない名前）
+	const admin = new TempuraMisskeyApiError({ code: 'PERMISSION_DENIED', id: 'y', kind: 'permission', message: 'denied' }, 'admin/abuse-user-reports');
+	assert.equal(shapeEvent(tempuraEvent('PERMISSION_DENIED', 'denied'), { originalException: admin }, env()), null);
+});
+
+test('tempura 以外の Error（name と code が一致しない・endpoint が無い）は API のエラーとして扱わない', async () => {
+	const { isMisskeyApiError, apiEndpointOf } = await import('../../src/shell-sentry/misskey-api-error.js');
+	const plain = new Error('x');
+	assert.equal(isMisskeyApiError(plain), false);
+	const withCode = Object.assign(new Error('y'), { code: 'ERR', endpoint: 'notes/create' }); // name は 'Error'
+	assert.equal(isMisskeyApiError(withCode), false);
+	const noEndpoint = Object.assign(new Error('z'), { code: 'ERR' });
+	noEndpoint.name = 'ERR';
+	assert.equal(isMisskeyApiError(noEndpoint), false);
+	assert.equal(isMisskeyApiError(new TempuraMisskeyApiError({ code: 'NO_SUCH_NOTE', id: 'a', kind: 'client', message: 'No such note.' }, 'notes/show')), true);
+	assert.equal(apiEndpointOf({ endpoint: '/api/i' }, []), '/api/i');
+	assert.equal(apiEndpointOf({ endpoint: 'notes/show?x=1' }, []), '/api/notes/show');
+	// URL のような endpoint は使わず breadcrumb から探す
+	assert.equal(apiEndpointOf({ endpoint: 'https://x/api/i' }, [{ category: 'fetch', data: { url: 'https://x/api/meta', status_code: 500 } }]), '/api/meta');
+});

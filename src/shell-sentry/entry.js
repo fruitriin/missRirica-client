@@ -79,7 +79,9 @@ function foregroundState() {
 //   - AiScript の実行時エラー（利用者のスクリプトの問題。2026-12-04、MISSRIRICA-Z）
 //   - 開発・検証の環境とシミュレータ・エミュレータ（2026-12-04 / 12-06）
 //   - IndexedDB の接続切れで、シェルが読み直すもの（2026-12-06、MISSRIRICA-2T。idb-lost.js）
-//   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）
+//   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）。
+//     2026-12-16 から tempura の MisskeyApiError（Error を継承した形。MISSRIRICA-45）にも、この判定と下の管理用 API の権限不足の判定が効く
+//     （misskey-api-error.js の isMisskeyApiError）
 //   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）
 //   - Misskey の画面の起動から、接続先の API の成功（2xx）がまだ 1 件も無い間の通信の失敗（2026-12-08、MISSRIRICA-4Q）。
 //     起動直後に API が全部 Load failed になった端末側の一時的な通信不可で、起動直後は前面に戻った時刻が無いので上の判定に

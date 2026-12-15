@@ -5,11 +5,37 @@
 //
 // Sentry の SDK に依存しない部分だけを置き、node --test で確かめる（test/shell/misskey-api-error.test.mjs）
 
-/** Misskey の API のエラーのオブジェクトか（Error ではなく、code と message が文字列） */
+/**
+ * Misskey の API のエラーか。次のどちらか:
+ *   - 本家などの { code, id, kind, message } のプレーンなオブジェクト（Error ではなく、code と message が文字列）
+ *   - tempura の MisskeyApiError（Error を継承し、name に code、endpoint に API の名前〔'notes/create' など〕を持つ。
+ *     packages/frontend/src/utility/misskey-api.ts。2026-12-16、MISSRIRICA-45）。これを受け付けないと、tempura では
+ *     ALREADY_* と管理用 API の権限不足のフィルタ・[API] の整形が効かなかった
+ */
 export function isMisskeyApiError(reason) {
-	return reason != null && typeof reason === 'object' && !(reason instanceof Error)
-		&& typeof reason.code === 'string' && typeof reason.message === 'string'
+	if (reason == null || typeof reason !== 'object') return false;
+	if (reason instanceof Error) return isTempuraApiError(reason);
+	return typeof reason.code === 'string' && typeof reason.message === 'string'
 		&& ('id' in reason || 'kind' in reason);
+}
+
+/** tempura の MisskeyApiError（Error で、endpoint が文字列、name が code と同じ） */
+function isTempuraApiError(reason) {
+	return typeof reason.endpoint === 'string' && typeof reason.code === 'string' && reason.code !== ''
+		&& reason.name === reason.code && typeof reason.message === 'string';
+}
+
+/**
+ * 失敗した API のパス（/api/...）。reason が endpoint を持つ（tempura）ならそれを優先し、無ければ直前の breadcrumb から探す
+ * （findApiEndpoint）。tempura の endpoint は 'admin/abuse-user-reports' のように /api/ を付けない名前なので、/api/ を付ける
+ */
+export function apiEndpointOf(reason, breadcrumbs) {
+	const endpoint = reason != null && typeof reason === 'object' ? reason.endpoint : null;
+	if (typeof endpoint === 'string' && endpoint !== '' && !endpoint.includes('://')) {
+		const path = endpoint.replace(/^\/+/, '').replace(/[?#].*$/, '');
+		return path.startsWith('api/') ? `/${path}` : `/api/${path}`;
+	}
+	return findApiEndpoint(breadcrumbs);
 }
 
 /** URL・トークンらしきものを伏せる（entry.js の scrubUrl と同じく、URL はホストとパスだけ残す） */
@@ -102,7 +128,7 @@ export function rewriteMisskeyApiErrorEvent(event, reason) {
 	event.contexts = { ...event.contexts, misskey_api_error: { code, id: reason.id ?? null, kind: reason.kind ?? null, message } };
 	// SDK が入れる __serialized__（元のオブジェクトの写し）は伏せていない message を含むので置き換える
 	if (event.extra != null) delete event.extra.__serialized__;
-	const endpoint = findApiEndpoint(event.breadcrumbs);
+	const endpoint = apiEndpointOf(reason, event.breadcrumbs);
 	event.tags = { ...event.tags, misskey_api_error_code: code, ...(endpoint == null ? {} : { api_endpoint: endpoint }) };
 	return true;
 }
