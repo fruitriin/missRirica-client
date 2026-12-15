@@ -1,0 +1,4 @@
+- Fixed a crash when long-pressing an image and choosing "Add to Photos"
+- Includes improvements from in-app updates since 2.0.4 (smoother deck view on misskey.io, more servers, more reliable in-app updates)
+
+We hope Ririca serves you well!
