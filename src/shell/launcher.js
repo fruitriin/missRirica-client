@@ -83,6 +83,7 @@ import {
 } from './storage-profile.js';
 import { describeFailure } from './failure-format.js';
 import { miauthPermissionsFor } from './miauth-permissions.js';
+import { singleFlight } from './single-flight.js';
 
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
@@ -4006,8 +4007,12 @@ async function pickShareAccount(accounts) {
 	return Number.isInteger(n) && n >= 1 && n <= accounts.length ? accounts[n - 1] : null;
 }
 
-// pendingShare があれば共有先を決めて /share へ遷移する。遷移を始めたら true
-async function routeShare() {
+// pendingShare があれば共有先を決めて /share へ遷移する。遷移を始めたら true。
+// 同時に 1 本だけ走らせる（2026-12-16、MISSRIRICA-4E）。Android で共有からアプリに戻ると appUrlOpen と resume の両方が
+// routeShare を呼び、アカウントを選ぶアクションシートを二重に開いて「Fragment already added」で落ちていた
+const routeShare = singleFlight(routeShareNow);
+
+async function routeShareNow() {
 	const raw = sessionStorage.getItem(PENDING_SHARE_KEY);
 	if (raw == null) return false;
 	// 投稿画面などで入力欄にフォーカスがあるとキーボードが出たままになり、画面下の進み具合や
