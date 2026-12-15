@@ -1257,3 +1257,11 @@ Sentry の残り（生データ scratchpad/sentry-1216/）: シェルの修正�
 2.0.5 候補 = 2K（画像の長押しの「写真に追加」で NSPhotoLibraryAddUsageDescription が無く TCC で落ちる）、DownloadService の例外に失敗ファイル。アーカイブ候補 = 5A・4F・56/6M・6N・6C・6E・44・67・6P・5P・6B・6J。
 **次の自分へ**: オーナーの判断待ち: デッキの直し方（A か B）、シェルの修正（45・4E・5G・5Q）の OTA、アーカイブの一括、フィルタの提案 4 つ（6P の 5xx・tempura の API エラーの判定・裏での OTA の失敗・前面復帰時の null）、2.0.5 の Info.plist。
 **気になっていること**: 同梱 missririca@2.0.4 にソースマップが当たっていない（6M）。CDN が cf-cache-status DYNAMIC でキャッシュされていない
+
+##### 2026-12-16 — オーナーの一括指示（io は A・フィルタ・OTA で直せるもの・R2 直接取得の撤去・ソースマップ・iOS 2.0.5）作業中
+**決定（オーナー）**: io のデッキの重さは案 A（standalone で minimize を送らない）。フィルタの提案 4 つは実施。ライブで直せるものは直す。R2 から直接取る導線（スキル・ドキュメント・ブランチ）は無くしたい。ソースマップも直す。終わったら 2.0.5 を出す（iOS のみでよい）。
+**やったこと**: Info.plist に NSPhotoLibraryAdd/UsageDescription（2K、f1eb9e4129）。サブエージェント 4 本。io は完了: fork e77cf96c16（ブランチ ririca-io/no-minimize-standalone）を ririca-main-io に 458314702a として積む（メールバナー d0266eee02 も）。
+MkStreamingNotesTimeline.vue の minimize 9 か所を standalone では undefined に。visitor の misskey.io で /notes/<id>.json が 25 秒 84 件 → 0 件。flavors.json の注記（2.0 6d540fdb13・ota 77fd5c106b）。build:shell 済み（36 variant）。
+**次の自分へ**: 残り 3 本（シェルの修正＝フィルタ 1〜4・45・4E・5G・5Q／R2 の経路＝CDN のキャッシュと導線の撤去・ブランチは一覧だけ／ソースマップ＝2.0.4 同梱分と sync:store・fastlane の自動化）の報告を確かめる →
+CHANGELOG → build:shell → OTA（2.0.4・2.0.3）→ 版を 2.0.5（package.json・MARKETING_VERSION 6 か所。Android は 2.0.4 のまま）→ `publish --native 2.0.5 --promote` を先に → fastlane ios beta → asc で 2.0.5 版（手動リリース）・ビルド紐付け・hold・submit。
+**気になっていること**: iOS 実機のデッキでの効果は未確認
