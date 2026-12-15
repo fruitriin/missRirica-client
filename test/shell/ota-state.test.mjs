@@ -28,6 +28,7 @@ import {
 	pruneDownloadRecords,
 	DOWNLOAD_RETRY_DELAYS_MS,
 	downloadRetryDelay,
+	MANIFEST_TIMEOUT_MS,
 	recordFailure,
 	sanitizeOtaMessage,
 	shouldSendOtaFailure,
@@ -462,4 +463,10 @@ test('取得の失敗（other）は、前面・オンラインなら 5 秒・20 
 	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0.5, ...fg }), null);
 	// 実際の 5G の文言は other に分類される
 	assert.equal(classifyOtaError(new Error('Failed to download from: https://ririca.riinswork.space/manifest')), 'other');
+});
+
+test('/manifest の時間切れは、ふつうの回線の応答（20〜45 秒）の倍以上（MISSRIRICA-5Q は 60 秒で切れていた）', () => {
+	assert.ok(MANIFEST_TIMEOUT_MS > 60_000);
+	assert.ok(MANIFEST_TIMEOUT_MS >= 90_000);
+	assert.ok(MANIFEST_TIMEOUT_MS <= 180_000, '止まったときに長く待たせすぎない');
 });

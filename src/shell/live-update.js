@@ -44,6 +44,7 @@ import {
 	progressIsLinear,
 	progressMilestone,
 	downloadRetryDelay,
+	MANIFEST_TIMEOUT_MS,
 	pruneDownloadRecords,
 	recordFailure,
 	sanitizeOtaMessage,
@@ -530,7 +531,7 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 				variants,
 				...(requestedLangs != null ? { langs: requestedLangs } : {}),
 			}),
-		}, 60_000);
+		}, MANIFEST_TIMEOUT_MS);
 		if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
 		manifest = await res.json();
 	} catch (error) {

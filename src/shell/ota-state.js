@@ -431,6 +431,13 @@ export function shouldSendOtaFailure({ reason, online, visibilityState, hiddenDu
 }
 
 /**
+ * 取得する一覧（/manifest）の問い合わせの時間切れ（ミリ秒）。更新サーバーは variant と言語の組ごとに一覧を作るので、
+ * ふつうの回線でも応答まで 20〜45 秒かかる（Sentry の OTA の記録の check から download start まで）。60 秒では遅い回線で
+ * 切れていた（2026-12-16、MISSRIRICA-5Q。12-11・12-14 の 2 件は問い合わせから 57〜60 秒で signal timed out）ので 120 秒にする
+ */
+export const MANIFEST_TIMEOUT_MS = 120_000;
+
+/**
  * 取得（download）の失敗のあと、取り直すまでの待ち時間（ミリ秒）。1 回目の取り直しまで 5 秒、2 回目まで 20 秒で、3 回目はしない
  * （2026-12-16、MISSRIRICA-5G の (a)）
  */
