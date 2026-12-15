@@ -153,6 +153,13 @@ function filesBaseUrl() {
 }
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
+// 大きさ 0 のファイルは改行 1 文字にして配る（MISSRIRICA-6A）。プラグインは復号した結果が空だと失敗にする
+// （iOS CryptoCipher.decryptPreparedFile「Empty decrypted data」・Android も同じ）ので、空の CSS が 1 つあるだけで
+// その variant を含む取得が毎回 integrity で落ちる。CSS・JS などのテキストは改行 1 文字でも意味が変わらない
+const readPayload = (abs) => {
+	const buf = readFileSync(abs);
+	return buf.length === 0 ? Buffer.from('\n') : buf;
+};
 
 async function admin(method, path, body, contentType = 'application/json') {
 	const token = resolveAdminToken();
@@ -317,7 +324,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 			continue;
 		}
 		const abs = join(staging, path);
-		const plain = readFileSync(abs);
+		const plain = readPayload(abs);
 		const sha = sha256(plain);
 		let fileHash = cache[sha];
 		if (fileHash == null) {
@@ -432,7 +439,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 	let uploadedBytes = 0;
 	let done = 0;
 	await forEachLimit(missing, 16, async (sha) => {
-		const body = freshEncrypted.get(sha) ?? encrypt(keys, readFileSync(files.get(sha)));
+		const body = freshEncrypted.get(sha) ?? encrypt(keys, readPayload(files.get(sha)));
 		freshEncrypted.delete(sha);
 		await admin('PUT', `/admin/files/${keys.keyId}/${sha}`, body, 'application/octet-stream');
 		uploadedBytes += body.length;
