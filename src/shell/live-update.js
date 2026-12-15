@@ -43,6 +43,7 @@ import {
 	pickAdoptableBundle,
 	progressIsLinear,
 	progressMilestone,
+	downloadRetryDelay,
 	pruneDownloadRecords,
 	recordFailure,
 	sanitizeOtaMessage,
@@ -181,6 +182,7 @@ async function reportFailure(stage, error, info = {}) {
 				ota_from: current.kind === 'ota' ? current.version : 'builtin',
 				ota_size: Number.isFinite(info.bytes) ? sizeBucket(info.bytes) : undefined,
 				ota_failures: info.failures != null ? String(info.failures) : undefined,
+				ota_retries: info.retries != null ? String(info.retries) : undefined,
 			},
 			extra: {
 				message,
@@ -563,20 +565,40 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 		listener = null;
 	}
 	downloadingVersions.add(manifest.version);
+	let retries = 0;
 	try {
-		const bundle = await U.download({
-			// manifest のときは url は使われないが必須
-			url: `${base}/manifest`,
-			version: manifest.version,
-			manifest: manifest.manifest,
-			sessionKey: manifest.session_key || undefined,
-		});
+		let bundle;
+		// 分類できない失敗（Android で取得の後半に「Failed to download from: …/manifest」。MISSRIRICA-5G の (a)）は、前面・オンラインなら
+		// 間をおいて取り直す（ota-state.js の downloadRetryDelay）。プラグインは取得済みのファイルを手元の cache から写すので、残りだけを取る。
+		// 待っている間も取得中のまま（downloadingVersions・withDownloadLock の中）なので、片付けは何も消さない
+		for (;;) {
+			try {
+				bundle = await U.download({
+					// manifest のときは url は使われないが必須
+					url: `${base}/manifest`,
+					version: manifest.version,
+					manifest: manifest.manifest,
+					sessionKey: manifest.session_key || undefined,
+				});
+				break;
+			} catch (error) {
+				const delay = downloadRetryDelay({
+					reason: classifyOtaError(error), attempt: retries, online: navigator.onLine, visibilityState: document.visibilityState,
+				});
+				if (delay == null) throw error;
+				retries += 1;
+				trail('download retry', { version: manifest.version, retry: retries, delay, message: sanitizeOtaMessage(error?.message ?? error) });
+				await new Promise((resolve) => window.setTimeout(resolve, delay));
+				// 待つ間に裏に回った・オフラインになったら取り直さない（裏では通信が止められる）
+				if (document.visibilityState !== 'visible' || navigator.onLine === false) throw error;
+			}
+		}
 		updateRecords((records) => completeDownloadRecord(records, manifest.version, bundle.id));
 		trail('download done', { version: bundle.version, status: bundle.status });
 		return { bundle, variants: got, langs: gotLangs, info };
 	} catch (error) {
 		updateRecords((records) => dropPendingRecord(records, manifest.version));
-		throw stageError('download', error, info);
+		throw stageError('download', error, { ...info, retries });
 	} finally {
 		downloadingVersions.delete(manifest.version);
 		await listener?.remove?.();

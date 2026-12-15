@@ -26,6 +26,8 @@ import {
 	progressIsLinear,
 	progressMilestone,
 	pruneDownloadRecords,
+	DOWNLOAD_RETRY_DELAYS_MS,
+	downloadRetryDelay,
 	recordFailure,
 	sanitizeOtaMessage,
 	shouldSendOtaFailure,
@@ -438,4 +440,26 @@ test('進み具合の段階: 取得の前（/check・/manifest・順番待ち）
 	assert.deepEqual(downloadStageOf({ phase: 'prepare' }), { stage: 'prepare' });
 	assert.deepEqual(downloadStageOf(null), { stage: 'prepare' });
 	assert.deepEqual(downloadStageOf({ phase: 'download' }), { stage: 'prepare' });
+});
+
+test('取得の失敗（other）は、前面・オンラインなら 5 秒・20 秒おいて 2 回まで取り直す（MISSRIRICA-5G の (a)）', () => {
+	const fg = { online: true, visibilityState: 'visible' };
+	assert.deepEqual([...DOWNLOAD_RETRY_DELAYS_MS], [5_000, 20_000]);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0, ...fg }), 5_000);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 1, ...fg }), 20_000);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 2, ...fg }), null, '3 回目はしない');
+	// 裏に回っている・オフライン・状態が分からない（visible でない）ときは取り直さない
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0, online: true, visibilityState: 'hidden' }), null);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0, online: false, visibilityState: 'visible' }), null);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0, online: true }), null);
+	// navigator.onLine が分からない（undefined）ときはオフライン扱いにしない
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0, visibilityState: 'visible' }), 5_000);
+	// other 以外は取り直さない
+	for (const reason of ['disk', 'memory', 'integrity', 'network', 'timeout', 'cancelled', 'manifest-500']) {
+		assert.equal(downloadRetryDelay({ reason, attempt: 0, ...fg }), null, reason);
+	}
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: -1, ...fg }), null);
+	assert.equal(downloadRetryDelay({ reason: 'other', attempt: 0.5, ...fg }), null);
+	// 実際の 5G の文言は other に分類される
+	assert.equal(classifyOtaError(new Error('Failed to download from: https://ririca.riinswork.space/manifest')), 'other');
 });

@@ -430,6 +430,27 @@ export function shouldSendOtaFailure({ reason, online, visibilityState, hiddenDu
 	return !(online === false || visibilityState === 'hidden' || hiddenDuring === true);
 }
 
+/**
+ * 取得（download）の失敗のあと、取り直すまでの待ち時間（ミリ秒）。1 回目の取り直しまで 5 秒、2 回目まで 20 秒で、3 回目はしない
+ * （2026-12-16、MISSRIRICA-5G の (a)）
+ */
+export const DOWNLOAD_RETRY_DELAYS_MS = Object.freeze([5_000, 20_000]);
+
+/**
+ * 取得の失敗のあと、取り直すなら待ち時間を、取り直さないなら null を返す。
+ * Android で取得の後半（50% を越えたあと）に「Failed to download from: …/manifest」（分類 other）で落ちることが多い
+ * （MISSRIRICA-5G、18 件。CDN の全ファイルは 200 を返す）。一時的な失敗とみなし、前面・オンラインのときだけ取り直す。
+ * 容量不足・整合性・通信の失敗・時間切れ・取り消しは取り直さない（取り直しても同じか、端末の状態によるもの）
+ * @param {{ reason: string, attempt: number, online?: boolean, visibilityState?: string }} state attempt はこれまでに取り直した回数
+ * @returns {number | null}
+ */
+export function downloadRetryDelay({ reason, attempt, online, visibilityState }) {
+	if (reason !== 'other') return null;
+	if (online === false || visibilityState !== 'visible') return null;
+	if (!Number.isInteger(attempt) || attempt < 0) return null;
+	return DOWNLOAD_RETRY_DELAYS_MS[attempt] ?? null;
+}
+
 /** 同じ失敗（段階・版・理由）を送る間隔 */
 export const REPORT_WINDOW_MS = 24 * HOUR;
 
