@@ -99,6 +99,9 @@ const downloadingVersions = new Set();
 // 取得して set() / next() にするまでの版の id。その間に掃除が走っても消さない
 const protectedIds = new Set();
 let appReadyConfirmed = false;
+// 最後に裏に回った時刻（visibilitychange で hidden・App の appStateChange で isActive が false）。
+// 取得の失敗が、取得の途中で裏に回ったためのものかを見る（ota-state.js の shouldSendOtaFailure の hiddenDuring）
+let lastHiddenAt = null;
 
 /** この版が動いたことをプラグインに伝える（何度呼んでもよい） */
 export function confirmAppReady() {
@@ -154,7 +157,12 @@ async function reportFailure(stage, error, info = {}) {
 	trail(`${stage} failed`, { version, reason, message, failures: info.failures }, 'error');
 	const online = navigator.onLine;
 	const visibilityState = document.visibilityState;
-	if (!shouldSendOtaFailure({ reason, online, visibilityState })) return;
+	// 取得を始めてから（info.startedAt）失敗するまでの間に裏に回ったか
+	const hiddenDuring = Number.isFinite(info.startedAt) && lastHiddenAt != null && lastHiddenAt >= info.startedAt;
+	if (!shouldSendOtaFailure({ reason, online, visibilityState, hiddenDuring })) {
+		trail('failure not reported', { stage, reason, why: visibilityState === 'hidden' || hiddenDuring ? 'hidden' : 'offline' });
+		return;
+	}
 	const slot = takeReportSlot(readJson(REPORTED_KEY, {}), `${stage}|${version ?? '-'}|${reason}`, Date.now());
 	writeJson(REPORTED_KEY, slot.log);
 	if (!slot.ok) return;
@@ -185,6 +193,7 @@ async function reportFailure(stage, error, info = {}) {
 				build,
 				online,
 				visibility: visibilityState,
+				hidden_during: hiddenDuring,
 				ota_log: readJson(OTA_LOG_KEY, []).map(formatOtaLogEntry),
 			},
 		});
@@ -501,10 +510,12 @@ function downloadRelease(version, variants, langs, onProgress) {
 }
 
 async function downloadReleaseNow(version, variants, langs, onProgress) {
+	// 取得の始まり（失敗の報告で、途中で裏に回ったかを見るため。reportFailure の hiddenDuring）
+	const startedAt = Date.now();
 	const U = updater();
 	const base = serverUrl();
 	const device = await deviceParams();
-	if (device == null) throw stageError('manifest', new Error('端末の情報が取れません'), { version, requested: variants });
+	if (device == null) throw stageError('manifest', new Error('端末の情報が取れません'), { version, requested: variants, startedAt });
 	const requestedLangs = Array.isArray(langs) && langs.length > 0 ? langs : null;
 	let manifest;
 	try {
@@ -521,11 +532,11 @@ async function downloadReleaseNow(version, variants, langs, onProgress) {
 		if (!res.ok) throw new Error(`manifest を取得できませんでした（${res.status}）`);
 		manifest = await res.json();
 	} catch (error) {
-		throw stageError('manifest', error, { version, requested: variants });
+		throw stageError('manifest', error, { version, requested: variants, startedAt });
 	}
 	const got = Array.isArray(manifest.variants) ? manifest.variants : variants;
 	const gotLangs = Array.isArray(manifest.langs) ? manifest.langs : null;
-	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes };
+	const info = { version: manifest.version, variants: got, langs: gotLangs, requested: variants, files: manifest.files, bytes: manifest.bytes, startedAt };
 	trail('download start', { version: manifest.version, variants: got, langs: gotLangs ?? 'all', files: manifest.files, bytes: manifest.bytes });
 	const { native } = await nativeInfo().catch(() => ({ native: null }));
 	const linear = progressIsLinear({ platform: device.platform, native });
@@ -941,6 +952,9 @@ export async function startLiveUpdate(options) {
 	deps = options;
 	if (!isNative()) return;
 	const U = updater();
+	document.addEventListener('visibilitychange', () => {
+		if (document.visibilityState === 'hidden') lastHiddenAt = Date.now();
+	});
 	// notifyAppReady は起動の入口まで進んでから呼ぶ（confirmAppReady。launcher.js が呼ぶ）
 	// 前の起動で新しい版が notifyAppReady() を呼べずに戻された（プラグインが約 10 秒で最後に成功した版へ戻す）
 	try {
@@ -980,6 +994,7 @@ export async function startLiveUpdate(options) {
 	cleanupBundles();
 	window.setTimeout(() => checkForUpdate(), 3000);
 	appPlugin()?.addListener?.('appStateChange', ({ isActive }) => {
+		if (!isActive) lastHiddenAt = Date.now();
 		if (isActive) {
 			checkForUpdate();
 		} else if (localStorage.getItem(PENDING_RESET_KEY) === '1') {

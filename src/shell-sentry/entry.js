@@ -317,7 +317,9 @@ export function addOtaBreadcrumb({ message, data, level = 'info' }) {
  * どの版か（ota_version）・今の版（ota_from）・大きさの区分（ota_size）・失敗の回数（ota_failures）をタグに付ける。
  * 端末の空き容量・メモリは、ネイティブ経由の送信で Sentry の device コンテキスト（free_storage・free_memory・low_memory）に入る。
  * extra には取得の大きさ（files・bytes）・variant・端末に残っている版の数・直近の OTA の記録（ota_log。前のページの分も含む）を付ける。
- * 送りすぎの抑え（同じ段階・版・分類は 24 時間に 1 回、オフライン・裏での通信の失敗は送らない）は live-update.js 側で行う
+ * 送りすぎの抑え（同じ段階・版・分類は 24 時間に 1 回、オフライン・裏での通信の失敗は送らない）は live-update.js 側で行う。
+ * 2026-12-16 から、分類できない失敗（other）も裏に回っているときは送らず、取得の途中で一度でも裏に回った通信の失敗・時間切れ・other も送らない
+ * （MISSRIRICA-5G・5Q。Android は裏に回ったアプリの通信を止める。判定は ota-state.js の shouldSendOtaFailure）
  */
 export function reportOtaFailure({ stage, reason, tags = {}, extra = {} }) {
 	Sentry.withScope((scope) => {

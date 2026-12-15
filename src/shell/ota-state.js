@@ -413,15 +413,21 @@ export function classifyOtaError(error) {
 	return 'other';
 }
 
+// 端末の状態（オフライン・裏に回っている）で起きうる失敗の分類。容量・メモリ・整合性などは端末の状態によらず送る
+const DEVICE_STATE_REASONS = new Set(['network', 'timeout', 'cancelled', 'other']);
+
 /**
  * 失敗を Sentry にイベントとして送るか（パンくずにはいつも残す）。
- * 通信の失敗・時間切れ・取り消しは、端末がオフラインか裏に回っているときは送らない（端末の状態によるもので、直せない）
+ * 通信の失敗・時間切れ・取り消し・分類できない失敗（other）は、端末がオフラインか裏に回っているとき、
+ * または取得を始めてから失敗するまでの間に一度でも裏に回ったとき（hiddenDuring）は送らない（端末の状態によるもので、直せない）。
+ *   - other: Android は裏に回ったアプリの通信を止めるので、取得の途中で裏に回ると「Failed to download from: …/manifest」になる
+ *     （2026-12-16、MISSRIRICA-5G の (b)。visibility が hidden のイベントが 18 件中 4 件）
+ *   - hiddenDuring: 裏に回っている間は時間切れのタイマーも止まり、前面に戻った瞬間に「signal timed out」になる
+ *     （MISSRIRICA-5Q。/manifest を 20:37 に出して裏に回り、20:45 に前面に戻ったときに時間切れ。送る時点では visible だった）
  */
-export function shouldSendOtaFailure({ reason, online, visibilityState }) {
-	if (reason === 'network' || reason === 'timeout' || reason === 'cancelled') {
-		if (online === false || visibilityState === 'hidden') return false;
-	}
-	return true;
+export function shouldSendOtaFailure({ reason, online, visibilityState, hiddenDuring = false }) {
+	if (!DEVICE_STATE_REASONS.has(reason)) return true;
+	return !(online === false || visibilityState === 'hidden' || hiddenDuring === true);
 }
 
 /** 同じ失敗（段階・版・理由）を送る間隔 */

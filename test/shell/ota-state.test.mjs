@@ -229,6 +229,20 @@ test('通信の失敗は、オフライン・裏に回っているときは送�
 	assert.equal(shouldSendOtaFailure({ reason: 'not-ready', online: true, visibilityState: 'visible' }), true);
 });
 
+test('分類できない失敗（other）も裏に回っているときは送らず、取得の途中で裏に回った失敗も送らない（MISSRIRICA-5G・5Q）', () => {
+	// 5G の (b): Android で取得の途中に裏に回り「Failed to download from: …/manifest」
+	assert.equal(shouldSendOtaFailure({ reason: 'other', online: true, visibilityState: 'hidden' }), false);
+	assert.equal(shouldSendOtaFailure({ reason: 'other', online: true, visibilityState: 'visible' }), true);
+	// 5Q: 裏に回っている間に止まっていた時間切れが、前面に戻った瞬間に起きた
+	assert.equal(shouldSendOtaFailure({ reason: 'timeout', online: true, visibilityState: 'visible', hiddenDuring: true }), false);
+	assert.equal(shouldSendOtaFailure({ reason: 'other', online: true, visibilityState: 'visible', hiddenDuring: true }), false);
+	assert.equal(shouldSendOtaFailure({ reason: 'timeout', online: true, visibilityState: 'visible', hiddenDuring: false }), true);
+	// 容量・整合性・ロールバックは端末の状態によらず送る
+	assert.equal(shouldSendOtaFailure({ reason: 'disk', online: true, visibilityState: 'visible', hiddenDuring: true }), true);
+	assert.equal(shouldSendOtaFailure({ reason: 'integrity', online: true, visibilityState: 'hidden' }), true);
+	assert.equal(shouldSendOtaFailure({ reason: 'not-ready', online: true, visibilityState: 'hidden' }), true);
+});
+
 test('同じ失敗は 24 時間に 1 回まで・古い記録は捨てる', () => {
 	let slot = takeReportSlot({}, 'download|v2|disk', NOW);
 	assert.equal(slot.ok, true);
