@@ -26,6 +26,12 @@
 // バンドルはストアの版ごとに出す（プラグインは版の major.minor.patch がネイティブの版より小さいものを拒む）
 //
 // 注意: 管理 API は版の一覧・設定を読んでから書くので、このスクリプトを同時に 2 つ動かさないこと（運用は 1 人の前提）
+//
+// ファイルの配り先（manifest の download_url）は 1 本だけ: https://ririca-cdn.riinswork.space/files/<keyId>/<sha256>
+// （R2 のカスタムドメイン。ゾーン riinswork.space の Cache Rule で /files/* をエッジに 1 年キャッシュする。2026-12-16）。
+// 更新サーバー（Worker）の /files/<sha>?k= や r2.dev の公開 URL など、R2 から毎回取る経路では組まない
+// （キャッシュされず遅く、取得の後半で失敗しやすい。MISSRIRICA-5G の調査で判明）。--cdn・--no-cdn は廃止した。
+// 例外は --local（wrangler dev。手元には CDN が無いので Worker の /files を使う）だけ
 
 import { createCipheriv, createHash, privateEncrypt, constants } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
@@ -49,8 +55,6 @@ const { values: cli, positionals: positional } = parseArgs({
 		local: { type: 'boolean', default: false },
 		remote: { type: 'boolean', default: false },
 		server: { type: 'string' },
-		cdn: { type: 'string' },
-		'no-cdn': { type: 'boolean', default: false },
 		'key-dir': { type: 'string' },
 		promote: { type: 'boolean', default: false },
 		variants: { type: 'string' },
@@ -144,12 +148,23 @@ function serverUrl() {
 	return fail('送り先を --local（wrangler dev）か --remote（本番）か --server <URL> で指定してください');
 }
 
-function filesBaseUrl() {
-	if (flag('--no-cdn')) return null;
-	const cdn = value('--cdn') ?? process.env.OTA_CDN_URL;
-	if (cdn != null && cdn.trim() !== '') return cdn.trim().replace(/\/$/, '');
-	if (flag('--remote')) return PRODUCTION_CDN_URL;
-	return null;
+/** 手元の wrangler dev（http の localhost 系）か。ここだけは CDN が無いので Worker の /files を使う */
+const isLocalServer = (base) => {
+	try {
+		const { protocol, hostname } = new URL(base);
+		return protocol === 'http:' && (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]' || hostname.endsWith('.localhost'));
+	} catch {
+		return false;
+	}
+};
+
+/**
+ * manifest の download_url の組み立て方を決める。本番（と手元以外のサーバー）は必ず CDN（キャッシュされる 1 本）。
+ * R2 から毎回取る経路（Worker の /files?k=・r2.dev）で組める抜け道は作らない（先祖返りの防止）
+ */
+function fileUrlBuilder(base) {
+	if (isLocalServer(base)) return (keyId, sha) => `${base}/files/${sha}?k=${keyId}`;
+	return (keyId, sha) => `${PRODUCTION_CDN_URL}/files/${keyId}/${sha}`;
 }
 
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
@@ -289,10 +304,10 @@ async function findMissingHashes(keyId, allHashes) {
 	}
 }
 
-async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures }) {
+async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures }) {
 	const version = await decideVersion(native, dryRun);
 	if (!new RegExp(`^${native.replaceAll('.', '\\.')}\\+ota\\.\\d{8}\\.\\d{1,4}$`).test(version)) fail(`版名の形が違います: ${version}`);
-	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}${cdnBase != null ? `、CDN ${cdnBase}` : ''}）`);
+	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}、ファイル ${fileUrl(keys.keyId, '<sha256>')}）`);
 
 	// 1. 全 variant 入りの www を組む（ソースマップは --sentry 時だけ生成し、.ota/sourcemaps へ分けて出力）
 	const staging = join(otaDir, 'staging');
@@ -340,9 +355,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 			signedNow++;
 		}
 		files.set(sha, abs);
-		const downloadUrl = cdnBase != null
-			? `${cdnBase}/files/${keys.keyId}/${sha}`
-			: `${base}/files/${sha}?k=${keys.keyId}`;
+		const downloadUrl = fileUrl(keys.keyId, sha);
 		const entry = { file_name: path, file_hash: fileHash, download_url: downloadUrl, file_size: plain.length, sha };
 		(groups[group] ??= []).push(entry);
 		if (group !== 'shell') {
@@ -454,24 +467,32 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 		await admin('PUT', `/admin/parts/${part.sha}`, part.text, 'application/json');
 		uploadedParts.add(part.sha);
 	});
-	// CDN を使う公開では、版を登録する前に実ファイル 1 件で TLS・経路・CORS を確認する（壊れた CDN URL を全端末へ配らない）
-	if (cdnBase != null) {
+	// 本番の配り先（CDN）では、版を登録する前に実ファイル 1 件で TLS・経路・CORS・エッジのキャッシュを確かめる
+	// （壊れた URL や、キャッシュされない経路を全端末へ配らない）。cf-cache-status が DYNAMIC・BYPASS なら
+	// ゾーン riinswork.space の Cache Rule（ririca-cdn の /files/* を 1 年キャッシュ）が外れている
+	if (!isLocalServer(base)) {
 		const sampleSha = files.keys().next().value;
 		if (sampleSha != null) {
-			const probeUrl = `${cdnBase}/files/${keys.keyId}/${sampleSha}`;
+			const probeUrl = fileUrl(keys.keyId, sampleSha);
 			let probeRes;
 			try {
 				probeRes = await fetch(probeUrl, {
-					method: 'HEAD',
 					headers: { Origin: 'capacitor://localhost' },
 					signal: AbortSignal.timeout(15_000),
 				});
+				await probeRes.arrayBuffer();
 			} catch (err) {
-				fail(`CDN 事前疎通チェックに失敗しました（${probeUrl}）: ${String(err?.message ?? err)}`);
+				fail(`配り先（CDN）の確認に失敗しました（${probeUrl}）: ${String(err?.message ?? err)}`);
 			}
 			const acao = probeRes.headers.get('access-control-allow-origin');
 			if (!probeRes.ok || (acao !== '*' && acao !== 'capacitor://localhost')) {
-				fail(`CDN 事前疎通チェックに失敗しました（${probeUrl} → HTTP ${probeRes.status}, ACAO=${String(acao)}）。ドメイン・CORS を確認するか --no-cdn を指定してください`);
+				fail(`配り先（CDN）の確認に失敗しました（${probeUrl} → HTTP ${probeRes.status}, ACAO=${String(acao)}）。R2 のカスタムドメインと CORS を確かめてください`);
+			}
+			const cacheStatus = (probeRes.headers.get('cf-cache-status') ?? '').toUpperCase();
+			if (cacheStatus === '' || cacheStatus === 'DYNAMIC' || cacheStatus === 'BYPASS') {
+				fail(`配り先（CDN）がエッジでキャッシュされていません（${probeUrl} → cf-cache-status: ${cacheStatus || 'なし'}）。`
+					+ 'ゾーン riinswork.space の Cache Rule（ririca-cdn.riinswork.space の /files/* を Eligible for cache・Edge TTL 1 年）を確かめてください。'
+					+ 'R2 から毎回取る経路では配りません');
 			}
 		}
 	}
@@ -500,7 +521,7 @@ async function publishOneNative(native, { dryRun, base, cdnBase, keys, cache, ca
 async function publish() {
 	const dryRun = flag('--dry-run');
 	const base = serverUrl();
-	const cdnBase = filesBaseUrl();
+	const fileUrl = fileUrlBuilder(base);
 	const rawNatives = values('--native').flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
 	const natives = rawNatives.length > 0 ? rawNatives : [JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version];
 	for (const native of natives) {
@@ -517,7 +538,7 @@ async function publish() {
 	const sentryFailures = [];
 
 	for (const native of natives) {
-		await publishOneNative(native, { dryRun, base, cdnBase, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures });
+		await publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures });
 	}
 	if (sentryFailures.length > 0) {
 		fail(`一部の Sentry ソースマップのアップロードに失敗しました:\n${sentryFailures.join('\n')}`);

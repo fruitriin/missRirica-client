@@ -273,6 +273,16 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `script/ota-release-keys.json` に無ければ止まる（**開発用の鍵のままでは TestFlight に上げられない**）。
   `ota-publish.mjs` は鍵のディレクトリの公開鍵と capacitor.config.json の publicKey が違えば止まり、`--remote` では
   ota-release-keys.json に載った鍵しか使わない（`--plain` も使えない）
+- **ファイルの配り先は 1 本だけ**（2026-12-16）: manifest の download_url は `https://ririca-cdn.riinswork.space/files/<keyId>/<sha256>`
+  （R2 バケット missririca-updater のカスタムドメイン）。ゾーン riinswork.space の Cache Rule（`http_request_cache_settings`）で
+  `/files/*` をエッジに 1 年キャッシュし、4xx/5xx はキャッシュしない。ファイルの名前は中身の sha256 なので、キャッシュを消す必要はない。
+  - **R2 から毎回取る経路で配らない**。理由: キャッシュされず遅く、取得の後半で失敗しやすい（MISSRIRICA-5G の調査で、Cache Rule が無く
+    `cf-cache-status: DYNAMIC` だったと判明）。更新サーバーの `/files/<sha>?k=`・r2.dev の公開 URL（無効のまま）・`--cdn`／`--no-cdn`（廃止）は使わない
+  - `ota-publish.mjs` は本番では必ず CDN で組み、版を登録する前に実ファイル 1 件を GET して、CORS と `cf-cache-status`（DYNAMIC・BYPASS なら止まる）を確かめる。
+    Worker の `/files` で組むのは `--local`（wrangler dev）だけ
+  - 更新サーバーの `/files/<sha>?k=` は、2026-12-08 までに配った版（2.0.2・2.0.3 の `+ota.20261208.1` まで。download_url が workers.dev）の
+    manifest のための受け口として残している。古い版をすべて取り下げたら消してよい
+  - 確かめ方: `curl -s -D - -o /dev/null <download_url>` を 2 回実行し、2 回目が `cf-cache-status: HIT` になる（HEAD は常に DYNAMIC なので GET で見る）
 - **配信の手順**（管理 API は読んでから書くので、配信のスクリプトを同時に 2 つ動かさない）:
   - 管理 API のトークン（32 文字以上）と署名鍵は、既定の場所 `~/.keystores/missririca-ota/` から読む
     （`admin-token` と `ota-private.pem`・`ota-public.pem`・`ota-session.json`）。環境変数 `OTA_ADMIN_TOKEN`・`OTA_KEY_DIR`
@@ -291,7 +301,6 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   variant の起動の失敗（boot.js のエラー表示）では、救済画面に「アプリに同梱の版に戻す」も出る。
   配った版に問題があれば `withdraw <版名> --remote`（端末は前の版を取り直す。戻す先が無ければ裏に回ったときに同梱の版へ戻る）。
   KV は最終的整合性（最大 60 秒）のため、**`withdraw` の直後 60 秒間は同じ native 向けの `publish` / `promote` を重ねないこと**。
-  `--cdn`（R2 カスタムドメイン直配信）へ切り替える場合は、R2 バケット側に CORS 設定を入れ、実機の iOS・Android で OTA 取得を確かめてから有効にする。
   利用者側の逃げ道は 3 本指の診断の「同梱の版に戻す」
 - **緊急停止**: `config --pause --remote`（全端末への配信を止める。再開は `--resume`）
 - **ストアの更新のお知らせ**（2026-12-05）: `config --store ios:2.0.3 --remote`（Android は `android:2.0.3`）で、

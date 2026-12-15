@@ -9,7 +9,13 @@
 //        … シェル＋指定した variant のファイルだけの manifest（Capacitor Updater の download() に渡す形）。
 //          /check と同じ判定（緊急停止・審査中のビルド・channel・取り下げ）を通った版だけを返す
 //   GET  /files/<sha256>?k=<keyId>
-//        … manifest の download_url。中身は不変なので長くキャッシュしてよい
+//        … 古い版の manifest のための受け口（新しく配る版では使わない）。2026-12-08 までに配った版
+//          （2.0.2+ota.…20261208.1・2.0.3+ota.…20261208.1 まで）の download_url が
+//          https://missririca-updater.riinsworkspace.workers.dev/files/<sha>?k=<keyId> を指していて、production のまま残っている。
+//          ほかは手元の wrangler dev だけ。新しい版の download_url は R2 のカスタムドメイン
+//          https://ririca-cdn.riinswork.space/files/<keyId>/<sha256>（Cache Rule でエッジに 1 年キャッシュ）だけ。
+//          ここも Cache API で覚えるが、Worker の起動と R2 の読み出しが 1 ファイルずつ起きるので配り先にしない。
+//          古い版をすべて取り下げたら消してよい
 //   POST /capgo/updates
 //        … プラグインの updateUrl（getLatest 用）。手動モードでは使わないので、常に「新しい版なし」を返す
 //
@@ -241,6 +247,7 @@ async function handleManifest(request: Request, env: Env, ctx?: ExecutionContext
 	});
 }
 
+/** 古い版の manifest（workers.dev の /files?k=）と手元の wrangler dev のための受け口。新しく配る版では使わない（冒頭の説明） */
 async function handleFile(sha: string, request: Request, url: URL, env: Env, ctx?: ExecutionContext): Promise<Response> {
 	const keyId = url.searchParams.get('k') ?? 'plain';
 	if (!isSha256(sha) || !isKeyId(keyId)) return json(400, { error: 'bad_request' });

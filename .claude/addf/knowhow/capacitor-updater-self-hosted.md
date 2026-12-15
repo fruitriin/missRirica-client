@@ -1,7 +1,7 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-10
+last_verified: 2026-12-16
 depends_on:
   - file: .claude/addf/plans/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
@@ -104,6 +104,20 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - 更新サーバーの判定（緊急停止・審査中・channel）は **manifest を返す口にも**入れる。端末が保存した版名で直接 manifest を取りに来られるため
 - /check の応答は署名されていない。正規表現などの判定の表は署名済みのバンドルの中のものだけを使う
 - 開発用の公開鍵のままストアに出すと更新が届かないアプリになる。本番の鍵の指紋の一覧を持ち、fastlane で照合して止める
+
+### ファイルの配り先（2026-12-16、MISSRIRICA-5G の調査）
+- manifest の download_url は R2 のカスタムドメイン `https://ririca-cdn.riinswork.space/files/<keyId>/<sha256>` の 1 本だけにした。
+  **R2 のカスタムドメインは、Cache Rule が無いとキャッシュされない**（拡張子の無い `application/octet-stream` は既定のキャッシュ対象外で、
+  `cf-cache-status: DYNAMIC`・毎回 R2 から取る）。Plan 0020 で移行したあと 1 週間、この状態で配っていた
+- 直し方: ゾーンの `http_request_cache_settings` に `(http.host eq "ririca-cdn.riinswork.space" and starts_with(http.request.uri.path, "/files/"))` →
+  `cache: true`・`edge_ttl` override 1 年・`status_code_ttl` 400〜599 を -1（no-store）・`browser_ttl` respect_origin。
+  最初に 4xx の除外を付けずに入れたら、存在しないハッシュの 404 が MISS（＝保存）になった。ファイルが上がる前に誰かが取りに来ると、
+  その 404 が 1 年残るので、4xx/5xx は必ず外す（`cf cache purge --zone <ゾーン> --force --body '{"files":[...]}'` で消せる）
+- 確かめるときは GET を 2 回（2 回目が HIT）。HEAD は Cache Rule があっても DYNAMIC のまま
+- Worker の `/files` は Cache API で覚えるので 2 回目から HIT になるが、取得のたびに Worker が起動する（1 更新で数千回）ので配り先にしない。
+  workers.dev の `/files?k=` を指す古い版（2.0.2・2.0.3 の 12-08 まで）のためだけに受け口を残している
+- `ota-publish.mjs` は本番では CDN でしか組めない（`--cdn`・`--no-cdn` は廃止）。版を登録する前に 1 ファイルを GET し、
+  `cf-cache-status` が DYNAMIC・BYPASS なら止まる（Cache Rule が外れたときの先祖返りの防止）
 
 ## 注意点・落とし穴
 - `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う（本実装では受け入れ、

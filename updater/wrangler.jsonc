@@ -11,7 +11,10 @@
 	// 注: limits.cpu_ms は Workers Paid プラン専用のため Free プラン互換で指定しない（現行の既定上限で稼働中）
 	// カスタムドメイン移行（Plan 0020 Phase 3。既存 *.workers.dev も併設して無停止移行）:
 	//   - API: ririca.riinswork.space（/check, /manifest, /files/*, /admin/*, /capgo/*, /health）
-	//   - 暗号化ファイル配信: ririca-cdn.riinswork.space（R2 カスタムドメイン直結・Worker 起動 0 回）
+	//   - 暗号化ファイル配信: ririca-cdn.riinswork.space（R2 カスタムドメイン・Worker 起動 0 回）。新しい版の download_url はここだけ。
+	//     ゾーン riinswork.space の Cache Rule（http_request_cache_settings）で /files/* をエッジに 1 年キャッシュし、
+	//     4xx/5xx はキャッシュしない（2026-12-16）。Cache Rule が無いと cf-cache-status: DYNAMIC で毎回 R2 から取る。
+	//     r2.dev の公開 URL は無効のまま（キャッシュされないので使わない）。Worker の /files は古い版の manifest 用の受け口
 	"workers_dev": true,
 	"routes": [
 		{ "pattern": "ririca.riinswork.space", "custom_domain": true }
