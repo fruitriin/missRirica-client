@@ -5,7 +5,7 @@
 		{
 			"flavor": "io",
 			"base": "io/main",
-			"notes": "統合後に io 独自のメール登録必須バナー（ui/_common_/announcements.vue）を MiAuth・手動トークンで出さない手直しコミット（a4690fd0c1 等）を旧 ririca-main-io から cherry-pick し直すこと（/api/i に email が含まれず常に未登録に見えるため）"
+			"notes": "統合後に io 独自のメール登録必須バナー（ui/_common_/announcements.vue）を MiAuth・手動トークンで出さない手直しコミット（a4690fd0c1 等）を旧 ririca-main-io から cherry-pick し直すこと（/api/i に email が含まれず常に未登録に見えるため）。続けて、standalone 配信ではタイムラインのストリームに minimize を送らない手直しコミット（components/MkStreamingNotesTimeline.vue、ブランチ ririca-io/no-minimize-standalone の先頭 e77cf96c16）も cherry-pick し直すこと（軽量通知ではノートごとに /notes/<id>.json をネイティブ通信で取り、デッキで iOS が詰まるため）"
 		},
 		{ "flavor": "tempura", "base": "tempura/master" },
 		{ "flavor": "taiyme", "base": "taiyme/develop" },
