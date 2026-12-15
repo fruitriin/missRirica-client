@@ -1,3 +1,5 @@
 /* Info.plist の用途の文言（日本語）。英語は Info.plist 本体にある */
 "NSCameraUsageDescription" = "投稿に添付する写真や動画の撮影と、QR コードの読み取りにカメラを使います。";
 "NSMicrophoneUsageDescription" = "投稿に添付する動画を撮影するときに、音声を録音するためにマイクを使います。";
+"NSPhotoLibraryAddUsageDescription" = "保存を選んだ画像や動画を、写真ライブラリに保存します。";
+"NSPhotoLibraryUsageDescription" = "投稿に添付する写真や動画を、写真ライブラリから選びます。";

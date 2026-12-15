@@ -35,6 +35,10 @@
     <string>MissRirica uses the camera to take photos and videos to attach to your posts, and to scan QR codes.</string>
     <key>NSMicrophoneUsageDescription</key>
     <string>MissRirica uses the microphone to record audio when you take a video to attach to your posts.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>MissRirica saves images and videos to your photo library when you choose to save them.</string>
+    <key>NSPhotoLibraryUsageDescription</key>
+    <string>MissRirica uses your photo library to choose photos and videos to attach to your posts.</string>
     <key>NSAppTransportSecurity</key>
     <dict>
       <key>NSAllowsLocalNetworking</key>
