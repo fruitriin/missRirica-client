@@ -188,8 +188,8 @@ test('控えの書き込みを捨ててよいか: localStorage の idbfallback::
 	// localStorage 以外（sessionStorage など）
 	assert.equal(shouldDropFallbackWrite({ storage: {}, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis`, error: quota }), false);
 	assert.equal(shouldDropFallbackWrite({ storage: ls, target: null, key: `${IDB_FALLBACK_PREFIX}emojis`, error: quota }), false);
-	// 容量超過以外のエラー
-	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis`, error: new TypeError('x') }), false);
+	// 容量超過でなくても捨てる（控えは常に書かない）
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis` }), true);
 });
 
 test('setItem の包み: idbfallback:: の控えが書けなければ投げずに古い値を消し、ほかは今までどおり投げる', () => {
@@ -201,31 +201,42 @@ test('setItem の包み: idbfallback:: の控えが書けなければ投げず�
 	// 二重には包まない
 	assert.equal(wrapStorageSetItemForFallback(FakeStorage.prototype, () => local, () => {}), false);
 
-	// 収まる書き込みはそのまま
-	local.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'small');
-	assert.equal(local.getItem(`${IDB_FALLBACK_PREFIX}emojis`), 'small');
+	// ほかのキーの収まる書き込みはそのまま
+	local.setItem('account', 'small');
+	assert.equal(local.getItem('account'), 'small');
 
-	// 控えが容量超過: 投げず、古い値を消して知らせる
+	// 控えは収まる大きさでも書かない
+	local.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'small');
+	assert.equal(local.getItem(`${IDB_FALLBACK_PREFIX}emojis`), null);
+
+	// 控えが容量超過でも投げない
 	const big = 'x'.repeat(200);
 	assert.doesNotThrow(() => local.setItem(`${IDB_FALLBACK_PREFIX}emojis`, big));
 	assert.equal(local.getItem(`${IDB_FALLBACK_PREFIX}emojis`), null);
-	assert.deepEqual(drops, [{ key: `${IDB_FALLBACK_PREFIX}emojis`, chars: 200, removed: true }]);
+	assert.deepEqual(drops, [
+		{ key: `${IDB_FALLBACK_PREFIX}emojis`, chars: 5, removed: true },
+		{ key: `${IDB_FALLBACK_PREFIX}emojis`, chars: 200, removed: true },
+	]);
 
 	// ほかのキーの容量超過は投げる
 	assert.throws(() => local.setItem('account', big), (e) => e.name === 'QuotaExceededError');
 	// this が localStorage 以外（sessionStorage）なら、idbfallback:: のキーでも素通しで投げる
 	assert.throws(() => session.setItem(`${IDB_FALLBACK_PREFIX}emojis`, big), (e) => e.name === 'QuotaExceededError');
-	assert.equal(drops.length, 1);
+	assert.equal(drops.length, 2);
+	// sessionStorage には控えも書ける（包みの対象外）
+	session.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'small');
+	assert.equal(session.getItem(`${IDB_FALLBACK_PREFIX}emojis`), 'small');
 });
 
-test('setItem の包み: 容量超過以外のエラーは投げる・知らせる関数が投げても書き込みは例外にしない', () => {
+test('setItem の包み: ほかのキーのエラーは投げる・知らせる関数が投げても控えの書き込みは例外にしない', () => {
 	class BrokenStorage {
 		setItem() { throw new TypeError('broken'); }
 		removeItem() {}
 	}
 	const target = new BrokenStorage();
 	wrapStorageSetItemForFallback(BrokenStorage.prototype, () => target, () => {});
-	assert.throws(() => target.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'v'), TypeError);
+	assert.throws(() => target.setItem('account', 'v'), TypeError);
+	assert.doesNotThrow(() => target.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'v'));
 
 	const FakeStorage = makeQuotaStorageClass();
 	const local = new FakeStorage(10);
@@ -233,11 +244,11 @@ test('setItem の包み: 容量超過以外のエラーは投げる・知らせ�
 	assert.doesNotThrow(() => local.setItem(`${IDB_FALLBACK_PREFIX}accounts`, 'x'.repeat(50)));
 });
 
-test('詳細の 1 行: 控えを省いた回数も書く', () => {
+test('詳細の 1 行: 書かなかった控えの回数も書く', () => {
 	assert.equal(
 		describeStorageFull({ quotaExceeded: false, fallback: { count: 0, chars: 0 }, dropped: { count: 3, chars: 1024 } }),
-		'localStorage の容量超過: 控えだけ / 書けなかった idbfallback:: の控えを省いた: 3 回・累計 約 2 KB',
+		'localStorage の容量超過: いいえ / 書かなかった idbfallback:: の控え: 3 回・累計 約 2 KB',
 	);
 	assert.equal(describeStorageFull({ quotaExceeded: false, fallback: { count: 0, chars: 0 }, dropped: { count: 0, chars: 0 } }), 'localStorage の容量超過: いいえ');
-	assert.match(describeStorageFull({ quotaExceeded: true, fallback: { count: 1, chars: 0 }, dropped: { count: 1, chars: 512 } }), /控えを省いた: 1 回・累計 約 1 KB/);
+	assert.match(describeStorageFull({ quotaExceeded: true, fallback: { count: 1, chars: 0 }, dropped: { count: 1, chars: 512 } }), /書かなかった idbfallback:: の控え: 1 回・累計 約 1 KB/);
 });

@@ -155,10 +155,10 @@ export function stripIdbFallbackFromProfile(data) {
 export function describeStorageFull({ quotaExceeded, fallback, removed = null, reloaded = false, dropped = null }) {
 	const kb = (chars) => Math.round((chars * 2) / 1024);
 	const droppedText = dropped != null && dropped.count > 0
-		? `書けなかった idbfallback:: の控えを省いた: ${dropped.count} 回・累計 約 ${kb(dropped.chars)} KB`
+		? `書かなかった idbfallback:: の控え: ${dropped.count} 回・累計 約 ${kb(dropped.chars)} KB`
 		: null;
 	if (!quotaExceeded) {
-		return droppedText == null ? 'localStorage の容量超過: いいえ' : `localStorage の容量超過: 控えだけ / ${droppedText}`;
+		return droppedText == null ? 'localStorage の容量超過: いいえ' : `localStorage の容量超過: いいえ / ${droppedText}`;
 	}
 	const parts = [`localStorage の容量超過: はい（IndexedDB が使えず localStorage が容量超過。idbfallback:: のキー ${fallback.count} 件・約 ${kb(fallback.chars)} KB）`];
 	if (removed != null) parts.push(`消したキー ${removed.count} 件`);
@@ -168,27 +168,28 @@ export function describeStorageFull({ quotaExceeded, fallback, removed = null, r
 }
 
 /**
- * `Storage.prototype.setItem` の包みで、書き込みの失敗を捨ててよいか（2026-12-16、MISSRIRICA-6S・6R）。
- * 捨てるのは、localStorage（target）への `idbfallback::` のキーの書き込みが容量超過で失敗したときだけ。
- * `idbfallback::` は IndexedDB が使えなかった間の控えで、書けなくても画面はメモリ上の値で動く
- * （Misskey の画面の custom-emojis.ts は await しないまま `set('emojis', …)` を呼ぶので、投げると起動失敗になる）。
- * ほかのキー・sessionStorage・容量超過以外のエラーは、今までどおり投げる
+ * `Storage.prototype.setItem` の包みで、書き込みを捨てる（書かない）か（2026-12-16、MISSRIRICA-6S・6R）。
+ * 捨てるのは、localStorage（target）への `idbfallback::` のキーの書き込みすべて（容量超過かどうかによらない。2026-12-16 オーナー判断）。
+ * `idbfallback::` は、Misskey の画面の idb-proxy.ts が IndexedDB を使えないとき（Firefox のプライベートモードなどのための仕組み）に
+ * localStorage へ書く控え。MissRirica で IndexedDB が使えないのは iOS の裏での起動などの一時的な状態で、次に IndexedDB が使える
+ * 起動では画面は IndexedDB を読むので、控えは読まれずに localStorage を圧迫するだけ（絵文字の一覧は 3.5MB になるサーバーもあり、
+ * それ 1 本で容量を超えて起動に失敗した）。書かなくても画面はメモリ上の値で動き、絵文字の一覧は次の取得でサーバーから取り直す。
+ * fork の idb-proxy.ts を直すと全 variant の作り直しになるので、シェルで塞ぐ。ほかのキー・sessionStorage は素通し
  */
-export function shouldDropFallbackWrite({ storage, target, key, error }) {
+export function shouldDropFallbackWrite({ storage, target, key }) {
 	if (target == null || storage !== target) return false;
-	if (!String(key).startsWith(IDB_FALLBACK_PREFIX)) return false;
-	return isQuotaExceededError(error);
+	return String(key).startsWith(IDB_FALLBACK_PREFIX);
 }
 
 /** 包んだ setItem に付ける印（二重に包まないため） */
 const FALLBACK_GUARD_MARK = '__riricaFallbackGuard';
 
 /**
- * Storage の prototype の setItem を包み、`idbfallback::` の控えが容量超過で書けないときは例外を投げずに戻る
- * （shouldDropFallbackWrite）。そのときは同じキーの古い値を消し、onDrop に知らせる。
+ * Storage の prototype の setItem を包み、`idbfallback::` の控えは書かずに戻る（shouldDropFallbackWrite）。
+ * そのときは同じキーの古い値（包む前に書かれた控え）を消し、onDrop に知らせる。
  * 古い値を消すのは、控えをキャッシュとして扱うため: idb-proxy の利用者は custom-emojis.ts（絵文字の一覧）・pizzax.ts（設定）・
- * get-account-from-id.ts（アカウントの情報）で、どれも IndexedDB が使える起動では IndexedDB の値が正。書けなかった新しい値の代わりに
- * 古い控えが次の IndexedDB の使えない起動で読まれるより、無いほうが（サーバーから取り直す・IndexedDB の値に戻る）よいと判断した
+ * get-account-from-id.ts（アカウントの情報）で、どれも IndexedDB が使える起動では IndexedDB の値が正。古い控えが
+ * 次の IndexedDB の使えない起動で読まれるより、無いほうが（サーバーから取り直す・IndexedDB の値に戻る）よいと判断した
  * `localStorage.setItem = …` への代入は Storage では値の保存になりうるので、prototype に defineProperty で置く。
  * 二重に包まない（包んだ関数に印を付ける）
  * @param {object} proto Storage.prototype（テストでは Storage の形のクラスの prototype）
@@ -201,22 +202,18 @@ export function wrapStorageSetItemForFallback(proto, getTarget, onDrop) {
 	if (typeof original !== 'function' || original[FALLBACK_GUARD_MARK] === true) return false;
 	const removeItem = proto.removeItem;
 	const setItem = function setItem(key, value) {
+		let target = null;
+		try { target = getTarget(); } catch { /* 読めなければ包みの対象外 */ }
+		if (!shouldDropFallbackWrite({ storage: this, target, key })) return original.call(this, key, value);
+		let removed = false;
 		try {
-			return original.call(this, key, value);
-		} catch (error) {
-			let target = null;
-			try { target = getTarget(); } catch { /* 読めなければ包みの対象外 */ }
-			if (!shouldDropFallbackWrite({ storage: this, target, key, error })) throw error;
-			let removed = false;
-			try {
-				removeItem.call(this, key);
-				removed = true;
-			} catch { /* 消せなくても投げない */ }
-			try {
-				onDrop?.({ key: String(key), chars: value == null ? 0 : String(value).length, removed });
-			} catch { /* 知らせられなくても投げない */ }
-			return undefined;
-		}
+			removeItem.call(this, key);
+			removed = true;
+		} catch { /* 消せなくても投げない */ }
+		try {
+			onDrop?.({ key: String(key), chars: value == null ? 0 : String(value).length, removed });
+		} catch { /* 知らせられなくても投げない */ }
+		return undefined;
 	};
 	Object.defineProperty(setItem, FALLBACK_GUARD_MARK, { value: true });
 	const descriptor = Object.getOwnPropertyDescriptor(proto, 'setItem');

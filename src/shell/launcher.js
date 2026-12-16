@@ -1024,9 +1024,9 @@ const permissionHint = createPermissionHint();
 	}
 }
 
-// IndexedDB の代わりに localStorage に書く控え（idbfallback::）が容量超過で書けなくても、例外にしない（2026-12-16、MISSRIRICA-6S・6R。
-// 判定は storage-full.js の shouldDropFallbackWrite）。Misskey の画面の custom-emojis.ts は await しないまま
-// `set('emojis', …)`（3.5MB になるサーバーもある）を呼ぶので、投げると boot.js が unhandledrejection で起動失敗にする。
+// IndexedDB の代わりに localStorage に書く控え（idbfallback::）は書かない（2026-12-16、MISSRIRICA-6S・6R。オーナー判断で容量超過のときだけでなく
+// 常に。理由と判定は storage-full.js の shouldDropFallbackWrite）。Misskey の画面の custom-emojis.ts は await しないまま
+// `set('emojis', …)`（3.5MB になるサーバーもある）を呼び、容量超過で投げると boot.js が unhandledrejection で起動失敗にしていた。
 // 控えが残らないだけで、画面はメモリ上の値で動く。boot.js を差し込む前（このモジュールの読み込み時）に包む。
 // fallbackWritesDropped は省いた回数と累計の大きさ（救済画面の詳細に使う）。
 // それでも起動できない形（ほかのキーの書き込みが、前に残った控えのせいで容量超過になる）は、noteBootStorageFull の読み直しが受け持つ
@@ -1039,11 +1039,11 @@ try {
 		// パンくずはキーごとに 1 回だけ（絵文字の一覧の更新のたびに積まない）
 		if (fallbackDropBreadcrumbKeys.has(key)) return;
 		fallbackDropBreadcrumbKeys.add(key);
-		console.warn(`[storage] localStorage の容量超過で ${key} を書けなかったため、控えを残さずに続けます`);
+		console.warn(`[storage] IndexedDB が使えず ${key} を localStorage に書こうとしたため、控えを残さずに続けます`);
 		startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
 			category: 'storage',
 			level: 'warning',
-			message: 'localStorage の容量超過で idbfallback:: の控えを書けなかった。例外にせず続ける',
+			message: 'IndexedDB が使えず idbfallback:: の控えを localStorage に書こうとした。書かずに続ける',
 			data: { key, kb: Math.round((chars * 2) / 1024), removedOld: removed },
 		})).catch(() => {});
 	});
