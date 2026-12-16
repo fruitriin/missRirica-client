@@ -21,6 +21,7 @@ import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
+import { shareHandoff } from './share-dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
@@ -1576,10 +1577,17 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			},
 			// 共有の受け渡し（fork の utility/standalone-share.ts が起動時に一度だけ呼ぶ）。
 			// routeShare が置いた共有の内容（URLSearchParams の文字列）を渡し、今の画面の上で投稿ダイアログを開いてもらう
+			// 書きかけ（本家の drafts）が残っていると、投稿ダイアログを開いた直後に本家がそれで本文・添付を上書きし、
+			// アップロード済みの画像が消える（2026-12-16、iOS 実機）。そのときは渡さず、書きかけを読まない /share ページで開く（share-dialog.js）
 			takePendingShare() {
 				const query = sessionStorage.getItem(SHARE_DIALOG_KEY);
 				sessionStorage.removeItem(SHARE_DIALOG_KEY);
-				return query;
+				const handoff = shareHandoff(localStorage, account?.id, query);
+				if ('redirect' in handoff) {
+					location.href = handoff.redirect;
+					return null;
+				}
+				return handoff.give;
 			},
 			switchAccount(id) {
 				if (!loadAccounts().some((a) => a.id === id)) return false;
