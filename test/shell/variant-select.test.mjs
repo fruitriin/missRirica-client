@@ -328,6 +328,13 @@ test('2026-12-14: io の新しい版（サーバー io.3v・io/main mhq.3v）も
 	assert.equal(sameServerVersion('2026.7.0-io.3v-205d83aa94', '2026.7.0-mhq.3u'), false);
 });
 
+test('2026-12-16: io の新しい版（サーバー io.3w・io/main mhq.3w）も io を選び、同じ版として扱う', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	assert.equal(recommendVariant('2026.7.0-io.3w-c5ba2aad8a', table.rules, ALL), 'io');
+	assert.equal(sameServerVersion('2026.7.0-io.3w-c5ba2aad8a', '2026.7.0-mhq.3w'), true);
+	assert.equal(sameServerVersion('2026.7.0-io.3w-c5ba2aad8a', '2026.7.0-mhq.3v'), false);
+});
+
 test('2026-12-14: azkey（azuki774/azkey）の版の文字列で azkey を選ぶ', async () => {
 	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
 	const names = [...ALL, '2025.12.2', '2026.12.0', 'mogestudio', 'azkey'];
