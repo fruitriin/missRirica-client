@@ -1274,3 +1274,10 @@ OTA 2.0.4+ota.20261216.2・2.0.3+ota.20261216.2・2.0.5+ota.20261216.1（product
 **次の自分へ**: 承認後、公開の直前に `config --remote --unhold ios:30` → `asc versions release` → App Store のページが 2.0.5 になったら `--store ios:2.0.5`。Android の次のビルドは package.json が 2.0.5 なので、Android も 2.0.5 にそろえるか決める。
 古い経路を含むブランチ（spike/live-update 未マージ・feat/live-update・feat/share-timeline・release/2.0.4 はマージ済み）の削除はオーナー判断。Sentry のアーカイブ（5A・4F・56/6M・6N・6C・6E・44・67・6P・5P・6B・6J）は未実施。
 **気になっていること**: rolldown 1.0〜1.1 の variant（2026.5.4・2026.6.0・2026.7.0・nijimiss）もマップが粗い。tempura の MiAuth は下見の前に押すと標準の権限だけ
+
+##### 2026-12-16 — Sentry 14 件（監視セッション経由）・6S/6R の容量超過の救済
+**やったこと**: 14 件のうち 12 件は今朝のチェックで対応済み（6D・6F・6G は解決、67 は OTA を取り込んでいない端末、6P・6B・6J は .20261216.2 で修正、6E・6C・6N・6M・6K はアーカイブ候補）。MISTEMS は .127 のまま。
+新規の 6S・6R は同じ起動: iPhone 2.0.3+ota.20261216.2・yodangang.express（CherryPick 4.17.0、2026.12.0 の画面）で、裏での起動で IndexedDB が使えず idb-proxy.ts が localStorage（idbfallback::）に切り替え、絵文字の一覧 3.5MB で QuotaExceededError。
+サブエージェントが救済を実装（2.0 7aace8fc97・ota 8780138406。src/shell/storage-full.js、idbfallback:: を消して 1 回だけ読み直す・救えたら送らない・原因 storage-full・退避プロファイルから idbfallback:: を外す）。テスト 341 / 288、lint OK、レビュー High 1 件は対応済み。
+**次の自分へ**: オーナーの了承後に build:shell → OTA（2.0 から --native 2.0.4 と 2.0.5、worktree から --native 2.0.3）。2.0.5 は審査中で hold（ios:30）なので配っても審査の端末には届かない。
+**気になっていること**: 実機で未確認。シェルの unhandledrejection が Sentry より先に動く前提で 6S の生のイベントを落としている
