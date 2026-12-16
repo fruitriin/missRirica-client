@@ -70,3 +70,23 @@ test('type を変えられなくても投げない', () => {
 	Object.defineProperty(session, 'type', { get: () => 'auto', set: () => { throw new Error('read only'); }, enumerable: true });
 	assert.doesNotThrow(() => installAmbientAudioSession({ audioSession: session }, fakeDoc()));
 });
+
+test('再生中の要素がページから外れて止まったとき（イベントが document に届かない）も ambient に戻す', () => {
+	const nav = { audioSession: { type: 'auto' } };
+	const doc = fakeDoc();
+	installAmbientAudioSession(nav, doc);
+	const own = {};
+	const v = media({ addEventListener(type, fn) { (own[type] ??= []).push(fn); } });
+	doc.fire('play', v);
+	assert.equal(nav.audioSession.type, MEDIA);
+	// ライトボックスを閉じた: 要素が外れ、pause は要素にだけ届く
+	v.isConnected = false;
+	v.paused = true;
+	for (const fn of own.pause ?? []) fn({ type: 'pause', target: v });
+	assert.equal(nav.audioSession.type, AMBIENT);
+	// 聞き手は 1 回だけ付ける（同じ要素をもう一度再生しても増えない）
+	v.isConnected = true;
+	v.paused = false;
+	doc.fire('play', v);
+	assert.equal((own.pause ?? []).length, 1);
+});
