@@ -1297,3 +1297,6 @@ OTA 2.0.4+ota.20261216.4・2.0.5+ota.20261216.3・2.0.3+ota.20261216.4。WKWebVi
 MISTEMS の開発セッション（[misskey]登録用メールの拒否…、mistems-main）に症状・原因・直し方を SendMessage で共有（オーナーの依頼）。OTA はオーナーの了承待ち
 **追記（12-16 昼・8）**: オーナー報告「iOS で写真を共有すると、アップロード 100% のあと投稿画面が開くが画像が付いていない」。原因は 2.0.4 の share-timeline: fork の standalone-share.ts が os.post を instant なしで開き、MkPostForm の書きかけ（localStorage drafts の note:<id>）の復元が initialFiles を空で上書きする。/share（instant）では起きないので 2.0.3 は影響なし。
 シェルの迂回（書きかけがあれば /share へ移す、e655a780e5、src/shell/share-dialog.js）。恒久策は fork で os.post に instant: true（全 variant の作り直しが要る）。OTA はオーナーの了承待ち（動画の 2 修正と一緒に 2.0.4・2.0.5）。dev1 の pushtest01 に検証用 1px 画像が残っている
+**追記（12-16 夕）**: Sentry チェック（オーナー「何か見つかれば一緒に出したい」）。6T（io.3w、56 回）→ io を io/main 3434775201（mhq.3w）で作り直し、手直し 3 本を積み直し（ririca-main-io 6019979b15、base-io 3434775201、2.0 b580450・ota c15b420）。build:shell 済み（io だけ更新）。
+フィルタ案（オーナーの了承待ち）: 2G NOT_REACTED を ALREADY_* と同じ扱いに、6W ap/show の REQUEST_FAILED。6Y・6Z は areionskey（v10 系）でアーカイブ候補。6X（io の APP_IMPORT、1 台）は観察。
+懸念: misskey.io が動かすのは io/io ブランチ（io/main と 266 コミット差、frontend に io-feedback・managed-ad など）。io/main ベースのままでよいかはオーナー判断
