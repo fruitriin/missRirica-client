@@ -96,6 +96,7 @@ import {
 import { describeFailure } from './failure-format.js';
 import { miauthPermissionsFor } from './miauth-permissions.js';
 import { singleFlight } from './single-flight.js';
+import { installAmbientAudioSession } from './audio-session.js';
 
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
@@ -1023,6 +1024,14 @@ const permissionHint = createPermissionHint();
 		};
 	}
 }
+// iOS で Misskey の効果音がほかのアプリの音楽を止めないよう、音の種類を 'ambient' にする（audio-session.js。2026-12-16 利用者の報告）。
+// boot.js より前（効果音の AudioContext が作られる前）に入れる
+try {
+	installAmbientAudioSession(window.navigator, document);
+} catch (error) {
+	console.warn('[audio] 音の種類を設定できませんでした', error);
+}
+
 
 // IndexedDB の代わりに localStorage に書く控え（idbfallback::）は書かない（2026-12-16、MISSRIRICA-6S・6R。オーナー判断で容量超過のときだけでなく
 // 常に。理由と判定は storage-full.js の shouldDropFallbackWrite）。Misskey の画面の custom-emojis.ts は await しないまま
