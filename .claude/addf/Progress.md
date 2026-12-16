@@ -1282,3 +1282,4 @@ OTA 2.0.4+ota.20261216.2・2.0.3+ota.20261216.2・2.0.5+ota.20261216.1（product
 **次の自分へ**: オーナーの了承後に build:shell → OTA（2.0 から --native 2.0.4 と 2.0.5、worktree から --native 2.0.3）。2.0.5 は審査中で hold（ios:30）なので配っても審査の端末には届かない。
 **気になっていること**: 実機で未確認。シェルの unhandledrejection が Sentry より先に動く前提で 6S の生のイベントを落としている
 **追記（12-16 昼）**: 利用者の報告（misskey.systems/notes/aut2ebwih6、crafters.aosankaku.net は iconUrl なし）で、画面がアイコンの代わりに出す /favicon.ico がアプリのオリジンに行って出ていなかった → 画像の救済に /favicon.ico を足した（2.0 fe0a9e3f41・ota e2aa29ee2c）。救済画面のスクリーンショットは .playwright-mcp/rescue-closed.png・rescue-open.png（Web、entry チャンクを route で壊して出した）。OTA は 6S/6R の修正と一緒にオーナーの了承待ち
+**追記（12-16 昼・2）**: オーナー「customEmoji だけ消せないか、全体を消さずに済むならそのほうがはるかに良い」→ 案 1（控えを書けなくても止めない）を採用。Storage.prototype.setItem を包み、localStorage の idbfallback:: の容量超過は古い値を消して投げずに戻る（2.0 0da41d5c5d・ota 7add12529f）。救済画面は起動中に容量超過を見たときだけ「絵文字の一覧などの一時的な保存データを消して開き直す」を主に、「すべて消す」を副に。スクリーンショット .playwright-mcp/rescue-storage-full.png。WebKit では未確認。OTA はオーナーの了承待ち
