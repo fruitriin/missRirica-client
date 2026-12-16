@@ -27,11 +27,14 @@ export function isAudibleMedia(el) {
 
 /**
  * 音の種類を 'ambient' にし、音の出る動画・音声の再生中だけ 'auto' にする。
+ * 効果音（Web Audio の AudioBufferSourceNode）を鳴らす直前にも、ページの動画・音声を数え直して決め直す。
+ * イベントを取りこぼしても（閉じ方・Misskey の画面の作りによらず）、動画が鳴っていなければ効果音は必ず 'ambient' で鳴る。
  * @param {object} nav navigator（audioSession を持つもの）
- * @param {object} doc document（イベントを capture で受ける）
+ * @param {object} doc document（イベントを capture で受ける。querySelectorAll で動画・音声を数え直す）
+ * @param {object} [win] window（AudioBufferSourceNode の start を包む。無ければ包まない）
  * @returns {boolean} 入れたら true（audioSession が無ければ false）
  */
-export function installAmbientAudioSession(nav, doc) {
+export function installAmbientAudioSession(nav, doc, win = null) {
 	const session = nav?.audioSession;
 	if (session == null || !('type' in session) || doc?.addEventListener == null) return false;
 	const playing = new Set();
@@ -61,6 +64,43 @@ export function installAmbientAudioSession(nav, doc) {
 		apply();
 	};
 	for (const type of MEDIA_EVENTS) doc.addEventListener(type, onMediaEvent, true);
+	// ページの動画・音声を数え直す（イベントを取りこぼした分を拾い、外れた・止まった要素を落とす）
+	const recheck = () => {
+		try {
+			for (const el of doc.querySelectorAll?.('video, audio') ?? []) {
+				if (isAudibleMedia(el)) playing.add(el);
+			}
+		} catch { /* 数え直せなければイベントの記録だけで決める */ }
+		apply();
+	};
+	wrapSourceStart(win, recheck);
 	apply();
+	return true;
+}
+
+/** 包んだ start に付ける印（二重に包まないため） */
+const START_GUARD_MARK = '__riricaAmbientStart';
+
+/**
+ * AudioBufferSourceNode の start を包み、鳴らす直前に beforeStart を呼ぶ（音の種類を決め直す）。
+ * start は AudioBufferSourceNode.prototype か、その親（AudioScheduledSourceNode.prototype）にある
+ */
+export function wrapSourceStart(win, beforeStart) {
+	let proto = win?.AudioBufferSourceNode?.prototype ?? null;
+	while (proto != null && !Object.prototype.hasOwnProperty.call(proto, 'start')) proto = Object.getPrototypeOf(proto);
+	const original = proto?.start;
+	if (typeof original !== 'function' || original[START_GUARD_MARK] === true) return false;
+	const start = function start(...args) {
+		try { beforeStart(); } catch { /* 決め直せなくても鳴らす */ }
+		return original.apply(this, args);
+	};
+	Object.defineProperty(start, START_GUARD_MARK, { value: true });
+	const descriptor = Object.getOwnPropertyDescriptor(proto, 'start');
+	Object.defineProperty(proto, 'start', {
+		value: start,
+		writable: descriptor?.writable ?? true,
+		enumerable: descriptor?.enumerable ?? true,
+		configurable: descriptor?.configurable ?? true,
+	});
 	return true;
 }

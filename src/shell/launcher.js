@@ -1027,7 +1027,7 @@ const permissionHint = createPermissionHint();
 // iOS で Misskey の効果音がほかのアプリの音楽を止めないよう、音の種類を 'ambient' にする（audio-session.js。2026-12-16 利用者の報告）。
 // boot.js より前（効果音の AudioContext が作られる前）に入れる
 try {
-	installAmbientAudioSession(window.navigator, document);
+	installAmbientAudioSession(window.navigator, document, window);
 } catch (error) {
 	console.warn('[audio] 音の種類を設定できませんでした', error);
 }

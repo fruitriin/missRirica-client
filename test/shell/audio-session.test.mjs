@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { installAmbientAudioSession, isAudibleMedia, AMBIENT, MEDIA } from '../../src/shell/audio-session.js';
+import { installAmbientAudioSession, isAudibleMedia, wrapSourceStart, AMBIENT, MEDIA } from '../../src/shell/audio-session.js';
 
 function fakeDoc() {
 	const listeners = {};
@@ -89,4 +89,42 @@ test('再生中の要素がページから外れて止まったとき（イベ�
 	v.paused = false;
 	doc.fire('play', v);
 	assert.equal((own.pause ?? []).length, 1);
+});
+
+test('効果音を鳴らす直前に数え直す: イベントを取りこぼして auto のままでも、動画が鳴っていなければ ambient で鳴る', () => {
+	const nav = { audioSession: { type: 'auto' } };
+	const doc = fakeDoc();
+	const els = [];
+	doc.querySelectorAll = () => els;
+	class Scheduled { start() { return 'started'; } }
+	class BufferSource extends Scheduled {}
+	const win = { AudioBufferSourceNode: BufferSource };
+	installAmbientAudioSession(nav, doc, win);
+	const v = media();
+	doc.fire('play', v);
+	assert.equal(nav.audioSession.type, MEDIA);
+	// pause のイベントが届かないまま止まった（取りこぼし）
+	v.paused = true;
+	assert.equal(nav.audioSession.type, MEDIA);
+	assert.equal(new BufferSource().start(0), 'started');
+	assert.equal(nav.audioSession.type, AMBIENT);
+	// ページで音の出る動画が再生中なら auto のまま（イベントを取りこぼしていても拾う）
+	els.push(media());
+	new BufferSource().start(0);
+	assert.equal(nav.audioSession.type, MEDIA);
+});
+
+test('wrapSourceStart: 親の prototype の start を包み、二重には包まない', () => {
+	class Scheduled { start(x) { return x; } }
+	class BufferSource extends Scheduled {}
+	let calls = 0;
+	assert.equal(wrapSourceStart({ AudioBufferSourceNode: BufferSource }, () => { calls++; }), true);
+	assert.equal(wrapSourceStart({ AudioBufferSourceNode: BufferSource }, () => { calls++; }), false);
+	assert.equal(new BufferSource().start(7), 7);
+	assert.equal(calls, 1);
+	assert.equal(wrapSourceStart({}, () => {}), false);
+	// beforeStart が投げても鳴らす
+	class S2 { start() { return 'ok'; } }
+	wrapSourceStart({ AudioBufferSourceNode: S2 }, () => { throw new Error('x'); });
+	assert.equal(new S2().start(), 'ok');
 });
