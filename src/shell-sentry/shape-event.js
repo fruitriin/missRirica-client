@@ -14,7 +14,7 @@ import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, r
 import { apiEndpointOf, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
-	isAbortError, isAiScriptError, isAlreadyStateApiError, isDevEvent, isEmptyRejectionAroundVisibilityChange, isRestrictedTokenAdminDenied,
+	isAbortError, isAiScriptError, isAlreadyStateApiError, isRemoteLookupFailure, isDevEvent, isEmptyRejectionAroundVisibilityChange, isRestrictedTokenAdminDenied,
 	isViewTransitionAborted,
 	shouldDropNetworkFailure, shouldDropNetworkFailureBeforeFirstApi,
 } from './noise-filter.js';
@@ -71,6 +71,8 @@ export function shapeEvent(event, hint, env) {
 			if (isAlreadyStateApiError(reason)) return null;
 			// MiAuth・手入力のトークンで管理用の API が権限不足になったもの（トークンに管理の権限が付かない）は送らない
 			if (isRestrictedTokenAdminDenied(reason, { tokenKind: event.tags?.token_kind, endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
+			// リモートの投稿・ユーザーを取りに行って取れなかった（ap/show の REQUEST_FAILED）は送らない
+			if (isRemoteLookupFailure(reason, { endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
 			if (!env.seenApiErrors.first(reason)) return null;
 			rewriteMisskeyApiErrorEvent(event, reason);
 			kind = 'api';

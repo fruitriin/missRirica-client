@@ -58,12 +58,29 @@ function userAgentOf(event) {
  * Misskey の API のエラーのうち、利用者の操作がサーバー側の状態とぶつかっただけのもの（code が ALREADY_ で始まる）か。
  * 2026-12-06 追加（オーナー了承済み）。例: ALREADY_CLIPPED（クリップ済みのノートをもう一度クリップ）・ALREADY_FAVORITED・
  * ALREADY_REACTED・ALREADY_FOLLOWING・ALREADY_EXPIRED（締め切ったアンケートへの投票）など。
+ * 2026-12-16 に NOT_REACTED（リアクションしていないノートのリアクションを消そうとした）も足した（MISSRIRICA-2G、オーナー了承済み。
+ * 付け外しを素早く繰り返して回数の上限にかかり、画面とサーバーの状態がずれたもの）。
  * 二重押し・別の端末での操作・画面の表示が古いことで起きる、サーバーが正しく断った結果で、MissRirica の不具合ではない。
  * PERMISSION_DENIED・INVALID_PARAM・NO_SUCH_* などは、権限の不足や画面の作りの不具合の手がかりなので落とさない
  * @param {unknown} reason isMisskeyApiError（misskey-api-error.js）を満たす値
  */
 export function isAlreadyStateApiError(reason) {
-	return reason != null && typeof reason === 'object' && typeof reason.code === 'string' && reason.code.startsWith('ALREADY_');
+	return reason != null && typeof reason === 'object' && typeof reason.code === 'string'
+		&& (reason.code.startsWith('ALREADY_') || STATE_CONFLICT_CODES.has(reason.code));
+}
+
+/** ALREADY_* のほかに、利用者の操作とサーバーの状態がぶつかっただけとみなす code */
+const STATE_CONFLICT_CODES = new Set(['NOT_REACTED']);
+
+/**
+ * リモートの投稿・ユーザーを URL で取りに行って取れなかった（ap/show の REQUEST_FAILED）か。
+ * 2026-12-16 追加（MISSRIRICA-6W、オーナー了承済み）。検索欄に URL を入れたときなどに、サーバーが相手のサーバーから
+ * 取れなかったという結果で、利用者の入力と相手のサーバーの都合で起きる。MissRirica では直せないため送らない
+ * @param {unknown} reason isMisskeyApiError を満たす値
+ * @param {{ endpoint?: string | null }} context 失敗した API のパス（/api/...。apiEndpointOf）
+ */
+export function isRemoteLookupFailure(reason, { endpoint } = {}) {
+	return reason != null && typeof reason === 'object' && reason.code === 'REQUEST_FAILED' && endpoint === '/api/ap/show';
 }
 
 /**

@@ -41,17 +41,28 @@ test('通信の失敗: オフライン・裏・前面に戻った直後は送ら
 	assert.notEqual(shapeEvent(make(), hint, env()), null);
 });
 
-test('Misskey の API のエラー（MISSRIRICA-2G の形）: [API] を付け、2 回目は送らない', () => {
-	const reason = { code: 'NOT_REACTED', id: 'x', kind: 'client', message: 'You are not reacting to that note.' };
+test('Misskey の API のエラー（MISSRIRICA-2G の形。NOT_REACTED は 2026-12-16 から送らないので NO_SUCH_NOTE で試す）: [API] を付け、2 回目は送らない', () => {
+	const reason = { code: 'NO_SUCH_NOTE', id: 'x', kind: 'client', message: 'No such note.' };
 	const e = env();
 	const make = () => rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message',
 		[frame('app:///sentry.js', null, false), frame('app:///sentry.js', 'le', false)], { synthetic: true });
 	const out = shapeEvent(make(), { originalException: reason }, e);
 	assert.equal(out.exception.values[0].type, '[API] MisskeyApiError');
-	assert.equal(out.exception.values[0].value, 'Misskey API エラー NOT_REACTED: You are not reacting to that note.');
-	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'NOT_REACTED']);
+	assert.equal(out.exception.values[0].value, 'Misskey API エラー NO_SUCH_NOTE: No such note.');
+	assert.deepEqual(out.fingerprint, ['misskey-api-error', 'NO_SUCH_NOTE']);
 	assert.equal(out.tags.kind, 'api');
 	assert.equal(shapeEvent(make(), { originalException: reason }, e), null);
+});
+
+test('NOT_REACTED（MISSRIRICA-2G）と ap/show の REQUEST_FAILED（MISSRIRICA-6W）は送らない', () => {
+	const make = () => rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message',
+		[frame('app:///sentry.js', null, false)], { synthetic: true });
+	const notReacted = { code: 'NOT_REACTED', id: 'x', kind: 'client', message: 'You are not reacting to that note.' };
+	assert.equal(shapeEvent(make(), { originalException: notReacted }, env()), null);
+	const failed = { code: 'REQUEST_FAILED', id: 'y', kind: 'client', message: 'Request failed.' };
+	const withCrumb = (url) => ({ ...make(), breadcrumbs: [{ category: 'fetch', data: { method: 'POST', url, status_code: 400 } }] });
+	assert.equal(shapeEvent(withCrumb('https://misskey.systems/api/ap/show'), { originalException: failed }, env()), null);
+	assert.notEqual(shapeEvent(withCrumb('https://misskey.systems/api/notes/create'), { originalException: failed }, env()), null);
 });
 
 test('Error でない値: [画面のエラー] Error でない値・型とキーと variant の題名', () => {

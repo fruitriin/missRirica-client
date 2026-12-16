@@ -97,7 +97,8 @@ function foregroundState() {
 //   - 起動中の localStorage の容量超過で、シェルが idbfallback:: のキーを消して読み直すもの（2026-12-16、MISSRIRICA-6S・6R。storage-full.js）。
 //     IndexedDB が使えず Misskey の画面が localStorage に逃げて書ききれなかったもの。読み直しても直らなければ、起動の失敗
 //     （原因 storage-full）として launcher.js が報告し、容量超過のエラー自体もタグ storage_full: after-reload で送る
-//   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）。
+//   - API の ALREADY_*・NOT_REACTED（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06、NOT_REACTED は 2026-12-16）。
+//   - ap/show の REQUEST_FAILED（リモートの投稿・ユーザーを取れなかった。2026-12-16、MISSRIRICA-6W）。
 //     2026-12-16 から tempura の MisskeyApiError（Error を継承した形。MISSRIRICA-45）にも、この判定と下の管理用 API の権限不足の判定が効く
 //     （misskey-api-error.js の isMisskeyApiError）
 //   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）

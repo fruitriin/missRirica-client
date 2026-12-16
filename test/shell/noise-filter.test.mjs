@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	isAiScriptError, isAlreadyStateApiError, isDevEvent, isRestrictedTokenAdminDenied, isSimulatorEvent,
+	isAiScriptError, isAlreadyStateApiError, isRemoteLookupFailure, isDevEvent, isRestrictedTokenAdminDenied, isSimulatorEvent,
 	shouldDropNetworkFailureBeforeFirstApi,
 } from '../../src/shell-sentry/noise-filter.js';
 
@@ -151,4 +151,15 @@ test('パスワードログインのトークン・/api/admin/ 以外・ほか�
 	assert.equal(isRestrictedTokenAdminDenied(DENIED, { tokenKind: 'miauth', endpoint: null }), false);
 	assert.equal(isRestrictedTokenAdminDenied({ ...DENIED, code: 'NO_SUCH_NOTE' }, { tokenKind: 'miauth', endpoint: '/api/admin/abuse-user-reports' }), false);
 	assert.equal(isRestrictedTokenAdminDenied(null, { tokenKind: 'miauth', endpoint: '/api/admin/abuse-user-reports' }), false);
+});
+
+test('NOT_REACTED も状態のぶつかりとみなし、ap/show の REQUEST_FAILED だけをリモートの取得の失敗とみなす', () => {
+	const apiError = (code) => ({ code, id: 'x', kind: 'client', message: 'm' });
+	assert.equal(isAlreadyStateApiError(apiError('NOT_REACTED')), true);
+	assert.equal(isAlreadyStateApiError(apiError('NOT_FOLLOWING')), false);
+	assert.equal(isRemoteLookupFailure(apiError('REQUEST_FAILED'), { endpoint: '/api/ap/show' }), true);
+	assert.equal(isRemoteLookupFailure(apiError('REQUEST_FAILED'), { endpoint: '/api/notes/create' }), false);
+	assert.equal(isRemoteLookupFailure(apiError('REQUEST_FAILED'), {}), false);
+	assert.equal(isRemoteLookupFailure(apiError('NO_SUCH_OBJECT'), { endpoint: '/api/ap/show' }), false);
+	assert.equal(isRemoteLookupFailure(null, { endpoint: '/api/ap/show' }), false);
 });
