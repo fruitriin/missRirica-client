@@ -35,7 +35,6 @@ import {
 	describeStorageFull,
 	isQuotaExceededError,
 	measureIdbFallbackKeys,
-	preferFallbackOnlyRescue,
 	readLastStorageFullReload,
 	removeIdbFallbackKeys,
 	wrapStorageSetItemForFallback,
@@ -1455,13 +1454,8 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried: retried || afterStorageFullReload }));
 	})();
 
-	// 容量超過が原因と見られるとき（起動中に容量超過の例外を見た・容量超過で読み直したあと）は、IndexedDB の代わりに localStorage に
-	// 書いた控え（idbfallback::。絵文字の一覧など）だけを消して開き直すのを主にする。ログインや設定（IndexedDB と通常の localStorage）は
-	// 消さない（2026-12-16、MISSRIRICA-6S・6R）。classifyBootError の 'storage-full' は bootQuotaExceeded のときだけなので、
-	// 診断を待たずにボタンを作る時点で決められる。控えが残っているだけのときは原因が別にあるので、画面は変えない（storage-full.js）
-	const storageFull = preferFallbackOnlyRescue({ quotaExceeded: bootQuotaExceeded, afterReload: afterStorageFullReload });
-	if (storageFull) text.textContent = 'MissRirica: アプリの保存データが上限に達したため、このサーバーの画面を開けませんでした。下のボタンで、絵文字の一覧などの一時的な保存データだけを消して開き直せます。';
-
+	// 容量超過が原因のときも、画面は変えない（2026-12-16 オーナー判断）。「保存データが上限」と出すと、利用者が
+	// ほかのサーバーのデータなどを消すべきかと迷う。一時的な控え（idbfallback::）は、ここに来る前に自動で消して読み直している
 	const bar = rescueBarElement('ririca-rescue');
 	// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
 	const detail = document.createElement('details');
@@ -1474,19 +1468,10 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		await flushInstanceStorage(instanceUrl);
 		location.reload();
 	};
-	const flushButtons = storageFull
-		? [
-			rescueButton('絵文字の一覧などの一時的な保存データを消して開き直す', true, () => {
-				removeIdbFallbackKeys(localStorage);
-				location.reload();
-			}),
-			rescueButton('保存データをすべて消して開き直す', false, flushAll),
-		]
-		: [rescueButton('保存データを消して開き直す', true, flushAll)];
 	bar.append(
 		text,
 		detail,
-		...flushButtons,
+		rescueButton('保存データを消して開き直す', true, flushAll),
 		rescueButton('Riricaメニューに戻る', false, () => {
 			sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 			location.reload();

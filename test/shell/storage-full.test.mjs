@@ -12,7 +12,6 @@ import {
 	isQuotaExceededError,
 	listIdbFallbackKeys,
 	measureIdbFallbackKeys,
-	preferFallbackOnlyRescue,
 	readLastStorageFullReload,
 	reloadDecidedOnThisPage,
 	removeIdbFallbackKeys,
@@ -232,12 +231,6 @@ test('setItem の包み: 容量超過以外のエラーは投げる・知らせ�
 	const local = new FakeStorage(10);
 	wrapStorageSetItemForFallback(FakeStorage.prototype, () => local, () => { throw new Error('onDrop failed'); });
 	assert.doesNotThrow(() => local.setItem(`${IDB_FALLBACK_PREFIX}accounts`, 'x'.repeat(50)));
-});
-
-test('容量超過向けの救済（控えだけを消す）を主にするか: 容量超過の例外を見たか、容量超過で読み直したあとだけ', () => {
-	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: true, afterReload: false }), true);
-	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: false, afterReload: true }), true);
-	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: false, afterReload: false }), false);
 });
 
 test('詳細の 1 行: 控えを省いた回数も書く', () => {

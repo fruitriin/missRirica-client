@@ -168,17 +168,6 @@ export function describeStorageFull({ quotaExceeded, fallback, removed = null, r
 }
 
 /**
- * 救済画面で「一時的な保存データ（idbfallback:: の控え）だけを消して開き直す」を主のボタンにするか。
- * 起動中に容量超過の例外を見た（quotaExceeded。classifyBootError が 'storage-full' にするのはこのときだけ）か、
- * 容量超過で読み直したあとの起動（afterReload）のときだけ。
- * idbfallback:: のキーが残っているだけ・控えの書き込みを省いただけ（例外にしていない）では、起動失敗の原因は別にあるので変えない
- * （裏で起動した iOS の端末には控えが残りやすく、通信の失敗などでも主のボタンが変わってしまうため。レビュー M1）
- */
-export function preferFallbackOnlyRescue({ quotaExceeded, afterReload }) {
-	return quotaExceeded === true || afterReload === true;
-}
-
-/**
  * `Storage.prototype.setItem` の包みで、書き込みの失敗を捨ててよいか（2026-12-16、MISSRIRICA-6S・6R）。
  * 捨てるのは、localStorage（target）への `idbfallback::` のキーの書き込みが容量超過で失敗したときだけ。
  * `idbfallback::` は IndexedDB が使えなかった間の控えで、書けなくても画面はメモリ上の値で動く
