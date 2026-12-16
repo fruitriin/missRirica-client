@@ -1300,3 +1300,7 @@ MISTEMS の開発セッション（[misskey]登録用メールの拒否…、mis
 **追記（12-16 夕）**: Sentry チェック（オーナー「何か見つかれば一緒に出したい」）。6T（io.3w、56 回）→ io を io/main 3434775201（mhq.3w）で作り直し、手直し 3 本を積み直し（ririca-main-io 6019979b15、base-io 3434775201、2.0 b580450・ota c15b420）。build:shell 済み（io だけ更新）。
 フィルタ案（オーナーの了承待ち）: 2G NOT_REACTED を ALREADY_* と同じ扱いに、6W ap/show の REQUEST_FAILED。6Y・6Z は areionskey（v10 系）でアーカイブ候補。6X（io の APP_IMPORT、1 台）は観察。
 懸念: misskey.io が動かすのは io/io ブランチ（io/main と 266 コミット差、frontend に io-feedback・managed-ad など）。io/main ベースのままでよいかはオーナー判断
+**追記（12-16 夕・2）**: オーナー「出そう」。フィルタ 2 つ（2.0 8bff51fedc・ota b152b2210f。NOT_REACTED を ALREADY_* と同じ扱い・ap/show の REQUEST_FAILED）を足し、
+OTA 2.0.4+ota.20261216.5・2.0.5+ota.20261216.4（main）・2.0.3+ota.20261216.5（worktree）を production に（--sentry）。中身: 共有の画像（2.0.4/2.0.5 のみ）、効果音の 2 修正、io mhq.3w、フィルタ。
+/check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（31）が新版、30 は hold。6Y・6Z をアーカイブ。
+次: 版のイベントが届いたら 6T を `--in missririca@2.0.4+ota.20261216.5` で解決。6X（io の APP_IMPORT）が続くか、Spotify と共有の画像を実機で確かめてもらう
