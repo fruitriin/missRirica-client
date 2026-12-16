@@ -1291,3 +1291,5 @@ OTA 2.0.4+ota.20261216.3・2.0.5+ota.20261216.2・2.0.3+ota.20261216.3 を produ
 **追記（12-16 昼・5）**: 利用者の報告（mk.shrimpia.network/notes/aut43iwpny ほか。iOS の MissRirica で Misskey の効果音が鳴ると Spotify が止まる。Safari・Chrome では起きない）。
 オーナー「1 で」→ シェルに src/shell/audio-session.js（navigator.audioSession.type をふだん ambient、音の出る video/audio の再生中だけ auto）。2.0 09945b69b8・ota eb59983697。
 OTA 2.0.4+ota.20261216.4・2.0.5+ota.20261216.3・2.0.3+ota.20261216.4。WKWebView で効くかは実機で確かめる。効かなければネイティブで AVAudioSession を .ambient（2.0.6）
+**追記（12-16 昼・6）**: オーナーの実機で「ノートの動画をライトボックスで再生したあとから音が奪われる」。WebKit は auto のとき、音を出して再生した要素が止まっても次の割り込みまで音の種類を「メディアの再生」のままにする（2022 年の Jer Noble の変更。Now Playing のため）ので、その導線で再現する見立て。
+.20261216.4 の切り替え（止まったら ambient）で効くはずだが、ライトボックスを閉じて要素が外れたときの pause は document に届かず auto のまま残る穴があった → 要素そのものにも聞き手を付けた（2.0 79d566fa42・ota f4adc126c3）。OTA はオーナーの了承待ち
