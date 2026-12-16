@@ -1288,3 +1288,6 @@ localStorage の実測: 未ログインで 1 サーバーあたり約 1.4 万文
 **追記（12-16 昼・4）**: オーナー「広げて OTA して」→ 包みを idbfallback:: の書き込みを常に捨てる形に広げた（2.0 a012abcf33・ota 90ecbe4f49。fork の idb-proxy.ts は直さない）。
 OTA 2.0.4+ota.20261216.3・2.0.5+ota.20261216.2・2.0.3+ota.20261216.3 を production に（--sentry）。/check で 2.0.3（28・20006）・2.0.4（29・20007）が新版、2.0.5（30）は hold。
 中身: 6S/6R（控えを書かない・自動の読み直し）、サーバーアイコンの /favicon.ico。次は 6S・6R が止まるか、パンくず「控えを localStorage に書こうとした」が出るかを Sentry で見る。WebKit では未確認
+**追記（12-16 昼・5）**: 利用者の報告（mk.shrimpia.network/notes/aut43iwpny ほか。iOS の MissRirica で Misskey の効果音が鳴ると Spotify が止まる。Safari・Chrome では起きない）。
+オーナー「1 で」→ シェルに src/shell/audio-session.js（navigator.audioSession.type をふだん ambient、音の出る video/audio の再生中だけ auto）。2.0 09945b69b8・ota eb59983697。
+OTA 2.0.4+ota.20261216.4・2.0.5+ota.20261216.3・2.0.3+ota.20261216.4。WKWebView で効くかは実機で確かめる。効かなければネイティブで AVAudioSession を .ambient（2.0.6）
