@@ -35,8 +35,10 @@ import {
 	describeStorageFull,
 	isQuotaExceededError,
 	measureIdbFallbackKeys,
+	preferFallbackOnlyRescue,
 	readLastStorageFullReload,
 	removeIdbFallbackKeys,
+	wrapStorageSetItemForFallback,
 } from './storage-full.js';
 import {
 	availableVariantLangs,
@@ -1023,6 +1025,33 @@ const permissionHint = createPermissionHint();
 	}
 }
 
+// IndexedDB の代わりに localStorage に書く控え（idbfallback::）が容量超過で書けなくても、例外にしない（2026-12-16、MISSRIRICA-6S・6R。
+// 判定は storage-full.js の shouldDropFallbackWrite）。Misskey の画面の custom-emojis.ts は await しないまま
+// `set('emojis', …)`（3.5MB になるサーバーもある）を呼ぶので、投げると boot.js が unhandledrejection で起動失敗にする。
+// 控えが残らないだけで、画面はメモリ上の値で動く。boot.js を差し込む前（このモジュールの読み込み時）に包む。
+// fallbackWritesDropped は省いた回数と累計の大きさ（救済画面の詳細に使う）。
+// それでも起動できない形（ほかのキーの書き込みが、前に残った控えのせいで容量超過になる）は、noteBootStorageFull の読み直しが受け持つ
+const fallbackWritesDropped = { count: 0, chars: 0 };
+const fallbackDropBreadcrumbKeys = new Set();
+try {
+	wrapStorageSetItemForFallback(window.Storage?.prototype, () => window.localStorage, ({ key, chars, removed }) => {
+		fallbackWritesDropped.count += 1;
+		fallbackWritesDropped.chars += chars;
+		// パンくずはキーごとに 1 回だけ（絵文字の一覧の更新のたびに積まない）
+		if (fallbackDropBreadcrumbKeys.has(key)) return;
+		fallbackDropBreadcrumbKeys.add(key);
+		console.warn(`[storage] localStorage の容量超過で ${key} を書けなかったため、控えを残さずに続けます`);
+		startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+			category: 'storage',
+			level: 'warning',
+			message: 'localStorage の容量超過で idbfallback:: の控えを書けなかった。例外にせず続ける',
+			data: { key, kb: Math.round((chars * 2) / 1024), removedOld: removed },
+		})).catch(() => {});
+	});
+} catch (error) {
+	console.warn('[storage] setItem を包めませんでした', error);
+}
+
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
 const bootFailures = [];
 const onBootRejection = (e) => {
@@ -1058,6 +1087,10 @@ let bootStrippedProfiles = 0;
  * そのキーを消して一度だけ読み直す（前面にいなければ、前面に戻ってから）。以前の版のシェルが退避（ririca:profile:<url>）に
  * 入れた idbfallback:: のキーも外し、外せたときも読み直す。Misskey の画面の起動中（installBootErrorRescue の監視がある間）だけ
  * 読み直す。読み直したばかりなのにまた出たら読み直さず、救済画面と報告（原因 storage-full）に任せる（判定は storage-full.js の decideBootStorageFull）
+ *
+ * 控え（idbfallback::）そのものの書き込みの容量超過は、setItem の包み（wrapStorageSetItemForFallback）が例外にしないので、ここには来ない。
+ * それでもこの読み直しを残すのは、前の起動で残った大きな控えが容量を埋め、ほかのキー（instance・account・設定など）の書き込みが
+ * 容量超過になる形と、包みが効かない環境（Storage.prototype を差し替えられない・ほかのコードが先に setItem を握った）の予備のため
  *
  * Sentry との順序: このリスナー（onBootRejection）はモジュールの読み込み時に付け、Sentry のグローバルハンドラは
  * startErrorReporting で後から付くので、同じ unhandledrejection ではこちらが先に動き、sessionStorage の印を書いてから
@@ -1406,7 +1439,7 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
 			+ ` / サーバーの 5xx: ${probeResults.some((t) => isServerDownProbeText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
 			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`
-			+ `\n${describeStorageFull({ quotaExceeded: bootQuotaExceeded, fallback: bootQuotaFallback ?? measureIdbFallbackKeys(localStorage), reloaded: afterStorageFullReload })}`;
+			+ `\n${describeStorageFull({ quotaExceeded: bootQuotaExceeded, fallback: bootQuotaFallback ?? measureIdbFallbackKeys(localStorage), reloaded: afterStorageFullReload, dropped: fallbackWritesDropped })}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
 		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
 		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults, instanceHost: hostOf(instanceUrl), quotaExceeded: bootQuotaExceeded });
@@ -1422,6 +1455,13 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried: retried || afterStorageFullReload }));
 	})();
 
+	// 容量超過が原因と見られるとき（起動中に容量超過の例外を見た・容量超過で読み直したあと）は、IndexedDB の代わりに localStorage に
+	// 書いた控え（idbfallback::。絵文字の一覧など）だけを消して開き直すのを主にする。ログインや設定（IndexedDB と通常の localStorage）は
+	// 消さない（2026-12-16、MISSRIRICA-6S・6R）。classifyBootError の 'storage-full' は bootQuotaExceeded のときだけなので、
+	// 診断を待たずにボタンを作る時点で決められる。控えが残っているだけのときは原因が別にあるので、画面は変えない（storage-full.js）
+	const storageFull = preferFallbackOnlyRescue({ quotaExceeded: bootQuotaExceeded, afterReload: afterStorageFullReload });
+	if (storageFull) text.textContent = 'MissRirica: アプリの保存データが上限に達したため、このサーバーの画面を開けませんでした。下のボタンで、絵文字の一覧などの一時的な保存データだけを消して開き直せます。';
+
 	const bar = rescueBarElement('ririca-rescue');
 	// 原因の手がかり（エラー報告がオフの人もスクリーンショットで送れるように画面に出す）
 	const detail = document.createElement('details');
@@ -1430,13 +1470,23 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 	detailBox.setAttribute('style', 'margin:6px 0 0;max-height:30vh;overflow:auto;white-space:pre-wrap;word-break:break-all;font:11px/1.4 ui-monospace,Menlo,monospace;opacity:.85');
 	detailBox.textContent = bootFailures.join('\n\n') || '（記録なし）';
 	detail.append(summary, detailBox);
+	const flushAll = async () => {
+		await flushInstanceStorage(instanceUrl);
+		location.reload();
+	};
+	const flushButtons = storageFull
+		? [
+			rescueButton('絵文字の一覧などの一時的な保存データを消して開き直す', true, () => {
+				removeIdbFallbackKeys(localStorage);
+				location.reload();
+			}),
+			rescueButton('保存データをすべて消して開き直す', false, flushAll),
+		]
+		: [rescueButton('保存データを消して開き直す', true, flushAll)];
 	bar.append(
 		text,
 		detail,
-		rescueButton('保存データを消して開き直す', true, async () => {
-			await flushInstanceStorage(instanceUrl);
-			location.reload();
-		}),
+		...flushButtons,
 		rescueButton('Riricaメニューに戻る', false, () => {
 			sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
 			location.reload();

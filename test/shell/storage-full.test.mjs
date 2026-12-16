@@ -12,10 +12,13 @@ import {
 	isQuotaExceededError,
 	listIdbFallbackKeys,
 	measureIdbFallbackKeys,
+	preferFallbackOnlyRescue,
 	readLastStorageFullReload,
 	reloadDecidedOnThisPage,
 	removeIdbFallbackKeys,
+	shouldDropFallbackWrite,
 	stripIdbFallbackFromProfile,
+	wrapStorageSetItemForFallback,
 } from '../../src/shell/storage-full.js';
 import {
 	PROFILE_PREFIX,
@@ -147,4 +150,101 @@ test('起動中の容量超過: idbfallback:: のキーがあるか、退避か�
 	assert.equal(decideBootStorageFull({ ...base, scheduled: true }), 'ignore');
 	// 読み直したあとのページですぐまた出た
 	assert.equal(decideBootStorageFull({ ...base, lastReloadAt: 10_000_000, now: 10_002_000, pageStartedAt: 10_001_000 }), 'give-up');
+});
+
+/** 容量の上限がある Storage の形のクラス（setItem は prototype にあり、上限を超えると QuotaExceededError を投げる） */
+function makeQuotaStorageClass() {
+	class FakeStorage {
+		constructor(limit) {
+			this.map = new Map();
+			this.limit = limit;
+		}
+		get length() { return this.map.size; }
+		key(i) { return [...this.map.keys()][i] ?? null; }
+		getItem(k) { return this.map.has(k) ? this.map.get(k) : null; }
+		setItem(k, v) {
+			const value = String(v);
+			let used = 0;
+			for (const [key, val] of this.map) if (key !== k) used += key.length + val.length;
+			if (used + String(k).length + value.length > this.limit) {
+				const error = new Error('The quota has been exceeded.');
+				error.name = 'QuotaExceededError';
+				error.code = 22;
+				throw error;
+			}
+			this.map.set(String(k), value);
+		}
+		removeItem(k) { this.map.delete(String(k)); }
+	}
+	return FakeStorage;
+}
+
+test('控えの書き込みを捨ててよいか: localStorage の idbfallback:: のキーの容量超過だけ', () => {
+	const ls = {};
+	const quota = Object.assign(new Error('quota'), { name: 'QuotaExceededError', code: 22 });
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis`, error: quota }), true);
+	// ほかのキー
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: 'account', error: quota }), false);
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: 'xidbfallback::emojis', error: quota }), false);
+	// localStorage 以外（sessionStorage など）
+	assert.equal(shouldDropFallbackWrite({ storage: {}, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis`, error: quota }), false);
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: null, key: `${IDB_FALLBACK_PREFIX}emojis`, error: quota }), false);
+	// 容量超過以外のエラー
+	assert.equal(shouldDropFallbackWrite({ storage: ls, target: ls, key: `${IDB_FALLBACK_PREFIX}emojis`, error: new TypeError('x') }), false);
+});
+
+test('setItem の包み: idbfallback:: の控えが書けなければ投げずに古い値を消し、ほかは今までどおり投げる', () => {
+	const FakeStorage = makeQuotaStorageClass();
+	const local = new FakeStorage(100);
+	const session = new FakeStorage(100);
+	const drops = [];
+	assert.equal(wrapStorageSetItemForFallback(FakeStorage.prototype, () => local, (info) => drops.push(info)), true);
+	// 二重には包まない
+	assert.equal(wrapStorageSetItemForFallback(FakeStorage.prototype, () => local, () => {}), false);
+
+	// 収まる書き込みはそのまま
+	local.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'small');
+	assert.equal(local.getItem(`${IDB_FALLBACK_PREFIX}emojis`), 'small');
+
+	// 控えが容量超過: 投げず、古い値を消して知らせる
+	const big = 'x'.repeat(200);
+	assert.doesNotThrow(() => local.setItem(`${IDB_FALLBACK_PREFIX}emojis`, big));
+	assert.equal(local.getItem(`${IDB_FALLBACK_PREFIX}emojis`), null);
+	assert.deepEqual(drops, [{ key: `${IDB_FALLBACK_PREFIX}emojis`, chars: 200, removed: true }]);
+
+	// ほかのキーの容量超過は投げる
+	assert.throws(() => local.setItem('account', big), (e) => e.name === 'QuotaExceededError');
+	// this が localStorage 以外（sessionStorage）なら、idbfallback:: のキーでも素通しで投げる
+	assert.throws(() => session.setItem(`${IDB_FALLBACK_PREFIX}emojis`, big), (e) => e.name === 'QuotaExceededError');
+	assert.equal(drops.length, 1);
+});
+
+test('setItem の包み: 容量超過以外のエラーは投げる・知らせる関数が投げても書き込みは例外にしない', () => {
+	class BrokenStorage {
+		setItem() { throw new TypeError('broken'); }
+		removeItem() {}
+	}
+	const target = new BrokenStorage();
+	wrapStorageSetItemForFallback(BrokenStorage.prototype, () => target, () => {});
+	assert.throws(() => target.setItem(`${IDB_FALLBACK_PREFIX}emojis`, 'v'), TypeError);
+
+	const FakeStorage = makeQuotaStorageClass();
+	const local = new FakeStorage(10);
+	wrapStorageSetItemForFallback(FakeStorage.prototype, () => local, () => { throw new Error('onDrop failed'); });
+	assert.doesNotThrow(() => local.setItem(`${IDB_FALLBACK_PREFIX}accounts`, 'x'.repeat(50)));
+});
+
+test('容量超過向けの救済（控えだけを消す）を主にするか: 容量超過の例外を見たか、容量超過で読み直したあとだけ', () => {
+	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: true, afterReload: false }), true);
+	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: false, afterReload: true }), true);
+	assert.equal(preferFallbackOnlyRescue({ quotaExceeded: false, afterReload: false }), false);
+});
+
+test('詳細の 1 行: 控えを省いた回数も書く', () => {
+	assert.equal(
+		describeStorageFull({ quotaExceeded: false, fallback: { count: 0, chars: 0 }, dropped: { count: 3, chars: 1024 } }),
+		'localStorage の容量超過: 控えだけ / 書けなかった idbfallback:: の控えを省いた: 3 回・累計 約 2 KB',
+	);
+	assert.equal(describeStorageFull({ quotaExceeded: false, fallback: { count: 0, chars: 0 }, dropped: { count: 0, chars: 0 } }), 'localStorage の容量超過: いいえ');
+	assert.match(describeStorageFull({ quotaExceeded: true, fallback: { count: 1, chars: 0 }, dropped: { count: 1, chars: 512 } }), /控えを省いた: 1 回・累計 約 1 KB/);
 });
