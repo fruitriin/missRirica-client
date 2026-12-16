@@ -20,6 +20,7 @@ import {
 } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
 import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
+import { decideStorageFull, isQuotaExceededError, reloadDecidedOnThisPage } from '../shell/storage-full.js';
 
 /**
  * @param {object} event Sentry のイベント（書き換える）
@@ -33,6 +34,7 @@ import { decideIdbLost, isIdbConnectionLost } from '../shell/idb-lost.js';
  * @param {string} [env.pathname] 今のパス（タグ screen の元）
  * @param {Function} [env.capacitorException] window.Capacitor.Exception
  * @param {{ now: number, lastReloadAt: number|null, pageStartedAt: number }} [env.idbLost] IndexedDB の接続切れで読み直したかの記録（idb-lost.js）
+ * @param {{ now: number, lastReloadAt: number|null, pageStartedAt: number }} [env.storageFull] localStorage の容量超過で読み直したかの記録（storage-full.js）
  * @param {{ allow(event: object): boolean }} [env.repeatLimiter] 同じエラーをページの読み込みごとに数件までにする数え（repeat-limit.js）
  * @returns {object|null} 送るイベント。送らないなら null
  */
@@ -50,6 +52,14 @@ export function shapeEvent(event, hint, env) {
 	if (isIdbConnectionLost(reason) || isIdbConnectionLost(event.exception?.values?.[0]?.value)) {
 		if (decideIdbLost(env.idbLost ?? { now: 0, lastReloadAt: null, pageStartedAt: 0 }) === 'reload') return null;
 		event.tags = { ...event.tags, idb_lost: 'after-reload' };
+	}
+	// 起動中の localStorage の容量超過（IndexedDB が使えず Misskey の画面が localStorage に逃げたもの）。シェルがこのページで
+	// 読み直しを決めたものは送らない。読み直したあとのページでまた出たものは、タグ storage_full: after-reload を付けて送る
+	// （起動の失敗としては launcher.js が原因 storage-full で別に報告する。2026-12-16、MISSRIRICA-6S・6R。storage-full.js）
+	if (isQuotaExceededError(reason) || isQuotaExceededError(event.exception?.values?.[0]?.type)) {
+		const state = env.storageFull ?? { now: 0, lastReloadAt: null, pageStartedAt: 0 };
+		if (reloadDecidedOnThisPage(state)) return null;
+		if (state.lastReloadAt != null && decideStorageFull(state) === 'give-up') event.tags = { ...event.tags, storage_full: 'after-reload' };
 	}
 	const variant = event.tags?.variant;
 	let kind = typeof event.tags?.kind === 'string' && event.tags.kind !== '' ? event.tags.kind : null;

@@ -10,6 +10,8 @@ const CAUSE_LABELS = {
 	'app-import': 'APP_IMPORT・スクリプトの読み込みか初期化の失敗',
 	// 2026-12-16: ネイティブの診断でサーバーが 5xx を返す（サーバーの停止。MISSRIRICA-6P）
 	'server-down': 'サーバーが 5xx を返す・サーバーの停止',
+	// 2026-12-16: IndexedDB が使えず、Misskey の画面が localStorage に逃げて容量超過（MISSRIRICA-6S・6R。シェルが一度読み直しても直らなかったもの）
+	'storage-full': 'IndexedDB が使えず localStorage が容量超過',
 	other: 'その他',
 };
 

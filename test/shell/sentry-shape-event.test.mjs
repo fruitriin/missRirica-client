@@ -305,3 +305,17 @@ test('前面に戻る・裏に回る瞬間の reject(null / undefined)（MISSRIR
 	const err = rejection('TypeError', "Cannot read properties of null (reading 'x')", [frame('app:///vite/mistems/ja-JP/a.js', 'f')]);
 	assert.notEqual(shapeEvent(err, { originalException: new TypeError("Cannot read properties of null (reading 'x')") }, env({ foreground: near })), null);
 });
+
+test('起動中の localStorage の容量超過（MISSRIRICA-6S の形）: シェルが読み直すものは送らず、読み直したあとのものはタグを付けて送る', () => {
+	const make = () => ({ environment: 'ios', tags: { ...TAGS }, exception: { values: [{ type: 'QuotaExceededError', value: 'The quota has been exceeded.', mechanism: { type: 'auto.browser.global_handlers.onunhandledrejection', handled: false } }] } });
+	const hint = { originalException: new globalThis.DOMException('The quota has been exceeded.', 'QuotaExceededError') };
+	// このページでシェルが読み直しを決めた
+	assert.equal(shapeEvent(make(), hint, env({ storageFull: { now: 2_000, lastReloadAt: 1_500, pageStartedAt: 1_000 } })), null);
+	// 印が無い（起動のあと・idbfallback:: のキーが無いなど、シェルが読み直さない）ものは今までどおり送る
+	const plain = shapeEvent(make(), hint, env({ storageFull: { now: 2_000, lastReloadAt: null, pageStartedAt: 1_000 } }));
+	assert.notEqual(plain, null);
+	assert.equal(plain.tags.storage_full, undefined);
+	// 読み直したあとのページでまた出た
+	const out = shapeEvent(make(), hint, env({ storageFull: { now: 5_000, lastReloadAt: 900, pageStartedAt: 1_000 } }));
+	assert.equal(out.tags.storage_full, 'after-reload');
+});

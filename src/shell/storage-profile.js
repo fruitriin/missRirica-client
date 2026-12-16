@@ -3,11 +3,17 @@
 // localStorage のキー（ririca:* 以外すべて）と IndexedDB（idb-keyval の keyval-store）を
 // インスタンスごとのプロファイルとして退避・復元する。
 
+import { IDB_FALLBACK_PREFIX, stripIdbFallbackFromProfile } from './storage-full.js';
+
 export const PROFILE_PREFIX = 'ririca:profile:';
 export const IDB_MAIN_DB = 'keyval-store';
 export const IDB_STORE = 'keyval';
 export const IDB_PROFILE_PREFIX = 'ririca-idb-profile::';
 
+// frontend が使う localStorage のキー（ririca:* 以外すべて）。消すとき（プロファイルの入れ替え・保存データの消去）はこれを全部消す。
+// 退避（snapshotFrontendStorage）と復元（restoreFrontendStorage）では `idbfallback::` のキーを除く（2026-12-16、MISSRIRICA-6S・6R）。
+// IndexedDB が使えなかったときに Misskey の画面が localStorage に書いた IndexedDB の代わりのデータで、カスタム絵文字の一覧のように
+// 数 MB になりうる。退避に入れると、別のサーバーを使っている間も localStorage を圧迫し続ける。消しても次に IndexedDB を使えたときに取り直される
 export function listFrontendKeys() {
 	const keys = [];
 	for (let i = 0; i < localStorage.length; i++) {
@@ -19,7 +25,9 @@ export function listFrontendKeys() {
 
 export function snapshotFrontendStorage(instanceUrl) {
 	const data = {};
-	for (const key of listFrontendKeys()) data[key] = localStorage.getItem(key);
+	for (const key of listFrontendKeys()) {
+		if (!key.startsWith(IDB_FALLBACK_PREFIX)) data[key] = localStorage.getItem(key);
+	}
 	const profileKey = PROFILE_PREFIX + instanceUrl;
 	const serialized = JSON.stringify(data);
 	try {
@@ -45,12 +53,39 @@ export function restoreFrontendStorage(instanceUrl) {
 	if (raw == null) return;
 	try {
 		for (const [key, value] of Object.entries(JSON.parse(raw))) {
-			localStorage.setItem(key, value);
+			// 以前の退避に入っていた idbfallback:: のキーは戻さない
+			if (!key.startsWith(IDB_FALLBACK_PREFIX)) localStorage.setItem(key, value);
 		}
 	} catch {
 		// 壊れたプロファイルは捨てる（素の状態でブートさせる）
 		localStorage.removeItem(PROFILE_PREFIX + instanceUrl);
 	}
+}
+
+/**
+ * 退避（ririca:profile:<url>）に残っている `idbfallback::` のキーを外す（以前の版のシェルが退避に入れたもの）。
+ * 外した退避の数を返す。localStorage の容量超過で起動できなかったときに、空きを作るために呼ぶ（launcher.js）
+ */
+export function stripIdbFallbackFromProfiles(storage = localStorage) {
+	let stripped = 0;
+	const profileKeys = [];
+	try {
+		for (let i = 0; i < storage.length; i++) {
+			const key = storage.key(i);
+			if (key != null && key.startsWith(PROFILE_PREFIX)) profileKeys.push(key);
+		}
+	} catch {
+		return 0;
+	}
+	for (const key of profileKeys) {
+		try {
+			const data = JSON.parse(storage.getItem(key) ?? 'null');
+			if (!stripIdbFallbackFromProfile(data)) continue;
+			storage.setItem(key, JSON.stringify(data));
+			stripped += 1;
+		} catch { /* 壊れた退避・書けない退避はそのまま */ }
+	}
+	return stripped;
 }
 
 export function idbOpen(name) {

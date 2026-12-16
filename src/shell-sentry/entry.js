@@ -9,6 +9,7 @@ import { createRepeatLimiter } from './repeat-limit.js';
 import { shapeEvent } from './shape-event.js';
 import { scrubBreadcrumb, scrubEventBreadcrumbs, scrubObject, scrubRequest } from './scrub.js';
 import { readLastIdbReload } from '../shell/idb-lost.js';
+import { readLastStorageFullReload } from '../shell/storage-full.js';
 import { otaFailureTitle } from '../shell/ota-state.js';
 
 function readDevReportsOptIn() {
@@ -93,6 +94,9 @@ function foregroundState() {
 //   - AiScript の実行時エラー（利用者のスクリプトの問題。2026-12-04、MISSRIRICA-Z）
 //   - 開発・検証の環境とシミュレータ・エミュレータ（2026-12-04 / 12-06）
 //   - IndexedDB の接続切れで、シェルが読み直すもの（2026-12-06、MISSRIRICA-2T。idb-lost.js）
+//   - 起動中の localStorage の容量超過で、シェルが idbfallback:: のキーを消して読み直すもの（2026-12-16、MISSRIRICA-6S・6R。storage-full.js）。
+//     IndexedDB が使えず Misskey の画面が localStorage に逃げて書ききれなかったもの。読み直しても直らなければ、起動の失敗
+//     （原因 storage-full）として launcher.js が報告し、容量超過のエラー自体もタグ storage_full: after-reload で送る
 //   - API の ALREADY_*（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06）。
 //     2026-12-16 から tempura の MisskeyApiError（Error を継承した形。MISSRIRICA-45）にも、この判定と下の管理用 API の権限不足の判定が効く
 //     （misskey-api-error.js の isMisskeyApiError）
@@ -135,6 +139,7 @@ function beforeSend(event, hint) {
 		pathname: globalThis.location?.pathname,
 		capacitorException: globalThis.Capacitor?.Exception,
 		idbLost: { now: Date.now(), lastReloadAt: readLastIdbReload(globalThis.sessionStorage), pageStartedAt: globalThis.performance?.timeOrigin ?? 0 },
+		storageFull: { now: Date.now(), lastReloadAt: readLastStorageFullReload(globalThis.sessionStorage), pageStartedAt: globalThis.performance?.timeOrigin ?? 0 },
 		repeatLimiter,
 	});
 	if (shaped == null) return null;
@@ -318,6 +323,14 @@ export function reportBootError({ details, host, variant, variantVersion, cause,
 		scope.setExtra('details', details);
 		Sentry.captureMessage(bootErrorTitle(normalized, variant, host));
 	});
+}
+
+/**
+ * シェルの出来事をパンくずに残す（2026-12-16。今は localStorage の容量超過の読み直し〔category: storage〕だけ）。
+ * 中身はキーの件数・大きさだけ（値や URL は入れない）
+ */
+export function addShellBreadcrumb({ category, message, data, level = 'info' }) {
+	Sentry.addBreadcrumb({ category, type: level === 'error' ? 'error' : 'info', level, message, data });
 }
 
 /**

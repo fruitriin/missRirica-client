@@ -220,3 +220,13 @@ test('サーバーの停止の判定は、接続先が分かるときは接続�
 	assert.deepEqual(decideNetworkWait({ ...base, probeTexts: [other] }), { wait: false, reasons: [] });
 	assert.deepEqual(decideNetworkWait({ ...base, probeTexts: [other, SERVER_DOWN] }), { wait: true, reasons: ['server'] });
 });
+
+test('classifyBootError: 起動中の容量超過は storage-full（API が全部通信の失敗なら通信の側を優先する）', () => {
+	assert.equal(classifyBootError({ apiRecords: API_OK, shellOrigin: SHELL, screenText: 'ERROR CODE: SOMETHING_HAPPENED_IN_PROMISE', quotaExceeded: true }), 'storage-full');
+	assert.equal(classifyBootError({ apiRecords: API_OK, shellOrigin: SHELL, screenText: 'ERROR CODE: APP_IMPORT', quotaExceeded: true }), 'storage-full');
+	assert.equal(classifyBootError({ apiRecords: ALL_NETWORK, shellOrigin: SHELL, screenText: '', quotaExceeded: true }), 'network');
+	assert.equal(classifyBootError({ apiRecords: API_OK, shellOrigin: SHELL, screenText: '' }), 'other');
+	assert.equal(normalizeBootCause('storage-full'), 'storage-full');
+	assert.deepEqual(bootErrorFingerprint('storage-full', '2026.12.0', 'yodangang.express'), ['boot-error', 'storage-full', '2026.12.0']);
+	assert.match(bootErrorTitle('storage-full', '2026.12.0', 'yodangang.express'), /IndexedDB が使えず localStorage が容量超過.*: 2026\.12\.0$/);
+});

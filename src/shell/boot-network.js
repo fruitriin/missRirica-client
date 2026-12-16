@@ -107,17 +107,21 @@ export function parseBootErrorCodes(screenText) {
  *   'server-down' — 接続先の API が全部通信の失敗で、ネイティブの診断ではサーバーが 5xx を返す（サーバーの停止。isServerDownProbeText。
  *                  2026-12-16、MISSRIRICA-6P）
  *   'network'    — 接続先の API が全部通信の失敗（端末の通信・前段での拒否など、サーバーに届いていない）
+ *   'storage-full' — 起動中に localStorage の容量超過（QuotaExceededError）が起きた。IndexedDB が使えず、Misskey の画面が
+ *                  localStorage に逃げて書ききれなかったもの（2026-12-16、MISSRIRICA-6S・6R。storage-full.js）
  *   'app-import' — boot.js の APP_IMPORT（frontend のスクリプトの読み込み・初期化の失敗。`reading 'accounts'` など）
  *   'other'      — それ以外（API のエラー応答・JSON の解析の失敗など）
  * API が全部届いていないときの APP_IMPORT は、通信の失敗の結果（meta・i が無くて初期化で落ちる）なので 'network' にする
+ * @param {{ quotaExceeded?: boolean }} state quotaExceeded は起動中の失敗に容量超過があったか（launcher.js が数える）
  */
-export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [], instanceHost = null }) {
+export function classifyBootError({ apiRecords, shellOrigin, screenText, probeTexts = [], instanceHost = null, quotaExceeded = false }) {
 	if (allApiFailedByNetwork(apiRecords, shellOrigin)) {
 		const probes = probeTexts ?? [];
 		if (probes.some(isCorsMissingProbeText)) return 'cors';
 		if (probes.some((t) => isServerDownProbeText(t, instanceHost))) return 'server-down';
 		return 'network';
 	}
+	if (quotaExceeded) return 'storage-full';
 	if (parseBootErrorCodes(screenText).includes('APP_IMPORT')) return 'app-import';
 	return 'other';
 }

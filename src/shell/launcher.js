@@ -29,6 +29,16 @@ import { describeProbeResponse, nativeGetFailure, postJson } from './native-http
 import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
+	STORAGE_FULL_RELOAD_KEY,
+	decideBootStorageFull,
+	decideStorageFull,
+	describeStorageFull,
+	isQuotaExceededError,
+	measureIdbFallbackKeys,
+	readLastStorageFullReload,
+	removeIdbFallbackKeys,
+} from './storage-full.js';
+import {
 	availableVariantLangs,
 	availableVariants,
 	bundleInfo,
@@ -79,6 +89,7 @@ import {
 import {
 	flushInstanceStorage,
 	skipOnboarding,
+	stripIdbFallbackFromProfiles,
 	switchStorageProfile,
 } from './storage-profile.js';
 import { describeFailure } from './failure-format.js';
@@ -1015,9 +1026,11 @@ const permissionHint = createPermissionHint();
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
 const bootFailures = [];
 const onBootRejection = (e) => {
+	noteBootStorageFull(e.reason);
 	if (bootFailures.length < 6) bootFailures.push(`[promise] ${describeFailure(e.reason)}`);
 };
 const onBootError = (e) => {
+	noteBootStorageFull(e.error);
 	if (e.message == null || bootFailures.length >= 6) return;
 	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
 };
@@ -1026,6 +1039,98 @@ window.addEventListener('error', onBootError);
 
 /** 起動エラー監視（installBootErrorRescue）の解除関数。正常マウント後に呼んで永久 MutationObserver を防ぐ */
 let teardownBootErrorRescue = null;
+
+// 起動中の localStorage の容量超過（2026-12-16、MISSRIRICA-6S・6R。判定とループの防ぎ方は storage-full.js）。
+// IndexedDB が使えず、Misskey の画面が localStorage（idbfallback::）に逃げて書ききれなかったもの。
+// bootQuotaExceeded は起動中に容量超過があったか、bootQuotaFallback はそのときの idbfallback:: のキーの件数と大きさ、
+// storageFullReloadScheduled はこのページで読み直しを決めたか（決めたら救済画面と報告を出さない）
+let bootQuotaExceeded = false;
+let bootQuotaFallback = null;
+let storageFullReloadScheduled = false;
+// この起動が、容量超過で読み直したあとか（installBootErrorRescue が sessionStorage の印から決める）
+let afterStorageFullReload = false;
+// 起動中の容量超過で、退避（ririca:profile:<url>）から idbfallback:: のキーを外したか・外した退避の数
+let bootProfilesStripped = false;
+let bootStrippedProfiles = 0;
+
+/**
+ * 起動中の失敗が容量超過なら記録し、IndexedDB の代わりに localStorage に書いた形跡（idbfallback:: のキー）があれば、
+ * そのキーを消して一度だけ読み直す（前面にいなければ、前面に戻ってから）。以前の版のシェルが退避（ririca:profile:<url>）に
+ * 入れた idbfallback:: のキーも外し、外せたときも読み直す。Misskey の画面の起動中（installBootErrorRescue の監視がある間）だけ
+ * 読み直す。読み直したばかりなのにまた出たら読み直さず、救済画面と報告（原因 storage-full）に任せる（判定は storage-full.js の decideBootStorageFull）
+ *
+ * Sentry との順序: このリスナー（onBootRejection）はモジュールの読み込み時に付け、Sentry のグローバルハンドラは
+ * startErrorReporting で後から付くので、同じ unhandledrejection ではこちらが先に動き、sessionStorage の印を書いてから
+ * Sentry の beforeSend（shape-event.js の reloadDecidedOnThisPage）が見る。Sentry を先に初期化するように変えるときは、この前提が崩れる
+ */
+function noteBootStorageFull(error) {
+	if (!isQuotaExceededError(error)) return;
+	bootQuotaExceeded = true;
+	// 最初の容量超過のあとに idbfallback:: のキーが書かれることもあるので、まだ 0 件なら数え直す
+	if (bootQuotaFallback == null || bootQuotaFallback.count === 0) bootQuotaFallback = measureIdbFallbackKeys(localStorage);
+	const booting = teardownBootErrorRescue != null;
+	// 退避の掃除は空きを作るだけで害がないので、起動中の容量超過では読み直すかどうかに関わらず行う
+	if (booting && !bootProfilesStripped) {
+		bootProfilesStripped = true;
+		bootStrippedProfiles = stripIdbFallbackFromProfiles(localStorage);
+	}
+	const decision = decideBootStorageFull({
+		booting,
+		scheduled: storageFullReloadScheduled,
+		fallbackCount: bootQuotaFallback.count,
+		strippedProfiles: bootStrippedProfiles,
+		now: Date.now(),
+		lastReloadAt: readLastStorageFullReload(sessionStorage),
+		pageStartedAt: window.performance?.timeOrigin ?? 0,
+	});
+	if (decision === 'give-up') console.warn('[storage] localStorage の容量超過で起動できませんでしたが、読み直した直後のため読み直しません');
+	if (decision === 'reload') scheduleStorageFullReload();
+}
+
+function scheduleStorageFullReload() {
+	storageFullReloadScheduled = true;
+	const mark = () => {
+		try { sessionStorage.setItem(STORAGE_FULL_RELOAD_KEY, String(Date.now())); } catch { /* 残せなくても読み直す */ }
+	};
+	// 決めた時点で残す（このページで続けて出た容量超過のエラーも Sentry に送らないため。shape-event.js）
+	mark();
+	// 今すぐ消して空きを作る（裏にいる間にまた書かれても、読み直す直前にもう一度消す）。
+	// 退避（ririca:profile:<url>）からは noteBootStorageFull で外してある
+	const removed = removeIdbFallbackKeys(localStorage);
+	const strippedProfiles = bootStrippedProfiles;
+	console.warn(`[storage] localStorage の容量超過で起動できなかったため、idbfallback:: のキー ${removed.count} 件を消して読み直します`);
+	startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+		category: 'storage',
+		level: 'warning',
+		message: '起動中の localStorage の容量超過（IndexedDB が使えない）。idbfallback:: のキーを消して読み直す',
+		data: { removed: removed.count, removedKb: Math.round((removed.chars * 2) / 1024), strippedProfiles, visible: document.visibilityState === 'visible' },
+	})).catch(() => {});
+	// 端末の状態（裏で起動して IndexedDB が使えなかった）によるもので、この版（ライブアップデートの版）の不具合ではない。
+	// 成功にして、前の版への巻き戻しを防ぐ（showNetworkWait と同じ）。ここに来るのは idbfallback:: のキーが実在する
+	// （Misskey の画面が IndexedDB の代わりに localStorage を使った）か、退避から外せたときだけ
+	confirmAppReady();
+	let reloading = false;
+	const reload = () => {
+		if (reloading) return;
+		reloading = true;
+		mark();
+		removeIdbFallbackKeys(localStorage);
+		location.reload();
+	};
+	if (document.visibilityState === 'visible') {
+		reload();
+		return;
+	}
+	// 前面に戻った直後は IndexedDB の再開が少し遅れることがあるので、1 秒おいてから読み直す（showNetworkWait と同じ）
+	const onVisible = () => {
+		if (document.visibilityState !== 'visible') return;
+		window.setTimeout(() => {
+			if (document.visibilityState === 'visible') reload();
+		}, 1000);
+	};
+	document.addEventListener('visibilitychange', onVisible);
+	try { window.Capacitor?.Plugins?.App?.addListener?.('resume', onVisible); } catch { /* visibilitychange で拾う */ }
+}
 function releaseBootWatchers() {
 	teardownBootErrorRescue?.();
 	teardownBootErrorRescue = null;
@@ -1148,6 +1253,21 @@ function rescueButton(label, primary, onClick) {
 function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 	// 以後の API 呼び出しを記録する（通信の失敗かどうかの見立てに使う）
 	bootApiRecords = [];
+	// 前の起動の容量超過の記録を持ち越さない（読み直しを決めたこと〔storageFullReloadScheduled〕は戻さない）
+	bootQuotaExceeded = false;
+	bootQuotaFallback = null;
+	bootProfilesStripped = false;
+	bootStrippedProfiles = 0;
+	// この起動が、localStorage の容量超過で読み直したあとか（storage-full.js。前のページで読み直しを決めた）
+	const storageFullReloadAt = readLastStorageFullReload(sessionStorage);
+	afterStorageFullReload = storageFullReloadAt != null
+		&& decideStorageFull({ now: Date.now(), lastReloadAt: storageFullReloadAt, pageStartedAt: window.performance?.timeOrigin ?? 0 }) === 'give-up';
+	if (afterStorageFullReload) {
+		startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+			category: 'storage',
+			message: '前のページで localStorage の容量超過のため読み直した',
+		})).catch(() => {});
+	}
 	// この起動が「つながったら読み込み直す」の読み直しか（読み取ったら消す）
 	let retried = false;
 	try {
@@ -1181,6 +1301,8 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 		cleanup();
 		// 少し待って、続けて追加されるエラーと API の失敗をまとめて見る
 		window.setTimeout(async () => {
+			// localStorage の容量超過で読み直すことにした（noteBootStorageFull）。救済画面と報告は出さない
+			if (storageFullReloadScheduled) return;
 			const decide = () => decideNetworkWait({
 				apiRecords: bootApiRecords,
 				shellOrigin: location.origin,
@@ -1283,17 +1405,21 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
 			+ ` / サーバーの 5xx: ${probeResults.some((t) => isServerDownProbeText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
-			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`;
+			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`
+			+ `\n${describeStorageFull({ quotaExceeded: bootQuotaExceeded, fallback: bootQuotaFallback ?? measureIdbFallbackKeys(localStorage), reloaded: afterStorageFullReload })}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
 		detailBox.textContent = `${bootFailures.length > 0 ? bootFailures.join('\n\n') : screenText}${fetchText}${stateText}`;
-		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults, instanceHost: hostOf(instanceUrl) });
+		const cause = classifyBootError({ apiRecords: bootApiRecords, shellOrigin: location.origin, screenText, probeTexts: probeResults, instanceHost: hostOf(instanceUrl), quotaExceeded: bootQuotaExceeded });
 		// サーバーが CORS のヘッダーを返さない（アプリからの接続を受け付けない）。保存データを消しても直らないので、そう案内する
 		if (cause === 'cors') text.textContent = `MissRirica: ${CORS_BLOCKED_MESSAGE}。下のボタンで Riricaメニューに戻れます。`;
 		// サーバーが止まっている（読み直しても 5xx のまま）。保存データを消しても直らないので、時間をおくよう案内する
 		if (cause === 'server-down') text.textContent = 'MissRirica: サーバーが応答していません。時間をおいて開き直してください。';
 		let host = instanceUrl;
 		try { host = new URL(instanceUrl).host; } catch { /* そのまま */ }
-		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried }));
+		// 診断を待つ間に容量超過が届いて読み直すことにしたら、報告しない
+		if (storageFullReloadScheduled) return;
+		// 容量超過の読み直しのあとの失敗も「読み直しのあと」として送る（タグ boot_retried）
+		startErrorReporting().then((mod) => mod?.reportBootError({ details, host, variant: variantName, variantVersion, cause, conditions, retried: retried || afterStorageFullReload }));
 	})();
 
 	const bar = rescueBarElement('ririca-rescue');
