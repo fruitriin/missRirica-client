@@ -1295,3 +1295,5 @@ OTA 2.0.4+ota.20261216.4・2.0.5+ota.20261216.3・2.0.3+ota.20261216.4。WKWebVi
 .20261216.4 の切り替え（止まったら ambient）で効くはずだが、ライトボックスを閉じて要素が外れたときの pause は document に届かず auto のまま残る穴があった → 要素そのものにも聞き手を付けた（2.0 79d566fa42・ota f4adc126c3）。OTA はオーナーの了承待ち
 **追記（12-16 昼・7）**: オーナー「通知音は常にバックグラウンドの属性で鳴らしたい。閉じ方は頻繁で、一度起きると目立つ」→ AudioBufferSourceNode の start を包み、効果音の直前にページの video/audio を数え直して ambient/auto を決め直す（2.0 779813f760・ota 51bb401483）。79d566fa42/f4adc126c3（外れた要素の pause）と合わせて未配信。
 MISTEMS の開発セッション（[misskey]登録用メールの拒否…、mistems-main）に症状・原因・直し方を SendMessage で共有（オーナーの依頼）。OTA はオーナーの了承待ち
+**追記（12-16 昼・8）**: オーナー報告「iOS で写真を共有すると、アップロード 100% のあと投稿画面が開くが画像が付いていない」。原因は 2.0.4 の share-timeline: fork の standalone-share.ts が os.post を instant なしで開き、MkPostForm の書きかけ（localStorage drafts の note:<id>）の復元が initialFiles を空で上書きする。/share（instant）では起きないので 2.0.3 は影響なし。
+シェルの迂回（書きかけがあれば /share へ移す、e655a780e5、src/shell/share-dialog.js）。恒久策は fork で os.post に instant: true（全 variant の作り直しが要る）。OTA はオーナーの了承待ち（動画の 2 修正と一緒に 2.0.4・2.0.5）。dev1 の pushtest01 に検証用 1px 画像が残っている
