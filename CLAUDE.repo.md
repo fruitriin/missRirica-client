@@ -154,7 +154,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   - **Sentry チェックの進め方**（2026-12-06 時点の運用をまとめたもの）:
     - 報告では、issue 番号ごとに「何のエラーか」を一言添える（番号だけではオーナーが中身を思い出せない）
     - 各イベントの release を必ず見る。同梱（`missririca@2.0.x`）か OTA（`+ota.…`）か、修正の前か後かで扱いが変わる。
-      タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`screen` で切り分ける
+      タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`screen`・`shell_rev`（版名の n。シェルの更新の番号）で切り分ける
     - 扱いは 4 つ。直したら次の版で解決（`issue resolve <ID> --in missririca@<版>`。その版のイベントが届いて release ができるまでは失敗する）、
       MissRirica で直せない・直さないものはアーカイブ、原因が一過性（オフライン・裏での起動）なら解決、判断がつかないものは観察として残す
     - Misskey 本体の画面の不具合は、本家への Issue の下書きを `docs/upstream/` に置く（起票はオーナー）
@@ -285,7 +285,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   - **番号は `ota-publish.mjs` が自動で決める**。組んだ www のシェルの指紋（`script/lib/shell-hash.mjs`。`vite/`・素材・ririca-assets.json・
     更新ログ・サーバー候補・マップを除く）を、同じストアの版の直前の release の `shell.hash` と比べる。直前が無ければ、ストアのビルドのときの記録
     `script/store-shell-hashes.json`（`npm run sync:store*` が自動で書く。**コミットする**）と比べ、同じなら n = 0。
-    古い形の release しか無いストアの版は n = 1 から始める。`--shell`（n を上げる）/ `--variants-only`（m を上げる）で上書きでき、決めた理由は出力に出る
+    同じストアの版に新しい形の release が無ければ（古い形だけの場合を含む）、指紋が同梱の記録と同じなら `ota.0.1`、違う・記録が無ければ `ota.1.0` から始める。`--shell`（n を上げる）/ `--variants-only`（m を上げる）で上書きでき、決めた理由は出力に出る
   - 端末は **n が変わったときだけ「アプリを更新しました（2.0.6（更新 3））」**と知らせる。m だけの更新はトーストを出さず、使っている
     フォーク・バージョンが変わったときだけシステムメッセージに控えを残す（2026-12-18 オーナー回答）。利用者に見せる版は「2.0.6（更新 3）」（n = 0 と同梱は「2.0.6」）
   - 古い形 `<ストアの版>+ota.<YYYYMMDD>.<連番>`（2026-12-17 まで）は更新サーバーに残っている。updater は両方を受け付け、**古い形 < 新しい形**として並べる。

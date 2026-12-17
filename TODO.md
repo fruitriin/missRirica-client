@@ -13,9 +13,9 @@
 |---|---|---|---|
 | 高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し・加工・フィーチャー グラフィック・掲載後の追跡） |
 | 高 | - | [0025-notice-frequency.md](.claude/addf/plans/0025-notice-frequency.md) | 実装済み・未配信（2026-12-18。95a1c0d312。2.0.6 のストアの更新で出し、公開後に古い版〔2.0.2〜2.0.5〕へ最後の OTA） |
-| 中 | - | [0024-shell-and-variant-versioning.md](.claude/addf/plans/0024-shell-and-variant-versioning.md) | 未着手・要オーナー確認（2026-12-18 起案。版名を `<ストアの版>+ota.<n>.<m>`（n=シェルの更新・m=フォーク・バージョンの更新）にし、m だけの更新では「アプリを更新しました」と案内しない。更新ログも分ける。確認: シェルの版の見せ方・画面の更新の案内・画面の更新ログの作り方） |
+| 中 | - | [0024-shell-and-variant-versioning.md](.claude/addf/plans/0024-shell-and-variant-versioning.md) | 実装済み・未配信（2026-12-18。版名を `<ストアの版>+ota.<n>.<m>` にし、m だけの更新では「アプリを更新しました」と案内しない。残り: updater のデプロイ・シミュレータでの確認・2.0.6 での配信） |
 | 中 | - | [0023-squash-ririca-feature-branches.md](.claude/addf/plans/0023-squash-ririca-feature-branches.md) | 未着手・要オーナー確認（2026-12-18 起案。`ririca/*` 26 コミットを機能ごとの 14 本にまとめ、次の全 variant の作り直しで rerere を取り直す。確認: 着手の時期・まとめ方・force push） |
-| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 未着手・要オーナー確認（2026-12-18 書き直し。Sentry の版の不一致を毎日拾い、variant の作り直し・新しい fork の追加・確かめ・OTA の production まで無人で完走させる。最初に完走の障害〔入口 1 本・入力待ちなし・preflight・鍵・段ごとの再開〕を取り除く。前提: Plan 0024。確認: 時刻・作業場所・Slack・2.0 の push・許可のルール） |
+| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 未着手（2026-12-18 書き直し・確認済み。Sentry の版の不一致を毎日拾い、variant の作り直し・新しい fork の追加・確かめ・OTA の production まで無人で完走させる。13:00 の呼び出し役から実装セッションへ依頼する。前提: Plan 0024） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工の残り） |
 | 低 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 保留（2026-12-04 起案。Cluckey〔mkkey.net、Calckey 系・Misskey 13 相当〕への対応。オーナー判断で対応しない。Sentry に Cluckey 由来の失敗が溜まってきたら見直す） |
