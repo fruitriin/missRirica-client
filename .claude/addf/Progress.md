@@ -1321,3 +1321,6 @@ type4ny は履歴に Cloudflare のトークンを含むコミットがあり Gi
 **追記（12-17 夕）**: オーナー「CherryPick 用の variant を作れるならそうしたい」。cherrypick（yodangang ydg-4.17-prod、ririca-main-cherrypick 5d7bf38c77、規則 ^4.1x と repositoryRules）と hataskey（タグ hata-14.0、ririca-main-hataskey 90ef117179、-hata.N）を作成。40 variant。
 シェル: 規則を版の形によらず当てる・年月で読めない版は basedMisskeyVersion で近い版・isOldMiauthServer は basedMisskeyVersion で判定・描画の検知に #cherrypick_app（2.0 0844509e1b・a584659949、ota 5fef8a014e・beb8bbda09）。レビュー Critical/High なし。
 懸念（オーナー判断）: 本家系の variant はサーバーの googleAnalyticsMeasurementId があると GA を読み込む（analytics.ts の initAnalytics、fork のテレメトリ止めの対象外）。OTA はオーナーの了承待ち
+**追記（12-17 夕・2）**: オーナー「GA とかのトラッキングは止めたい」。src/shell/tracker-block.js（/api/meta の応答と localStorage の instance から googleAnalyticsMeasurementId・googleAnalyticsId・sentryForFrontend を null に＋GA 系の送り先への script/img/iframe・fetch・sendBeacon・XHR を止めて成功に見せる）。2.0 27e7f0f5a7・d99b3bcf0d、ota 809f95508e。
+hatachanoima・chunchun.world で Google への通信 4→0 件（Chromium）。fork ririca/standalone-frontend に 2dd6188441（standalone で initAnalytics しない、push 済み）は次の全作り直しで入る。サーバーの Sentry は meta から外すだけ（SDK の素の fetch は網の外）。
+OTA（cherrypick・hataskey・シェルの直し・トラッキング止め）はオーナーの了承待ち。fork の手元の standalone-frontend（worktree misskey4ririca-wt-standalone）は origin より古い
