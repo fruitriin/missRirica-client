@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { collectReleasePartHashes, decideCheck, normalizeConfig, parseVersion, selectManifestParts, selectVariants, storeFor, validateRelease } from '../src/release';
+import { collectReleasePartHashes, compareVersions, decideCheck, normalizeConfig, parseVersion, selectManifestParts, selectVariants, storeFor, validateRelease } from '../src/release';
 import { DEFAULT_CONFIG, type Release } from '../src/types';
 
 const sha = (c: string) => c.repeat(64);
@@ -25,14 +25,43 @@ function release(version: string, extra: Partial<Release> = {}): Release {
 
 const query = { platform: 'ios' as const, native: '2.0.1', build: '23', current: null, channel: 'production' as const };
 
+// 版名の例はシェルの test/shell/ota-version.test.mjs と同じものを通す（src/shell/ota-version.js と規則を揃えるため）
 describe('parseVersion', () => {
-	it('版名を分解する', () => {
-		expect(parseVersion('2.0.1+ota.20261204.1')).toEqual({ native: '2.0.1', date: '20261204', n: 1 });
+	it('古い形の版名を分解する', () => {
+		expect(parseVersion('2.0.1+ota.20261204.1')).toEqual({ native: '2.0.1', form: 'date', date: '20261204', seq: 1 });
+	});
+	it('新しい形の版名を分解する（Plan 0024）', () => {
+		expect(parseVersion('2.0.6+ota.3.2')).toEqual({ native: '2.0.6', form: 'rev', n: 3, m: 2 });
+		expect(parseVersion('2.0.6+ota.0.1')).toEqual({ native: '2.0.6', form: 'rev', n: 0, m: 1 });
+		expect(parseVersion('2.0.6+ota.12.0')).toEqual({ native: '2.0.6', form: 'rev', n: 12, m: 0 });
 	});
 	it('形の違う版名を拒む', () => {
-		for (const v of ['2.0.1', '2.0.1-ota.1', '2.0.1+ota.2026124.1', '2.0+ota.20261204.1', '../x']) {
+		for (const v of ['2.0.1', '2.0.1-ota.1', '2.0.1+ota.2026124.1', '2.0+ota.20261204.1', '../x', '2.0.6+ota.01.0', '2.0.6+ota.1', '2.0.6+ota.1.2.3', '2.0.6+ota.1234567.0', '2.0.6+ota.-1.0']) {
 			expect(parseVersion(v)).toBeNull();
 		}
+	});
+});
+
+describe('compareVersions', () => {
+	it('古い形 < 新しい形。新しい形どうしは (n, m) の数値で比べる', () => {
+		const sorted = ['2.0.5+ota.3.0', '2.0.5+ota.20261217.3', '2.0.5+ota.10.0', '2.0.5+ota.3.10', '2.0.5+ota.20261216.5', '2.0.5+ota.3.2', '2.0.5+ota.0.1']
+			.sort(compareVersions);
+		expect(sorted).toEqual(['2.0.5+ota.20261216.5', '2.0.5+ota.20261217.3', '2.0.5+ota.0.1', '2.0.5+ota.3.0', '2.0.5+ota.3.2', '2.0.5+ota.3.10', '2.0.5+ota.10.0']);
+	});
+});
+
+describe('decideCheck（古い形と新しい形が並ぶとき。Plan 0024）', () => {
+	it('古い形の release が並んでいても、新しい形の版を最新として返す', () => {
+		const mixed = [release('2.0.1+ota.20261217.3'), release('2.0.1+ota.1.0'), release('2.0.1+ota.20261216.9')];
+		expect(decideCheck(query, DEFAULT_CONFIG, mixed).version).toBe('2.0.1+ota.1.0');
+	});
+	it('新しい形どうしは m の数値で比べる（.10 > .9）', () => {
+		const list = [release('2.0.1+ota.1.10'), release('2.0.1+ota.1.9')];
+		expect(decideCheck(query, DEFAULT_CONFIG, list).version).toBe('2.0.1+ota.1.10');
+	});
+	it('古い形しか無いストアの版の端末には、今までどおり古い形の最新を返す', () => {
+		const old = [release('2.0.1+ota.20261217.3'), release('2.0.1+ota.20261216.9'), release('2.0.2+ota.1.0', { native: '2.0.2' })];
+		expect(decideCheck(query, DEFAULT_CONFIG, old).version).toBe('2.0.1+ota.20261217.3');
 	});
 });
 
@@ -135,6 +164,15 @@ describe('normalizeConfig', () => {
 });
 
 describe('validateRelease', () => {
+	it('新しい形の版名とシェルの指紋（shell.hash）を受け付けて保つ', () => {
+		const checked = validateRelease(release('2.0.6+ota.1.0', { shell: { part: sha('a'), files: 10, bytes: 100, hash: sha('d') } }));
+		expect('release' in checked && checked.release.shell).toEqual({ part: sha('a'), files: 10, bytes: 100, hash: sha('d') });
+	});
+	it('シェルの指紋が無い release（古い配信のスクリプト）も通し、形の違う指紋は拒む', () => {
+		const old = validateRelease(release('2.0.5+ota.20261217.3'));
+		expect('release' in old && old.release.shell).toEqual({ part: sha('a'), files: 10, bytes: 100 });
+		expect(validateRelease(release('2.0.6+ota.1.0', { shell: { part: sha('a'), files: 10, bytes: 100, hash: 'xyz' } }))).toHaveProperty('error');
+	});
 	it('正しいメタデータを通す', () => {
 		expect('release' in validateRelease(release('2.0.1+ota.20261204.1'))).toBe(true);
 	});

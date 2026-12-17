@@ -470,6 +470,7 @@ async function handleAdminInner(request: Request, url: URL, env: Env, parts: str
 		if (!isNativeVersion(native)) return json(400, { error: 'bad_request', message: 'native is required' });
 		const releases = await loadReleasesLegacy(env, native, Number.MAX_SAFE_INTEGER);
 		return json(200, {
+			// shellHash と variantInfo は配信のスクリプトの採番とフォーク・バージョンの更新ログに使う（Plan 0024）
 			releases: releases.map((r) => ({
 				version: r.version,
 				channel: r.channel,
@@ -477,6 +478,8 @@ async function handleAdminInner(request: Request, url: URL, env: Env, parts: str
 				publishedAt: r.publishedAt,
 				keyId: r.keyId,
 				variants: Object.keys(r.variants),
+				shellHash: r.shell.hash ?? null,
+				variantInfo: Object.fromEntries(Object.entries(r.variants).map(([name, v]) => [name, { version: v.version, part: v.part }])),
 			})),
 		});
 	}

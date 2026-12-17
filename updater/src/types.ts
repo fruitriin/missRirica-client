@@ -50,6 +50,11 @@ export interface PartRef {
 	bytes: number;
 }
 
+/** シェルの断片。hash はシェルの指紋（script/lib/shell-hash.mjs。次の版の採番で比べる。Plan 0024。古い release には無い） */
+export interface ShellRef extends PartRef {
+	hash?: string;
+}
+
 export interface VariantRef extends PartRef {
 	/** variant の frontend の版（ririca-assets.json の variants[name].version） */
 	version: string;
@@ -70,7 +75,7 @@ export interface Catalog {
 }
 
 export interface Release {
-	/** 版名。<ストアの版>+ota.<YYYYMMDD>.<n> */
+	/** 版名。<ストアの版>+ota.<n>.<m>（2.0.6 から。Plan 0024）か、古い形の <ストアの版>+ota.<YYYYMMDD>.<連番> */
 	version: string;
 	/** 対応するストアの版（major.minor.patch） */
 	native: string;
@@ -81,7 +86,7 @@ export interface Release {
 	keyId: string;
 	/** @capgo/capacitor-updater の session_key。暗号化なしなら null */
 	sessionKey: string | null;
-	shell: PartRef;
+	shell: ShellRef;
 	variants: Record<string, VariantRef>;
 	catalog: Catalog;
 }

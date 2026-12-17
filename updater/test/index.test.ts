@@ -34,13 +34,15 @@ async function publish(env: unknown, token: string, version: string, extra: Reco
 		const res = await call(env, 'PUT', `/admin/parts/${sha256(p)}`, p, token);
 		expect(res.status).toBe(200);
 	}
+	const { shellHash, ...rest } = extra as { shellHash?: string };
+	extra = rest;
 	const release = {
 		version,
 		native: version.split('+')[0],
 		channel: 'beta',
 		keyId: 'plain',
 		sessionKey: null,
-		shell: { part: sha256(shell), files: 2, bytes: 20 },
+		shell: { part: sha256(shell), files: 2, bytes: 20, ...(shellHash != null ? { hash: shellHash } : {}) },
 		variants: {
 			'2026.11.1': { part: sha256(v1), files: 1, bytes: 13, version: '2026.11.1-ririca.0' },
 			mistems: { part: sha256(v2), files: 2, bytes: 13, version: '2026.12.0-MISTEMS.125-ririca.0' },
@@ -50,6 +52,30 @@ async function publish(env: unknown, token: string, version: string, extra: Reco
 	};
 	return call(env, 'PUT', `/admin/releases/${encodeURIComponent(version)}`, release, token);
 }
+
+describe('新しい形の版名（Plan 0024）', () => {
+	it('古い形の release が並ぶ更新サーバーに新しい形を登録すると、/check が新しい形を返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		expect((await publish(env, adminToken, '2.0.1+ota.20261217.3', { channel: 'production' })).status).toBe(200);
+		expect((await publish(env, adminToken, '2.0.1+ota.1.0', { channel: 'production' })).status).toBe(200);
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json()).toMatchObject({ version: '2.0.1+ota.1.0' });
+		// 古い形の release しか無いストアの版の端末は、今までどおり古い形を受け取る
+		expect((await publish(env, adminToken, '2.0.0+ota.20261210.2', { channel: 'production' })).status).toBe(200);
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.0&build=20')).json()).toMatchObject({ version: '2.0.0+ota.20261210.2' });
+	});
+	it('一覧にシェルの指紋と variant の版・断片を載せる（配信のスクリプトの採番と更新ログ用）', async () => {
+		const { env, adminToken } = fakeEnv();
+		const hash = 'd'.repeat(64);
+		expect((await publish(env, adminToken, '2.0.1+ota.1.0', { shellHash: hash })).status).toBe(200);
+		expect((await publish(env, adminToken, '2.0.1+ota.20261217.3')).status).toBe(200);
+		const { releases } = await (await call(env, 'GET', '/admin/releases?native=2.0.1', undefined, adminToken)).json() as { releases: { version: string, shellHash: string | null, variantInfo: Record<string, { version: string, part: string }> }[] };
+		expect(releases.map((r) => r.version)).toEqual(['2.0.1+ota.20261217.3', '2.0.1+ota.1.0']);
+		expect(releases[1].shellHash).toBe(hash);
+		expect(releases[0].shellHash).toBeNull();
+		expect(releases[1].variantInfo.mistems.version).toBe('2026.12.0-MISTEMS.125-ririca.0');
+		expect(releases[1].variantInfo.mistems.part).toMatch(/^[0-9a-f]{64}$/);
+	});
+});
 
 describe('管理 API', () => {
 	it('トークンが無い・違うと 401', async () => {

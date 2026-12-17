@@ -1,9 +1,15 @@
 // 版の選び方（/check）と、版名・設定の検証。KV や R2 に触らない純粋な関数だけを置く
 
-import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type PartRef, type Platform, type Release, type StoreInfo, type UpdaterConfig } from './types';
+import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type PartRef, type Platform, type Release, type ShellRef, type StoreInfo, type UpdaterConfig } from './types';
 
-/** 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1） */
-const VERSION_RE = /^(\d+\.\d+\.\d+)\+ota\.(\d{8})\.(\d{1,4})$/;
+/**
+ * 版名（シェルの src/shell/ota-version.js と同じ規則。テストに同じ例を通して揃える）:
+ * - 古い形: <ストアの版>+ota.<YYYYMMDD>.<連番>（例 2.0.1+ota.20261204.1。2026-12-17 まで）
+ * - 新しい形: <ストアの版>+ota.<n>.<m>（例 2.0.6+ota.3.2。n はシェルの更新、m はフォーク・バージョンの更新。Plan 0024）
+ * 古い形の日付は 8 桁、新しい形の n・m は 6 桁までなので取り違えない
+ */
+const DATE_VERSION_RE = /^(\d+\.\d+\.\d+)\+ota\.(\d{8})\.(\d{1,4})$/;
+const REV_VERSION_RE = /^(\d+\.\d+\.\d+)\+ota\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 const NATIVE_RE = /^\d+\.\d+\.\d+$/;
 /** variant 名（frontends/<flavor> の名前。build-shell の制約と同じく英数字・ドット・ハイフン） */
 const VARIANT_RE = /^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/;
@@ -12,10 +18,17 @@ const LANG_RE = /^[a-z]{2,3}-[A-Z]{2,3}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const BUILD_RE = /^[0-9]{1,10}$/;
 
-export function parseVersion(version: string): { native: string; date: string; n: number } | null {
-	const m = VERSION_RE.exec(version);
-	if (m == null) return null;
-	return { native: m[1], date: m[2], n: Number(m[3]) };
+export type ParsedVersion =
+	| { native: string; form: 'date'; date: string; seq: number }
+	| { native: string; form: 'rev'; n: number; m: number };
+
+export function parseVersion(version: unknown): ParsedVersion | null {
+	if (typeof version !== 'string') return null;
+	let m = DATE_VERSION_RE.exec(version);
+	if (m != null) return { native: m[1], form: 'date', date: m[2], seq: Number(m[3]) };
+	m = REV_VERSION_RE.exec(version);
+	if (m != null) return { native: m[1], form: 'rev', n: Number(m[2]), m: Number(m[3]) };
+	return null;
 }
 
 export const isNativeVersion = (v: unknown): v is string => typeof v === 'string' && NATIVE_RE.test(v);
@@ -121,12 +134,21 @@ export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: 
 	return store == null ? result : { ...result, store };
 }
 
+/**
+ * 同じストアの版の中での版名の順（a が古ければ負）。古い形 < 新しい形。古い形どうしは (日付, 連番)、新しい形どうしは (n, m) の数値。
+ * そのまま数字で比べると古い形の日付（20261217）が新しい形の n より大きく見え、新しい形の版が最新に選ばれなくなる（Plan 0024 項目 2）
+ */
 export function compareVersions(a: string, b: string): number {
 	const pa = parseVersion(a);
 	const pb = parseVersion(b);
-	if (pa == null || pb == null) return a.localeCompare(b);
-	if (pa.date !== pb.date) return pa.date.localeCompare(pb.date);
-	return pa.n - pb.n;
+	if (pa == null || pb == null) {
+		if (pa == null && pb == null) return a.localeCompare(b);
+		return pa == null ? -1 : 1;
+	}
+	if (pa.form !== pb.form) return pa.form === 'date' ? -1 : 1;
+	if (pa.form === 'date' && pb.form === 'date') return pa.date !== pb.date ? pa.date.localeCompare(pb.date) : pa.seq - pb.seq;
+	if (pa.form === 'rev' && pb.form === 'rev') return pa.n !== pb.n ? pa.n - pb.n : pa.m - pb.m;
+	return 0;
 }
 
 function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
@@ -231,8 +253,12 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 		if (!isSha256(o.part) || !isNonNegInt(o.files) || !isNonNegInt(o.bytes)) return null;
 		return { part: o.part, files: o.files, bytes: o.bytes };
 	};
-	const shell = parsePart(r.shell);
-	if (shell == null || shell.files === 0) return { error: 'invalid shell part' };
+	const shellPart = parsePart(r.shell);
+	if (shellPart == null || shellPart.files === 0) return { error: 'invalid shell part' };
+	// シェルの指紋（次の採番で比べる。Plan 0024）。無い release（古い配信のスクリプト）も受け付ける
+	const shellHash = (r.shell as { hash?: unknown }).hash;
+	if (shellHash !== undefined && !isSha256(shellHash)) return { error: 'invalid shell hash' };
+	const shell: ShellRef = { ...shellPart, ...(shellHash !== undefined ? { hash: shellHash } : {}) };
 	if (r.variants == null || typeof r.variants !== 'object' || Array.isArray(r.variants)) return { error: 'variants must be an object' };
 	const variants: Release['variants'] = {};
 	for (const [name, v] of Object.entries(r.variants)) {
