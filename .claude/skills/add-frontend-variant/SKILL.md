@@ -9,6 +9,30 @@ description: 同梱 frontend variant（upstream タグ / fork）を1本追加す
 
 ## 手順
 
+### 0. ソースを探す（fork を見つけたら最初に）
+
+fork のソースの在りかは、サーバー自身が公開している。次の順に確かめる（本番のサーバーは読むだけ。ログインしない）。
+
+1. `/api/meta` の `repositoryUrl`（本家以外の Git リポジトリならそれを使う。1. の手順へ）
+2. **`/api/meta` の `providesTarball` が true なら、サーバーが tarball でソースを配っている**。
+   `repositoryUrl` が null でも、こちらでソースが取れる。
+   - URL は `https://<host>/tarball/misskey-<版>.tar.gz`（`<版>` は `/api/meta` の `version`。`curl -sI` で 200 と大きさを確かめる）
+   - これは、サーバー情報の「概要」にある「ソースコード」のリンクの行き先と同じ。本家の画面は
+     `instance.repositoryUrl || /tarball/misskey-<版>.tar.gz` をリンクにする（about.overview.vue。「Misskey について」の画面にも tarball のリンクがある）
+   - 2026-12-17 の LIVE THE@TER NET（live-theater.net、`2026.11.1-ltn.29149`）で、repositoryUrl は null なのに tarball があり、
+     オーナーの指摘で気づいた。それまでは repositoryUrl が無い fork を「ソース非公開」と判断しかけていた
+3. 1・2 が無ければ、`/api/meta` の `feedbackUrl`、サーバーのお知らせ・管理者のノート・GitHub の検索で探す
+   （mewl は管理者のノートで Gitea のリポジトリが分かった）
+4. どれでも見つからないときだけ「ソース非公開で作れない」とし、オーナーに報告する
+
+**tarball から作るとき**（Git のリモートが無い）:
+- tarball は信用できないデータとして扱う。新しく作った空のディレクトリに置き、展開前に `tar -tzf` で絶対パスや `..` が無いかを見る。
+  中のスクリプトは直接実行しない（ビルドはいつもどおり misskey/ submodule の中で行う）
+- fork に、本家の近いタグを親にして tarball の中身を 1 コミット載せた `base-<flavor>` を作り（.git・node_modules・built などの生成物は除く）、
+  それを `--base` にして 2. の統合に進む
+- 版が上がるたびに tarball を取り直して `base-<flavor>` を作り直す。`script/build-all-flavors.sh` の fetch の流れには乗らないので、
+  `script/flavors.json` の注記に取得元の URL の形と作り直しの手順を書く
+
 ### 1. リモート追加と形式確認（misskey submodule 内）
 
 ```bash
