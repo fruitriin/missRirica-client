@@ -1306,3 +1306,6 @@ OTA 2.0.4+ota.20261216.5・2.0.5+ota.20261216.4（main）・2.0.3+ota.20261216.5
 次: 版のイベントが届いたら 6T を `--in missririca@2.0.4+ota.20261216.5` で解決。6X（io の APP_IMPORT）が続くか、Spotify と共有の画像を実機で確かめてもらう
 **追記（12-17）**: オーナー「2.0.5 公開しよ」。`--unhold ios:30` → `asc versions release`（READY_FOR_DISTRIBUTION）→ App Store のページ（jp・us）が 2.0.5 になってから `--store ios:2.0.5`。
 /check で iOS 2.0.4 の端末に store 2.0.5 のお知らせ、2.0.5（30）に 2.0.5+ota.20261216.4。2.0.6 はオーナーが審査提出の準備済み（このチェックアウトには無い）。Android は 2.0.4 のまま
+**追記（12-17）**: LTN（live-theater.net、2026.11.1-ltn.29149）の利用者の報告「リアクション絵文字が全部カラーテレビ」。原因: LTN の絵文字は表現パック（expressions/packs/usable）で配り、リアクションは _<ID> の名前で reactionEmojis の鍵が `_<ID>@.`。本家の画面は引けず dummy.png。
+オーナーの指摘で、repositoryUrl は null でも providesTarball の tarball（/tarball/misskey-<版>.tar.gz）がある → variant ltn を作成（base-ltn a8f341b1dd、ririca-main-ltn 812e149c70、2.0 316bedbde1・ota 1a1585476b、37 variant）。visitor でリアクションの絵文字が出るのを確認（.playwright-mcp/variant-ltn-reaction.png）。
+add-frontend-variant スキルに「0. ソースを探す」（providesTarball・tarball から作るとき）を追加（e129b0ce42）。OTA はオーナーの了承待ち
