@@ -2,13 +2,13 @@
 	"2.0.6": {
 		"ios": {
 			"hash": "5cf0138fcb13bb94b214ee90e383775489aefd1658dea4a23a864c62213c12e6",
-			"commit": "287c07f7ca870b2d5536807339fed5b43694f761",
-			"recordedAt": "2026-12-17T17:33:40.855Z"
+			"commit": "1f919f5a83ac5c6da4aa2bf71b61ed58b83ff582",
+			"recordedAt": "2026-12-17T17:43:23.950Z"
 		},
 		"android": {
 			"hash": "5cf0138fcb13bb94b214ee90e383775489aefd1658dea4a23a864c62213c12e6",
-			"commit": "287c07f7ca870b2d5536807339fed5b43694f761",
-			"recordedAt": "2026-12-17T17:33:40.855Z"
+			"commit": "1f919f5a83ac5c6da4aa2bf71b61ed58b83ff582",
+			"recordedAt": "2026-12-17T17:46:42.030Z"
 		}
 	}
 }
