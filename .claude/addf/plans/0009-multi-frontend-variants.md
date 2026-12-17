@@ -7,6 +7,7 @@
 
 ## 関連 Plan・ドキュメント
 
+- [Plan 0023: ririca の機能ブランチをまとめ直す](0023-squash-ririca-feature-branches.md) — 統合の衝突を減らすため `ririca/*` を機能ごとにまとめ直す
 - [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) — U1〜U3 の機能ブランチが切り替えの前提（全ベースへ rebase して維持する）
 - [docs/branch-history.md](../../../docs/branch-history.md) — 1.x の教訓（fork 差分の維持コストが本質的リスク）
 - [Plan 0002](0002-phase1-foundation.md) — 統合スクリプトと standalone 配信の土台
