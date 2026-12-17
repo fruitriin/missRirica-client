@@ -442,3 +442,53 @@ test('2026-12-17: PrisMisskey（Type4ny）は本家と同じ版を名乗るの�
 	// 同梱にも OTA にも無ければ本家の版
 	assert.equal(recommendVariant('2026.12.0', shipped, ['2026.11.1', '2026.12.0', 'io', 'mistems'], 'https://github.com/Type4ny-project/type4ny'), '2026.12.0');
 });
+
+test('2026-12-17: CherryPick（yodangang.express の 4.17.0）は独自の番号の版でも規則で cherrypick を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'cherrypick'];
+	const CP_REPO = 'https://github.com/yodangang-express/cherrypick';
+	// 版の規則は版の形によらず、version の文字列そのものに当てる
+	assert.equal(recommendVariant('4.17.0', table.rules, names), 'cherrypick');
+	assert.equal(recommendVariant('4.17.0', shipped, names, CP_REPO, '2025.10.2'), 'cherrypick');
+	assert.equal(recommendVariant('4.18.0-beta.1', shipped, names, 'https://github.com/kokonect-link/cherrypick', '2025.12.2'), 'cherrypick');
+	assert.equal(recommendVariant('4.15.1', shipped, names), 'cherrypick');
+	// Misskey 12・13 の版には当てない
+	assert.notEqual(recommendVariant('13.14.2', shipped, names), 'cherrypick');
+	assert.notEqual(recommendVariant('12.119.2', shipped, names), 'cherrypick');
+	// 4.14 以前は CherryPick のリポジトリを名乗るときだけ
+	assert.equal(recommendVariant('4.14.2', shipped, names, 'https://github.com/kokonect-link/cherrypick.git', '2024.11.0'), 'cherrypick');
+	assert.notEqual(recommendVariant('4.14.2', shipped, names, null, '2024.11.0'), 'cherrypick');
+	// 同梱にも OTA にも無ければ、版の規則が当たったときの決まりどおり本家系の最新
+	assert.equal(recommendVariant('4.17.0', shipped, ['2026.11.1', 'io', 'mistems'], CP_REPO, '2025.10.2'), '2026.11.1');
+	// variant の版は 4.17.0-ririca.0。サーバーの 4.17.0 と同じ版として扱う
+	assert.equal(variantBaseVersion('4.17.0-ririca.0'), '4.17.0');
+	assert.equal(sameServerVersion('4.17.0', variantBaseVersion('4.17.0-ririca.0')), true);
+	assert.equal(sameServerVersion('4.17.1', variantBaseVersion('4.17.0-ririca.0')), false);
+});
+
+test('2026-12-17: 年月の版でないサーバーは basedMisskeyVersion で近い本家の版を選ぶ', () => {
+	const names = ['2025.12.2', '2026.3.2', '2026.11.1', '2026.12.0', 'io', 'mistems'];
+	// 規則に当たらない独自の番号（CherryPick 4.14 以前で repositoryUrl が無い、など）
+	assert.equal(recommendVariant('4.14.2', shipped, names, null, '2024.11.0'), '2025.12.2');
+	assert.equal(recommendVariant('4.14.2', shipped, names, null, '2026.2.0'), '2026.3.2');
+	// basedMisskeyVersion が無い・読めなければ、これまでどおり本家系の最新
+	assert.equal(recommendVariant('4.14.2', shipped, names), '2026.12.0');
+	assert.equal(recommendVariant('4.14.2', shipped, names, null, 'garbage'), '2026.12.0');
+	// 年月の版なら basedMisskeyVersion は見ない（版そのものが近さの基準）
+	assert.equal(recommendVariant('2026.3.2', shipped, names, null, '2026.11.0'), '2026.3.2');
+});
+
+test('2026-12-17: はたすきー（tolehata/hataskey）の「-hata.」の版で hataskey を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2026.12.0', 'cherrypick', 'hataskey'];
+	assert.equal(recommendVariant('2026.11.0-hata.14.0', table.rules, names), 'hataskey');
+	assert.equal(recommendVariant('2026.11.0-hata.14.0', shipped, names, 'https://github.com/tolehata/hataskey', '2026.11.0'), 'hataskey');
+	// 同梱にも OTA にも無ければ本家系の最新
+	assert.equal(recommendVariant('2026.11.0-hata.14.0', shipped, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	// variant の版は 2026.11.0-hata.14.0-ririca.0
+	assert.equal(variantBaseVersion('2026.11.0-hata.14.0-ririca.0'), '2026.11.0-hata.14.0');
+	assert.equal(sameServerVersion('2026.11.0-hata.14.0', variantBaseVersion('2026.11.0-hata.14.0-ririca.0')), true);
+	assert.equal(sameServerVersion('2026.11.0-hata.14.1', variantBaseVersion('2026.11.0-hata.14.0-ririca.0')), false);
+});

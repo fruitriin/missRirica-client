@@ -44,6 +44,10 @@ if mode == 'store-compliance':
     s = add_url_import(keep_head(read(p)))
     s = s.replace('<MkButton :class="$style.mainAction" full rounded gradate data-testid="signup"',
                   '<MkButton v-if="!isStandaloneServing" :class="$style.mainAction" full rounded gradate data-testid="signup"')
+    # CherryPick 系（kokonect-link/cherrypick・hataskey）は data-testid ではなく data-cy-signup（2026-12-17）。
+    # hataskey は間に :disabled などの属性を挟むので、同じタグの中に data-cy-signup があれば v-if を足す
+    # （v-if がタグのどこかに既にあれば足さない。data-cy-signup-submit などには当てない）
+    s = re.sub(r'<MkButton (?![^>]*\bv-if=)([^>]*?\bdata-cy-signup(?![-\w]))', r'<MkButton v-if="!isStandaloneServing" \1', s)
     s = s.replace('<MkButton :class="$style.mainAction" full rounded type="a" target="_blank" rel="noopener" href="https://misskey-hub.net/servers/"',
                   '<MkButton v-if="!isStandaloneServing" :class="$style.mainAction" full rounded type="a" target="_blank" rel="noopener" href="https://misskey-hub.net/servers/"')
     s = ensure_const(s, ['const stats = ref', 'const XActiveUsersChart'])

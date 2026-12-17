@@ -87,6 +87,16 @@
 			"base": "origin/base-type4ny",
 			"notes": "Type4ny-project/Misskey の develop（PrisMisskey prismisskey.space。misskey/ にリモート type4ny = https://github.com/Type4ny-project/Misskey.git が要る）。/api/meta の repositoryUrl は旧リポジトリ Type4ny-project/type4ny のままなので、判定は variant-rules.json の repositoryRules。Type4ny の履歴には過去に Cloudflare の API トークンを含むファイル（packages/frontend-worker/terraform/…backup、のちに削除）があり、GitHub のプッシュ保護で fork に push できない。そのため fork の base-type4ny は「本家のタグ（2026.12.0）を親に develop の先頭のツリーを載せた 1 コミット」で、ltn と同じく取得元そのもの（上書きしない）。作り直すときは先に `git -C misskey fetch type4ny develop` → `git -C misskey commit-tree 'type4ny/develop^{tree}' -p <develop の本家のタグ>` で base-type4ny を作り直して push する。統合では main-boot.ts（ソースコードの案内のポップアップの条件に Type4ny-Project/Misskey が足されている）と about-misskey.vue（Type4ny の FANBOX の寄付リンク）がぶつかる（rerere に記録済み。どちらの寄付リンクにも v-if=\"!isStandaloneServing\"）。統合後に、開発用の mise.toml を消す手直しコミット（信頼されていない設定として mise がビルドを止める）を旧 ririca-main-type4ny から cherry-pick し直すこと"
 		},
+		{
+			"flavor": "cherrypick",
+			"base": "yodangang/ydg-4.17-prod",
+			"notes": "CherryPick（kokonect-link/cherrypick）4.17.0（本家 2025.10.2 ベース）。요단강 익스프레스 yodangang.express のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。素の CherryPick 4.17 のサーバーも同じ variant に寄せる。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue がぶつかる（rerere に記録済み。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない）を旧 ririca-main-cherrypick から cherry-pick し直すこと"
+		},
+		{
+			"flavor": "hataskey",
+			"base": "hata-14.0",
+			"notes": "tolehata/hataskey（はたすきー misskey.hatachanoima.net。misskey/ にリモート hata = https://github.com/tolehata/hataskey.git が要る）。ベースは fork のタグ（ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す。CherryPick 系で本家 2026.11.0 ベース。統合では config.ts（ワーカーでも読めるよう hasWindow で分けた形に、apiUrl・wsOrigin を address.origin で合わせる）・MkCustomEmoji.vue・share.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・accounts.ts・settings/notifications.vue がぶつかる（rerere に記録済み）。統合後に、hataskey 用の手直しコミット（standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・寄付の導線を出さない・入口の画面 WelcomePeek のログインを Riricaメニューに任せ参加するボタンを出さない）を旧 ririca-main-hataskey から cherry-pick し直すこと"
+		},
 		{ "flavor": "2026.12.0", "base": "2026.12.0" },
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
 		{ "flavor": "2026.10.1", "base": "2026.10.1" },
