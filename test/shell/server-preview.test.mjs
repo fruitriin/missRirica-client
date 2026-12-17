@@ -151,6 +151,23 @@ test('isOldMiauthServer: 2023.12 より前（Misskey 13 系など）を見分け
 	assert.equal(summarizeMeta(META({ version: '13.14.2' }), 'https://x.example').version, '13.14.2');
 });
 
+test('isOldMiauthServer: CherryPick（4.17.0）は basedMisskeyVersion で判定し、Misskey 13 系とみなさない（2026-12-17）', async () => {
+	const { isOldMiauthServer, summarizeMeta } = await import('../../src/shell/server-preview.js');
+	assert.equal(isOldMiauthServer('4.17.0', '2025.10.2'), false);
+	assert.equal(isOldMiauthServer('4.6.0', '2023.11.0'), true);
+	assert.equal(isOldMiauthServer('2026.11.0-hata.14.0', '2026.11.0'), false);
+	// basedMisskeyVersion が無い・読めなければ、これまでどおり版で判定する
+	assert.equal(isOldMiauthServer('13.14.2', null), true);
+	assert.equal(isOldMiauthServer('13.14.2', 'garbage'), true);
+	assert.equal(isOldMiauthServer('2026.11.1', undefined), false);
+	// basedMisskeyVersion が無い CherryPick 4.x は判定できないので案内しない
+	assert.equal(isOldMiauthServer('4.17.0'), false);
+	assert.equal(isOldMiauthServer('4.17.0', 'garbage'), false);
+	const summary = summarizeMeta(META({ version: '4.17.0', basedMisskeyVersion: '2025.10.2' }), 'https://x.example');
+	assert.equal(summary.basedMisskeyVersion, '2025.10.2');
+	assert.equal(summarizeMeta(META({ version: '2026.11.1' }), 'https://x.example').basedMisskeyVersion, null);
+});
+
 function nativeWin(webFetch) {
 	const calls = [];
 	return {

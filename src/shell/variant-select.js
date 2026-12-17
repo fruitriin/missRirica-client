@@ -48,13 +48,17 @@ function repositoryRuleHits(rule, repositoryUrl, versionString) {
  *   判定の表。match の行（版の規則）を上から見て、当たらなければ repository の行（リポジトリの規則）を上から見る
  * @param {string[]} names 選べる variant の名前
  * @param {string | null | undefined} [repositoryUrl] 接続先の /api/meta の repositoryUrl（管理者が設定する値）
+ * @param {string | null | undefined} [basedMisskeyVersion] 接続先の /api/meta の basedMisskeyVersion
+ *   （CherryPick 系が「元にした本家の版」を載せる。例: version 4.17.0 に対して 2025.10.2）
  * @returns {string | null}
- * - 版の規則の match が当たれば、その variant（names に無ければ本家系の最新）
+ * - 版の規則の match が当たれば、その variant（names に無ければ本家系の最新）。match は版の形（年月の版か、
+ *   CherryPick の 4.17.0 のような独自の番号か）によらず、version の文字列そのものに当てる
  * - リポジトリの規則が当たり、その variant が names にあれば、その variant（無ければ次へ）
- * - どれにも当たらなければ、本家系から版の月が一番近いもの（同点なら古い方）
+ * - どれにも当たらなければ、本家系から版の月が一番近いもの（同点なら古い方）。version が年月の版でなければ
+ *   basedMisskeyVersion で近さを測る（2026-12-17。以前は本家系の最新を選んでいた）
  * - version が無ければ本家系の最新
  */
-export function recommendVariant(versionString, rules, names, repositoryUrl = null) {
+export function recommendVariant(versionString, rules, names, repositoryUrl = null, basedMisskeyVersion = null) {
 	const upstream = upstreamVariants(names);
 	const latestUpstream = upstream.at(-1) ?? null;
 	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
@@ -76,7 +80,8 @@ export function recommendVariant(versionString, rules, names, repositoryUrl = nu
 	// サーバーの版は「年-月.パッチ」の形（Signalsky の 2025-9.0-Fix0）も年.月.パッチとして読む。
 	// variant の名前（本家のタグ）は常に「年.月.パッチ」なので、こちらの読み方は広げない
 	const parseServer = (v) => (v.match(/^(\d{4})[.-](\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
-	const target = parseServer(versionString);
+	let target = parseServer(versionString);
+	if (target.length !== 3 && typeof basedMisskeyVersion === 'string') target = parseServer(basedMisskeyVersion);
 	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
 	// 近さは通しの月数（年×12＋月）の差で測る（2026-12-05。以前の「年の差×10000＋月の差×100＋…」は
 	// 年をまたぐと誤り、2024.11.0 や 2025.12.2 に 2026.11.1 を選んでいた）。

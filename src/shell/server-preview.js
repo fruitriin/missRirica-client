@@ -96,14 +96,21 @@ async function fetchMeta(origin, request, timeoutMs) {
 /**
  * MiAuth の権限の一覧が今の形になる前の版か（2026-12-07）。Misskey 13 系など 2023.12 より前のサーバーでは、
  * MissRirica が求める権限（チャット・クリップのお気に入りなど）の多くが無く、MiAuth のトークンでは使えない機能が増える。
- * 版を読めなければ false（案内しない）
+ * 版を読めなければ false（案内しない）。
+ * basedMisskeyVersion（/api/meta。CherryPick 系が「元にした本家の版」を載せる）が読めればそちらで判定する
+ * （2026-12-17。CherryPick の版は 4.17.0 のような独自の番号で、Misskey 12・13 と見分けられないため）
  */
-export function isOldMiauthServer(version) {
+export function isOldMiauthServer(version, basedMisskeyVersion = null) {
+	if (typeof basedMisskeyVersion === 'string' && /^\d{4}\.\d+\./.test(basedMisskeyVersion.trim())) {
+		return isOldMiauthServer(basedMisskeyVersion);
+	}
 	if (typeof version !== 'string') return false;
 	const m = /^(\d+)\.(\d+)\./.exec(version.trim());
 	if (m == null) return false;
 	const major = Number(m[1]);
 	const minor = Number(m[2]);
+	// 10 未満は Misskey の版ではない（CherryPick 4.x などで basedMisskeyVersion が無い）。判定できないので案内しない
+	if (major < 10) return false;
 	if (major < 2000) return true; // 12.x・13.x（年月の版の前）
 	return major < 2023 || (major === 2023 && minor < 12);
 }
@@ -135,6 +142,7 @@ export function summarizeMeta(meta, origin) {
 		// captcha が有効なサーバーでは、2 段階認証なしのパスワードログインが captcha で止まる
 		captcha: metaRequiresCaptcha(meta),
 		version: typeof meta.version === 'string' ? meta.version : null,
+		basedMisskeyVersion: typeof meta.basedMisskeyVersion === 'string' ? meta.basedMisskeyVersion : null,
 	};
 }
 

@@ -107,6 +107,8 @@ const VERSION_MISMATCH_SHOWN_KEY = 'ririca:versionMismatchShown';
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
+// variant の画面の描画先の要素 id。CherryPick 系（kokonect-link/cherrypick・hataskey）は #cherrypick_app に描く（2026-12-17）
+const APP_MOUNT_IDS = ['misskey_app', 'cherrypick_app'];
 const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（Plan 0013。2026-12-04 に既定オンへ変更）
 const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
@@ -637,11 +639,12 @@ function effectiveVariantRules(assets) {
 	return variantRules() ?? assets?.variantRules;
 }
 
-// repositoryUrl（/api/meta の値）は、版の文字列で見分けられない fork（taiyme など）を見分けるのに使う（2026-12-07）
-function recommendVariant(versionString, assets, repositoryUrl = null) {
+// repositoryUrl（/api/meta の値）は、版の文字列で見分けられない fork（taiyme など）を見分けるのに使う（2026-12-07）。
+// basedMisskeyVersion（/api/meta の値）は、CherryPick 系の独自の版（4.17.0 など）で近い本家の版を選ぶのに使う（2026-12-17）
+function recommendVariant(versionString, assets, repositoryUrl = null, basedMisskeyVersion = null) {
 	const catalog = serverCatalog();
 	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
-	return selectVariantByRules(versionString, effectiveVariantRules(assets), names, repositoryUrl);
+	return selectVariantByRules(versionString, effectiveVariantRules(assets), names, repositoryUrl, basedMisskeyVersion);
 }
 
 /**
@@ -815,7 +818,7 @@ async function detectVariant(instanceUrl, assets) {
 		metaPromise,
 	]);
 	if (metaResult == null || metaResult.status < 200 || metaResult.status >= 300) return null;
-	return recommendVariant(metaResult.json?.version, assets, metaResult.json?.repositoryUrl);
+	return recommendVariant(metaResult.json?.version, assets, metaResult.json?.repositoryUrl, metaResult.json?.basedMisskeyVersion);
 }
 
 // ---- インスタンス別ストレージ分離・起動エラー詳細整形は ./storage-profile.js / ./failure-format.js へ分離 ----
@@ -1181,13 +1184,20 @@ function releaseBootWatchers() {
 }
 
 /**
- * variant の画面が #misskey_app（全 variant 共通の描画先）に描かれたら confirmAppReady() を呼ぶ。
+ * variant の画面の描画先（本家と fork は #misskey_app、CherryPick 系は #cherrypick_app）に中身ができたか（2026-12-17）
+ */
+function isAppMounted() {
+	return APP_MOUNT_IDS.some((id) => (document.getElementById(id)?.childElementCount ?? 0) > 0);
+}
+
+/**
+ * variant の画面が描画先（isAppMounted）に描かれたら confirmAppReady() を呼ぶ。
  * 12 秒たっても描かれないときは、起動の失敗の印（JS のエラー・boot.js のエラー表示・tempura 型の [FAILED] 表示）が
  * 無ければ通信待ちとみなして成功にする。印があれば成功にせず、ライブアップデートの版ならプラグインが
  * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面と 2 本指の長押しで抜ける）
  */
 function confirmWhenMounted() {
-	const mounted = () => (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
+	const mounted = isAppMounted;
 	if (mounted()) {
 		releaseBootWatchers();
 		confirmAppReady();
@@ -1949,7 +1959,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				signal: AbortSignal.timeout(10_000),
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
-				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl);
+				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl, meta.basedMisskeyVersion);
 				const reselected = reselectAutoVariants(loadAccounts(), instanceUrl, recommended);
 				if (reselected.length > 0) console.log(`[variant] ${instanceUrl} の動作バージョンを ${recommended} に選び直しました（次の起動から）`);
 				// 次の起動から別の variant で開くなら、今回の版の不一致は知らせない（次の起動で解消する見込み）
@@ -2660,8 +2670,8 @@ function setCaptchaOtpMode(on) {
  */
 function updateMiauthVersionNote(result) {
 	if (miauthVersionNoteEl == null) return;
-	const version = result?.state === 'ok' || result?.state === 'moved' ? result.server?.version : null;
-	miauthVersionNoteEl.hidden = !isOldMiauthServer(version);
+	const server = result?.state === 'ok' || result?.state === 'moved' ? result.server : null;
+	miauthVersionNoteEl.hidden = !isOldMiauthServer(server?.version ?? null, server?.basedMisskeyVersion ?? null);
 }
 
 /** サーバーのアイコン。iconUrl → /favicon.ico の順に試し、どちらも無ければ丸い枠だけを出す */
@@ -4316,7 +4326,7 @@ function fallBackToSharePage() {
 			window.clearInterval(timer);
 			return;
 		}
-		const mounted = (document.getElementById('misskey_app')?.childElementCount ?? 0) > 0;
+		const mounted = isAppMounted();
 		// 描かれないまま 30 秒たったら諦める（起動の失敗は救済画面が扱う）。共有は捨てずに /share へ
 		if (!mounted && Date.now() - startedAt < 30_000) return;
 		if (mounted && mountedAt == null) mountedAt = Date.now();
