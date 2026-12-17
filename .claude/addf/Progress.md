@@ -1330,3 +1330,12 @@ OTA（cherrypick・hataskey・シェルの直し・トラッキング止め）�
 判定: repositoryRules に first: true（版の規則より先に評価）を足し、yodangang-express → yodangang（variant-select.js・build-shell.mjs を変更）。古いシェルは yodangang.express を本流で開く。選び直しで cherrypick → yodangang に移ることをテストで確認。2.0 436a17e2d0、ota ff0f50a1d1。
 kokonect.link で本流、yodangang.express で yodangang が開くのを visitor で確認。OTA はオーナーの了承待ち（申し送りの「オーナーの判断」は直接未確認）
 **追記（12-17 夜・2）**: オーナー「出していいよー」。2.0.4+ota.20261217.3・2.0.5+ota.20261217.3（main）・2.0.3+ota.20261217.3（worktree）を production に（--sentry、41 variant: cherrypick を本流と yodangang に分割、repositoryRules の first）。
+
+##### 2026-12-18 — Plan の整理のレビュー・版の体系（Plan 0024）・案内の頻度（Plan 0025）・OTA を配る相手の方針
+**やったこと**: Neon の整理（完了した Plan 16 本を plans/done/ へ・コメントから計画番号を外す）をレビューし、リンク切れ 20 件・移動した Plan の冒頭の残りの扱い・
+DEPRECATED.md の「残っている作業の行き先」を足してコミット（ffe97fe1da）。行き先未定: 0005 のトークンの平文保管・0011 の Android 実機での通知画像・0012 の Phase C。
+Plan 0024（版名を `<ストアの版>+ota.<n>.<m>`、n=シェルの更新・m=画面の更新。オーナーの案）と Plan 0025（ストアの更新のお知らせを起動ごと・報告先の案内を起動単位で数える）を起案。
+オーナー方針: **OTA は各プラットフォームの最新のストアの版にだけ配る**（CLAUDE.repo.md、3a097f845f）。例外として 2.0.2・2.0.3 には Plan 0025 を入れた最後の 1 回の OTA を出す。
+**今の見立て**: 0025 は小さく、0024 より先に今の形の版名で出せる。0024 は要オーナー確認 1〜3 の回答待ち（推奨案を提示済み）。
+**次の自分へ**: 0025 に着手するなら、2.0 と ota/2.0.2-2.0.3 の両方に入れ、OTA は --native 2.0.5・2.0.4・2.0.3・2.0.2 の 4 本。0024 の updater は「古い形 < 新しい形」の比べ方を先にデプロイしてから新しい形を登録する。
+**気になっていること**: 方針の変更で、古いストアの版の端末には variant の更新も届かなくなる（版の不一致が Sentry に残り続けうる）。submodule misskey は ririca-main-cherrypick のまま未コミット
