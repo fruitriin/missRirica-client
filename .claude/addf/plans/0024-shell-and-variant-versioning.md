@@ -1,15 +1,24 @@
 # Plan 0024: 版名を「シェルの更新」と「フォーク・バージョン（variant）の更新」の 2 段の番号にし、案内と更新ログを分ける
 
-## 実装状況: 未着手
+## 実装状況: 実装済み・未配信（2026-12-18。updater 未デプロイ・新しい形の版は未登録。シミュレータでの確認は未実施）
 
-owner_feedback: 待ち
-feedback_ask: シェルの版の見せ方・使っているフォーク・バージョンが更新されたときの案内・フォーク・バージョンの更新ログの作り方（要オーナー確認 1〜3。4 は回答済み）
+owner_feedback: 済
+feedback_ask: シェルの版の見せ方・使っているフォーク・バージョンが更新されたときの案内・フォーク・バージョンの更新ログの作り方（要オーナー確認 1〜3。2026-12-18 に回答済み）
 feedback_since: 2026-12-18
 
 > 出典: 2026-12-18 のオーナーの依頼「MissRirica のバージョン体系の刷新。variant 更新とシェルのバージョンの更新ログを分離したい
 > （variant 更新だけの場合、『シェルのバージョンが上がった』と案内しないで済むようにしたい）」。
 > 版名の形 `<ストアの版>+ota.<n>.<m>`（シェルの更新で n を上げて m を 0 に、variant の更新で m を上げる。m だけの変化は
 > システムメッセージで案内しない）はオーナーの案（同日）。
+
+## 前提の変化（2026-12-18、実装の前に決まったこと）
+
+- 新しい形の版名の最初は、**ストアの版 2.0.6 向け**にする。2.0.6 で iOS と Android の版をそろえる（今は iOS 2.0.5・Android 2.0.4）。
+  2.0.6 のストアの更新を「OTA の採番が変わりました」というチェンジログで出し、Plan 0023 以降の修正もそこにまとめる（オーナー方針）
+- updater と採番は、古い形の版名（`ota.<日付>.<連番>`）も扱えるままにする（2.0.4・2.0.5 向けに登録済みの release が残るため）
+- 同梱のシェルの指紋の記録（`script/store-shell-hashes.json`）は、`npm run sync:store*` から自動で取る
+  （package.json のスクリプトが build-shell の `--store` に `--record-store-shell` を付ける）
+- 版の表示（Riricaメニュー・システムメッセージ・「アプリを更新しました」）はシェルの版（`2.0.6（更新 3）`）を使う。同梱（OTA でない）ではストアの版だけを見せる
 
 ## 関連 Plan
 
@@ -147,24 +156,45 @@ OTA の版名を `<ストアの版>+ota.<n>.<m>` にする。n はシェル（Mi
 
 ## 要オーナー確認
 
-1. **利用者に見せるシェルの版の形**:
+回答（2026-12-18 オーナー）: 1 は (a)、2 は (b)、3 は (a)。4 は前に回答済み。
+
+1. **利用者に見せるシェルの版の形** → **(a)**。「2.0.6（更新 3）」。n = 0 のときは「2.0.6」だけ:
    (a) 「2.0.5（更新 3）」（推奨。n だけを見せる。m は詳細の版名でだけ見える）
    (b) 版名のまま（`2.0.5+ota.3.2`）
    (c) 「2.0.5+ota.3」（m を落とした版名）
-2. **使っているフォーク・バージョン（variant）だけが更新されたとき（m だけの変化）の案内**:
+2. **使っているフォーク・バージョン（variant）だけが更新されたとき（m だけの変化）の案内** → **(b)**。
+   実装では、この端末が使っているフォーク・バージョン（台帳のアカウント・30 日以内に使ったもの）が変わったときだけ控えに残し、
+   使っていないものだけが変わった版では何も残さない。取得した版の「新しい版を用意しました」（announce）も n が同じなら出さない:
    (a) 何も出さない
    (b) トーストは出さず、システムメッセージの「フォーク・バージョンの更新」の控えにだけ残す（推奨。気づかせないが、あとから追える）
    (c) 短いトースト「misskey.io 用のフォークを更新しました」を出す
-3. **フォーク・バージョンの更新ログの作り方**: (a) ota-publish が差分から自動で作る（推奨） (b) CHANGELOG.md に手で別の見出しを書く
+3. **フォーク・バージョンの更新ログの作り方** → **(a)**: (a) ota-publish が差分から自動で作る（推奨） (b) CHANGELOG.md に手で別の見出しを書く
 4. ~~`ota/2.0.2-2.0.3` に入れるか~~ → **入れない**（2026-12-18 オーナー回答「ストア更新で新しいのを publish したら最新版のみに OTA を配る」。2.0.2・2.0.3 向けの OTA 自体を止める）
+
+## 実装の記録（2026-12-18）
+
+- 版名の読み方・並び・見せ方・案内の決め方: `src/shell/ota-version.js`（シェルと配信のスクリプトで共有。updater は同じ例をテストで通す）
+- 採番: `script/lib/ota-numbering.mjs`。シェルの指紋: `script/lib/shell-hash.mjs`（`www/` から `vite/`・`client-assets/`・`twemoji/`・`fluent-emoji/`・
+  ririca-assets.json・changelog.json・changelog-variants.json・data/server-list.json・ota-builtin-hashes.json・`*.map` を除き、
+  テキストの `?v=<8 桁>` を外してから、パスと中身の sha256 を並べて sha256）。同梱の指紋の記録は `script/store-shell-hashes.json`
+  （`{ "<ストアの版>": { "ios": { hash, commit, dirty?, recordedAt }, "android": … } }`。両方が同じときだけ n = 0 の判定に使う）
+- フォーク・バージョンの更新ログ: `script/lib/variant-changelog.mjs`（差分・記録）と `src/shell/variant-changelog.js`（画面の文・範囲の抽出）。
+  記録は `script/variant-changelog.json`（ota-publish が登録に成功したあとに書く。コミットする）、配るのは `www/changelog-variants.json`
+- ota-publish: 仮の版名で組んでから指紋を求め、`/admin/releases?native=` の一覧（`shellHash`・`variantInfo` を足した）と比べて版名を決め、
+  ririca-assets.json の shellVersion と changelog-variants.json を書き直す。`--shell` / `--variants-only` / `--version`。release の `shell.hash`
+- updater: 新旧の版名の読み取りと並び（古い形 < 新しい形、(n, m) の数値順）、`shell.hash` を保つ、一覧に `shellHash`・`variantInfo`
+- シェル: 起動時の案内（live-update.js の noticeApplied）、announce の抑止、Riricaメニューの版の表示（`2.0.6（更新 3）`＋詳細の版名）、
+  システムメッセージのタブの「アプリの更新」「フォーク・バージョン」、動作バージョンの「自動」に今の frontend の版、3 本指の診断、Sentry タグ `shell_rev`
+- CHANGELOG.md の見出しは `### アプリ 2.0.6+ota.<n>`（同じ n を複数のストアの版に配るときは ` / 2.0.5+ota.<n>` と並べる）。
+  n = 0（同梱と同じシェル）の OTA はシェルの変更が無いので CHANGELOG.md に書かない
 
 ## 完了条件
 
-- [ ] `npm test`・`npm run lint`・`cd updater && npm test && npm run typecheck` が通る
-- [ ] 古い形の release が並ぶ updater に新しい形の版を登録すると、`/check` が新しい形の版を返す
+- [x] `npm test`・`npm run lint`・`cd updater && npm test && npm run typecheck` が通る
+- [x] 古い形の release が並ぶ updater に新しい形の版を登録すると、`/check` が新しい形の版を返す（updater の vitest。本番は未デプロイ）
 - [ ] variant だけを変えた版を配ると m だけが上がり、使っていないフォーク・バージョンなら何も出ず、使っているフォーク・バージョンなら要オーナー確認 2 の動きになる（シミュレータで確認）
 - [ ] シェルを変えた版を配ると n が上がって m が 0 になり、「アプリを更新しました」とシェルの版が出て、「›」でアプリの更新ログの項目へ移る
-- [ ] 古い形の release が残った updater で、古いストアの版の端末が今までどおり `/check` で古い形の版を受け取れる
+- [x] 古い形の release が残った updater で、古いストアの版の端末が今までどおり `/check` で古い形の版を受け取れる（updater の vitest）
 - [ ] Sentry のイベントにタグ `shell_rev` が付き、ソースマップが新しい形の release 名で当たる
 - [ ] CLAUDE.repo.md・knowhow・スキルの手順が新しい体系になっている
 - [ ] 案内の文言がオーナーの確認を経ている <!-- human-judgment -->

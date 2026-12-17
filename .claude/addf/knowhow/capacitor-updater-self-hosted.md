@@ -1,13 +1,15 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-16
+last_verified: 2026-12-18
 depends_on:
   - file: .claude/addf/plans/done/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
   - file: updater/src/index.ts
   - file: script/ota-publish.mjs
   - file: patches/@capgo+capacitor-updater+9.0.1.patch
+  - file: src/shell/ota-version.js
+  - file: script/lib/ota-numbering.mjs
 status: active
 ---
 
@@ -118,6 +120,15 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
   workers.dev の `/files?k=` を指す古い版（2.0.2・2.0.3 の 12-08 まで）のためだけに受け口を残している
 - `ota-publish.mjs` は本番では CDN でしか組めない（`--cdn`・`--no-cdn` は廃止）。版を登録する前に 1 ファイルを GET し、
   `cf-cache-status` が DYNAMIC・BYPASS なら止まる（Cache Rule が外れたときの先祖返りの防止）
+
+### 版名の形と案内（2026-12-18、Plan 0024）
+- 版名を `<ストアの版>+ota.<n>.<m>`（n = シェルの更新・m = variant の更新）に変えた。プラグインは `+` 以降を見ないので、どちらの形でも builtinMinimum の判定は変わらない
+- **新旧の形を数字のまま比べない**。古い形の 3 つめ（`20261217`）が新しい形の n より大きく見え、新しい版が選ばれなくなる。
+  updater の compareVersions とシェルの `src/shell/ota-version.js` は「同梱 < 古い形 < 新しい形」、新しい形どうしは (n, m) の数値順にしている（両方に同じ例のテスト）
+- シェルが変わったかは、www のシェルのファイルの指紋（`script/lib/shell-hash.mjs`）で決める。release の `shell.part`（manifest の断片の sha256）は
+  ririca-assets.json・changelog.json・サーバー候補を含むので毎回変わり、判定に使えない。launcher.js の `?v=<8 桁>`（サーバー候補のキャッシュ避け）も外してから数える
+- 「アプリを更新しました」は、前に起動した版（`ririca:otaApplied`。同梱で起動したときはストアの版を覚える）と今の版の n を比べて出す。
+  同じ版名で足りない variant・言語を取り直したときは版名が同じなので何も出ない
 
 ## 注意点・落とし穴
 - `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う（本実装では受け入れ、

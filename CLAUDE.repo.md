@@ -47,6 +47,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run build:shell` — `www/` を組み立てる（build:frontend 済みが前提）
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
 - `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync し、その variant のソースマップを Sentry に上げる（下の Sentry の項）。
+  同梱のシェルの指紋も `script/store-shell-hashes.json` に package.json の version のぶんとして記録する（OTA の採番で n = 0 を見分けるため。ライブアップデートの「版の付け方」）。**ストアに出したビルドの記録はコミットする**。手元の確認だけなら `RIRICA_SKIP_STORE_SHELL_RECORD=1` で記録しない。
   fastlane の `ios beta` は `npm run sync:store:ios`（iOS のみ同期）を使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前は `npm run sync:store:android`（または `npm run sync:store`）を実行する**（`sync:store:ios` だけでは Android の assets は更新されず、`npm run sync` だと全 variant が入ってアプリが大きくなる）。
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
@@ -276,9 +277,24 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   （2026-12-18 時点では iOS 2.0.5・Android 2.0.4。2.0.4 向けは iOS の 2.0.4 の端末にも届く）。
   OTA は `2.0` から出す。2.0.2・2.0.3 向けの `ota/2.0.2-2.0.3`（worktree `../missRirica-client-wt-2.0.4`）からはもう出さない
   （ブランチと worktree の片付けはオーナーの判断）
-- **版の付け方**: `<ストアの版>+ota.<YYYYMMDD>.<n>`（例 `2.0.1+ota.20261204.1`）。ストアの版は package.json の version
+- **版の付け方**（2026-12-18 から、Plan 0024）: `<ストアの版>+ota.<n>.<m>`（例 `2.0.6+ota.3.2`）。ストアの版は package.json の version
   （= ネイティブの版）。プラグインは版の major.minor.patch がネイティブの版より小さいものを拒むので、**バンドルはストアの版ごとに出す**。
-  Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）
+  Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）。イベントにはタグ `shell_rev`（n）も付く
+  - **n はシェル（MissRirica 自身のコード）の更新、m は同じシェルの上でのフォーク・バージョン（variant）の更新**の番号。
+    n = 0 はストアの同梱と同じシェル（例 `2.0.6+ota.0.1` は同梱のシェルに variant だけ足した版）。シェルが変わったら n+1・m=0、variant だけなら m+1
+  - **番号は `ota-publish.mjs` が自動で決める**。組んだ www のシェルの指紋（`script/lib/shell-hash.mjs`。`vite/`・素材・ririca-assets.json・
+    更新ログ・サーバー候補・マップを除く）を、同じストアの版の直前の release の `shell.hash` と比べる。直前が無ければ、ストアのビルドのときの記録
+    `script/store-shell-hashes.json`（`npm run sync:store*` が自動で書く。**コミットする**）と比べ、同じなら n = 0。
+    古い形の release しか無いストアの版は n = 1 から始める。`--shell`（n を上げる）/ `--variants-only`（m を上げる）で上書きでき、決めた理由は出力に出る
+  - 端末は **n が変わったときだけ「アプリを更新しました（2.0.6（更新 3））」**と知らせる。m だけの更新はトーストを出さず、使っている
+    フォーク・バージョンが変わったときだけシステムメッセージに控えを残す（2026-12-18 オーナー回答）。利用者に見せる版は「2.0.6（更新 3）」（n = 0 と同梱は「2.0.6」）
+  - 古い形 `<ストアの版>+ota.<YYYYMMDD>.<連番>`（2026-12-17 まで）は更新サーバーに残っている。updater は両方を受け付け、**古い形 < 新しい形**として並べる。
+    新しい形の版を登録する前に、新しい形を扱える updater をデプロイしておく（ota-publish は古い updater だと止まる）
+- **CHANGELOG.md の書き方**（Plan 0024）: シェルの変更だけを書く。見出しは `### アプリ 2.0.6+ota.<n>`（m は書かない。同じ n を複数のストアの版に
+  配るときは `### アプリ 2.0.6+ota.3 / 2.0.5+ota.4` と並べる）。版名は配信の前に `--dry-run` の出力で確かめ、ずれたら直して組み直す。
+  ストアの版は `### ストア 2.0.6（…）`。n = 0 の OTA（variant だけ）と、variant の追加・作り直しは書かない
+  （ota-publish が直前の release との差分から `script/variant-changelog.json` に自動で足し、`www/changelog-variants.json` として配る。この記録もコミットする）。
+  2026-12-17 までの `### OTA <日付の版名>` の項目は書き換えない
 - **鍵**: `node script/ota-keygen.mjs <リポジトリの外のディレクトリ> --key-id <名前>` で作る（秘密鍵・AES の鍵はコミットしない。
   本番の鍵は 1Password などに保管）。公開鍵は capacitor.config.json の `plugins.CapacitorUpdater.publicKey`。
   本番の鍵の指紋（keygen が表示する）は `script/ota-release-keys.json` に登録し、本番用の公開鍵を設定済みで稼働中
@@ -303,8 +319,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   - ふだんの配信は `node script/ota-publish.mjs publish --remote --native <版> --promote --sentry` だけで動く
     （環境変数を前に付けないので、許可のルールは `Bash(node script/ota-publish.mjs *)` で足りる）
   1. `npm run build:frontend` / variant のビルド済みの状態で `node script/ota-publish.mjs publish --remote`
-     （全 variant 入りの www を `.ota/staging` に組み、R2 に無いファイルだけを上げて beta に出す。`--dry-run` で大きさだけ見られる。
-     beta を飛ばして production に出すなら上の `--promote` 付き）
+     （全 variant 入りの www を `.ota/staging` に組み、版名を決め〔上の「版の付け方」〕、R2 に無いファイルだけを上げて beta に出す。
+     `--dry-run` で大きさと決まる版名・フォーク・バージョンの更新だけ見られる。beta を飛ばして production に出すなら上の `--promote` 付き）。
+     登録できたら `script/variant-changelog.json` が更新されるので、コミットする。2 つのストアの版に続けて出す（`--native 2.0.6,2.0.5` など）ときは、
+     版ごとに番号が決まる（シェルの指紋は同じでも、直前の release がストアの版ごとに違うため）
   2. TestFlight / App Distribution の端末で確かめる（beta のビルドは `config --beta ios:<ビルド番号>` で登録する）
   3. `node script/ota-publish.mjs promote <版名> --remote` で production にも出す
   4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）

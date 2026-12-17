@@ -99,7 +99,11 @@ fish script/build-flavor-only.sh <flavor>
 - `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test`
 - `script/flavors.json` の `flavors` 配列に `{ "flavor": "<flavor>", "base": "<base-ref>" }`（必要に応じ `nodeVersion` / `notes`）を追記
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認
-- 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）
+- 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）。
+  variant の追加・作り直しだけなら、版名は m だけが上がり（`2.0.6+ota.3.1` → `.3.2`）、端末に「アプリを更新しました」は出ない。
+  **CHANGELOG.md は書かなくてよい**（ota-publish が直前の版との差分から `script/variant-changelog.json` に自動で足し、
+  Riricaメニューの「フォーク・バージョン」の更新ログになる）。配信のあと、更新された `script/variant-changelog.json` をコミットする。
+  シェル（`src/shell`）も変えたときは n が上がるので、CHANGELOG.md に `### アプリ <版>+ota.<n>` の項目を書く
 
 ### 5. 検証（webview-dev-mode でビルド不要）
 
