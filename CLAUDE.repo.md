@@ -114,7 +114,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     `SENTRY_AUTH_TOKEN`（組織トークン `sntrys_...`）で渡す。`.sentryclirc` にトークンを書かない
   - variant のソースマップ（スタックが `packages/frontend/src/...` の行で読める）:
     1. variant のビルド（`build-frontend-flavor.sh` / `build-flavor-only.sh`）が
-       `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 69bda8c18a。
+       `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 1af08029d2。
        このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
        `script/collect-sourcemaps-step.fish` が言語別バンドル（locale inliner の出力）に合わせた
        マップを `frontends/<flavor>/_sourcemaps_/` に取り出し、built からは .map を消す

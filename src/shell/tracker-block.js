@@ -7,7 +7,7 @@
 // - io・nijimiss: googleAnalyticsId があると vue-gtag（同じ gtag.js）、同意のダイアログ（MkTrackingConsent）、
 //   API の所要時間（gtag の timing）、利用状況の報告（/api/usage）を動かす
 // - 全 variant: sentryForFrontend があるとサーバーの管理者の Sentry（セッションの記録 replayIntegration を含みうる）を初期化する。
-//   fork の telemetry.ts の止め（cd4a98351f）は、Sentry を boot/common.ts の中で初期化する 10 variant
+//   fork の telemetry.ts の止め（1f0f9e590b）は、Sentry を boot/common.ts の中で初期化する 10 variant
 //   （2025.12.2・2026.3.2〜2026.6.0・cherrypick・yodangang・haibala・signalsky・taiyme・type4ny）では効いていない
 //
 // 止め方は 2 段。
