@@ -1326,3 +1326,6 @@ hatachanoima・chunchun.world で Google への通信 4→0 件（Chromium）。
 OTA（cherrypick・hataskey・シェルの直し・トラッキング止め）はオーナーの了承待ち。fork の手元の standalone-frontend（worktree misskey4ririca-wt-standalone）は origin より古い
 **追記（12-17 夕・3）**: オーナー「ota 出して」。2.0.4+ota.20261217.2・2.0.5+ota.20261217.2（main）・2.0.3+ota.20261217.2（worktree）を production に（--sentry、40 variant: cherrypick・hataskey 追加、CherryPick 系のシェルの直し、トラッキング止め）。/check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（30）とも新版。
 次: 実機で GA の通信が出ないか（iOS capacitor://・Android）、yodangang.express・hatachanoima で開けるか。版のイベントが届いたら 42（CherryPick 4.17.0）などを --in で解決
+**追記（12-17 夜）**: 別セッション（variant 一覧の調査）の申し送りで、cherrypick を本流（kokonect-link 4.17.0、ririca-main-cherrypick 239e8ebbf9）と yodangang（ydg-4.17-prod、ririca-main-yodangang 5d7bf38c77）に分割。41 variant。
+判定: repositoryRules に first: true（版の規則より先に評価）を足し、yodangang-express → yodangang（variant-select.js・build-shell.mjs を変更）。古いシェルは yodangang.express を本流で開く。選び直しで cherrypick → yodangang に移ることをテストで確認。2.0 436a17e2d0、ota ff0f50a1d1。
+kokonect.link で本流、yodangang.express で yodangang が開くのを visitor で確認。OTA はオーナーの了承待ち（申し送りの「オーナーの判断」は直接未確認）
