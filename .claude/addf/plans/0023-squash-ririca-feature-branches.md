@@ -13,6 +13,7 @@ feedback_since: 2026-12-18
 
 - [Plan 0009: マルチ frontend 同梱](done/0009-multi-frontend-variants.md) — variant の統合（cherry-pick 方式）とビルドの仕組みの元
 - [Plan 0022: OTA の差分を小さくする](done/0022-ota-delta-and-delivery-redesign.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
+- [Plan 0010: variant の作り直しの自動化](0010-variant-telemetry-and-update-tickets.md) — 衝突が減ると、毎日の自動の作り直しが止まりにくくなる
 - [Plan 0024: シェルの更新と画面の更新を分けて案内する](0024-shell-and-variant-versioning.md) — 全 variant の作り直しの OTA は「画面だけの更新」になる。0024 が先に入っていれば「アプリを更新しました」と出さずに配れる
 
 ## 目的

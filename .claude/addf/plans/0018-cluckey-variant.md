@@ -5,6 +5,10 @@
 > きっかけ: Sentry の MISSRIRICA-Q / J（「同梱されていないサーバーのバージョン: 2026.12.4+…」、server_host は mkkey.net）。
 > 本家の新しい版ではなく、Cluckey 独自の版番号だった。
 
+## 関連 Plan
+
+- [Plan 0010: variant の作り直しの自動化](0010-variant-telemetry-and-update-tickets.md) — Cluckey は自動の作り直しの対象外（除外の一覧に入れる）。本 Plan に着手したら一覧から外す
+
 ## 着手する条件（見直しのきっかけ）
 
 - Sentry で、Cluckey のサーバー（server_host が mkkey.net など、nodeinfo の software.name が `cluckey`）からの

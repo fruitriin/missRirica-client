@@ -15,7 +15,7 @@
 | 高 | - | [0025-notice-frequency.md](.claude/addf/plans/0025-notice-frequency.md) | 未着手（2026-12-18 起案・方針確認済み。ストアの更新のお知らせを起動のたびに 1 回、報告先の案内を起動単位で 20 回に 1 回。最新の版への OTA と、2.0.2・2.0.3 への最後の 1 回の OTA） |
 | 中 | - | [0024-shell-and-variant-versioning.md](.claude/addf/plans/0024-shell-and-variant-versioning.md) | 未着手・要オーナー確認（2026-12-18 起案。版名を `<ストアの版>+ota.<n>.<m>`（n=シェルの更新・m=画面の更新）にし、m だけの更新では「アプリを更新しました」と案内しない。更新ログも分ける。確認: シェルの版の見せ方・画面の更新の案内・画面の更新ログの作り方） |
 | 中 | - | [0023-squash-ririca-feature-branches.md](.claude/addf/plans/0023-squash-ririca-feature-branches.md) | 未着手・要オーナー確認（2026-12-18 起案。`ririca/*` 26 コミットを機能ごとの 14 本にまとめ、次の全 variant の作り直しで rerere を取り直す。確認: 着手の時期・まとめ方・force push） |
-| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 要書き直し（2026-12-03。不一致報告の収集は Sentry で置き換え済み。残る「同梱更新チケットの週次自動起票」だけに計画を書き直す） |
+| 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 未着手・要オーナー確認（2026-12-18 書き直し。Sentry の版の不一致を毎日拾い、variant の作り直し・新しい fork の追加・確かめ・OTA までを自動化。前提: Plan 0024。確認: どこまで自動で配るか・新しい fork の追加・実行の場所と時刻） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工の残り） |
 | 低 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 保留（2026-12-04 起案。Cluckey〔mkkey.net、Calckey 系・Misskey 13 相当〕への対応。オーナー判断で対応しない。Sentry に Cluckey 由来の失敗が溜まってきたら見直す） |

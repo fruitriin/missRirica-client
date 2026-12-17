@@ -17,7 +17,7 @@ feedback_since: 2026-12-18
 - [Plan 0022: OTA の差分を小さくする](done/0022-ota-delta-and-delivery-redesign.md) — release のメタデータを shell と variant の断片に分けた元
 - [Plan 0023: ririca の機能ブランチのまとめ直し](0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。そのときの OTA が「画面だけの更新」の典型になる
 - [Plan 0025: 案内の頻度の見直し](0025-notice-frequency.md) — 同じ日に決めた「最新の版にだけ OTA を配る」方針の上に立つ。0024 より先に出すなら今の形の版名で出す
-- [Plan 0010: 同梱の更新チケット](0010-variant-telemetry-and-update-tickets.md) — variant の更新を追う仕組み。画面の更新ログ（項目 5）と情報源を共有できる
+- [Plan 0010: variant の作り直しの自動化](0010-variant-telemetry-and-update-tickets.md) — 0024 が前提。毎日の variant だけの OTA で「アプリを更新しました」を出さないため。画面の更新ログ（項目 5）は自動の作り直しの報告にも使う
 
 ## 目的
 
