@@ -98,6 +98,7 @@ import { describeFailure } from './failure-format.js';
 import { miauthPermissionsFor } from './miauth-permissions.js';
 import { singleFlight } from './single-flight.js';
 import { installAmbientAudioSession } from './audio-session.js';
+import { installTrackerBlock, sanitizeCachedInstance } from './tracker-block.js';
 
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
@@ -1028,6 +1029,29 @@ const permissionHint = createPermissionHint();
 		};
 	}
 }
+// 接続先のサーバーの管理者が設定したトラッキング（Google Analytics など）を、アプリの中では動かさない（tracker-block.js。2026-12-17 オーナー指示）。
+// /api/meta の応答から解析・Sentry の設定を外し、既知の送り先（googletagmanager.com など）への読み込みと送信を止める。
+// fetch と XHR の包み（上）の外側に付ける。boot.js より前（このモジュールの読み込み時）に入れる。
+// パンくずは種類と送り先のホストごとに 1 回だけ（URL のクエリなど、個人を特定できる情報は残さない）
+// サーバーの Sentry（sentryForFrontend）の送信は、SDK が包みの外の素の fetch を使うのでここでは止まらない。meta から設定を外して初期化させないことで止める
+{
+	const trackerBreadcrumbs = new Set();
+	try {
+		installTrackerBlock(window, ({ kind, host }) => {
+			const key = `${kind} ${host}`;
+			if (trackerBreadcrumbs.has(key)) return;
+			trackerBreadcrumbs.add(key);
+			startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+				category: 'tracker',
+				level: 'info',
+				message: 'サーバーの設定したトラッキングの読み込み・送信を止めた',
+				data: { kind, host },
+			})).catch(() => {});
+		});
+	} catch (error) {
+		console.warn('[tracker] トラッキングを止める包みを入れられませんでした', error);
+	}
+}
 // iOS で Misskey の効果音がほかのアプリの音楽を止めないよう、音の種類を 'ambient' にする（audio-session.js。2026-12-16 利用者の報告）。
 // boot.js より前（効果音の AudioContext が作られる前）に入れる
 try {
@@ -1526,6 +1550,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// account の書き込みより先に行うこと（プロファイル復元が上書きしないように）
 		await switchStorageProfile(localStorage.getItem(LAST_BOOT_KEY), instanceUrl);
 		localStorage.setItem(LAST_BOOT_KEY, instanceUrl);
+		// 控えた instance（1 時間以内なら画面は /api/meta を取り直さずこれを使う）からも、サーバーの設定したトラッキングを外す（tracker-block.js）
+		sanitizeCachedInstance(localStorage);
 
 		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック。Plan 0022 項目 2）
 		const bootLang = await ensureBootLang(instanceUrl, variantName, variant);
