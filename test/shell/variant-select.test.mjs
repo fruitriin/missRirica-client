@@ -403,3 +403,42 @@ test('2026-12-17: LIVE THE@TER NET（live-theater.net）の「-ltn.」の版で 
 	assert.equal(sameServerVersion('2026.11.1-ltn.29149', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), true);
 	assert.equal(sameServerVersion('2026.11.1-ltn.29150', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), false);
 });
+
+test('2026-12-17: io の新しい版（サーバー io.4・io/main mhq.4a）も io を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	assert.equal(recommendVariant('2026.7.0-io.4-01ce5ab2fe', table.rules, ALL), 'io');
+	assert.equal(recommendVariant('2026.7.0-io.4a-0123456789', table.rules, ALL), 'io');
+	assert.equal(recommendVariant('2026.7.0-mhq.4a', table.rules, ALL), 'io');
+	assert.equal(sameServerVersion('2026.7.0-io.4a-0123456789', '2026.7.0-mhq.4a'), true);
+	// サーバーの io.4 と io/main の mhq.4a は別の版
+	assert.equal(sameServerVersion('2026.7.0-io.4-01ce5ab2fe', '2026.7.0-mhq.4a'), false);
+});
+
+test('2026-12-17: mk-juice.dev の 2026.12.0-juice+6.0 で juice を選び、variant の版と同じ版として扱う', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2026.12.0', 'juice'];
+	assert.equal(recommendVariant('2026.12.0-juice+6.0', table.rules, names), 'juice');
+	assert.equal(recommendVariant('2026.12.0-juice+6.0', shipped, names, 'https://github.com/misskey-juice/misskey-juice'), 'juice');
+	// variant の版は 2026.12.0-juice+6.0-ririca.0（「+6.0」はハッシュではないので外さない）
+	assert.equal(variantBaseVersion('2026.12.0-juice+6.0-ririca.0'), '2026.12.0-juice+6.0');
+	assert.equal(sameServerVersion('2026.12.0-juice+6.0', variantBaseVersion('2026.12.0-juice+6.0-ririca.0')), true);
+	assert.equal(sameServerVersion('2026.12.0-juice+6.1', variantBaseVersion('2026.12.0-juice+6.0-ririca.0')), false);
+	assert.equal(sameServerVersion('2026.11.1-juice+5.1', variantBaseVersion('2026.12.0-juice+6.0-ririca.0')), false);
+});
+
+test('2026-12-17: PrisMisskey（Type4ny）は本家と同じ版を名乗るので repositoryUrl で type4ny を選ぶ', () => {
+	const names = [...ALL, '2026.12.0', 'type4ny'];
+	// prismisskey.space の repositoryUrl は旧リポジトリ Type4ny-project/type4ny のまま
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/Type4ny-project/type4ny'), 'type4ny');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/Type4ny-Project/Misskey'), 'type4ny');
+	// repositoryUrl が無い・本家なら本家の 2026.12.0
+	assert.equal(recommendVariant('2026.12.0', shipped, names, null), '2026.12.0');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/misskey-dev/misskey'), '2026.12.0');
+	// 1.x の独自の版の旧 Type4ny には当てない
+	assert.notEqual(recommendVariant('1.3.2-beta.4', shipped, names, 'https://github.com/Type4ny-project/type4ny'), 'type4ny');
+	// 似た名前のリポジトリには当てない
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/Type4ny-project/type4ny-fork'), '2026.12.0');
+	// 同梱にも OTA にも無ければ本家の版
+	assert.equal(recommendVariant('2026.12.0', shipped, ['2026.11.1', '2026.12.0', 'io', 'mistems'], 'https://github.com/Type4ny-project/type4ny'), '2026.12.0');
+});

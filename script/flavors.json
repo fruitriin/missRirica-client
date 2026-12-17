@@ -1,5 +1,5 @@
 {
-	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
+	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{
@@ -81,6 +81,11 @@
 			"flavor": "ltn",
 			"base": "origin/base-ltn",
 			"notes": "LIVE THE@TER NET（live-theater.net）。ソースは GitHub などに無く、サーバーの「ソースコード」から tarball で公開されている（https://live-theater.net/tarball/misskey-<版>.tar.gz。/api/meta の version がそのまま <版>）。fork の base-ltn は「本家のタグ（2026.11.1）を親に tarball の中身を重ねた 1 コミット」で、ほかの base-* と違いスナップショットではなく取得元そのもの（上書きしない）。tarball には *ignore・.gitmodules・.github などが入らないので本家のまま残し、fluent-emojis/ は入れず、packages/ の下で tarball に無いファイル（*ignore と .vscode を除く。2026.11.1-ltn.29149 では backend の移行ファイル 1 件）だけ削除として反映する。build-all-flavors.sh は origin/base-ltn から統合し直すだけなので、サーバーの版が上がったときは先に新しい tarball で base-ltn を作り直す（展開前に tar -tzf で絶対パス・.. が無いことを確かめ、親を tarball の package.json の本家の版のタグにして、GIT_INDEX_FILE を分けた一時 index に read-tree <タグ> → git --work-tree=<展開先> add -f → write-tree → commit-tree）。統合では MkCustomEmoji.vue・MkPageHeader.vue・MkPostForm.vue・settings/index.vue がぶつかる（rerere に記録済み。settings/index.vue のメール未設定の警告は LTN が MkSettingSuggestion.vue に移している）。統合後に、MkSettingSuggestion.vue でサードパーティトークンのときパスキー・メール・二段階認証の提案を出さない手直しコミットを旧 ririca-main-ltn から cherry-pick し直すこと"
+		},
+		{
+			"flavor": "type4ny",
+			"base": "origin/base-type4ny",
+			"notes": "Type4ny-project/Misskey の develop（PrisMisskey prismisskey.space。misskey/ にリモート type4ny = https://github.com/Type4ny-project/Misskey.git が要る）。/api/meta の repositoryUrl は旧リポジトリ Type4ny-project/type4ny のままなので、判定は variant-rules.json の repositoryRules。Type4ny の履歴には過去に Cloudflare の API トークンを含むファイル（packages/frontend-worker/terraform/…backup、のちに削除）があり、GitHub のプッシュ保護で fork に push できない。そのため fork の base-type4ny は「本家のタグ（2026.12.0）を親に develop の先頭のツリーを載せた 1 コミット」で、ltn と同じく取得元そのもの（上書きしない）。作り直すときは先に `git -C misskey fetch type4ny develop` → `git -C misskey commit-tree 'type4ny/develop^{tree}' -p <develop の本家のタグ>` で base-type4ny を作り直して push する。統合では main-boot.ts（ソースコードの案内のポップアップの条件に Type4ny-Project/Misskey が足されている）と about-misskey.vue（Type4ny の FANBOX の寄付リンク）がぶつかる（rerere に記録済み。どちらの寄付リンクにも v-if=\"!isStandaloneServing\"）。統合後に、開発用の mise.toml を消す手直しコミット（信頼されていない設定として mise がビルドを止める）を旧 ririca-main-type4ny から cherry-pick し直すこと"
 		},
 		{ "flavor": "2026.12.0", "base": "2026.12.0" },
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
