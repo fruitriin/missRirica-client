@@ -1324,3 +1324,5 @@ type4ny は履歴に Cloudflare のトークンを含むコミットがあり Gi
 **追記（12-17 夕・2）**: オーナー「GA とかのトラッキングは止めたい」。src/shell/tracker-block.js（/api/meta の応答と localStorage の instance から googleAnalyticsMeasurementId・googleAnalyticsId・sentryForFrontend を null に＋GA 系の送り先への script/img/iframe・fetch・sendBeacon・XHR を止めて成功に見せる）。2.0 27e7f0f5a7・d99b3bcf0d、ota 809f95508e。
 hatachanoima・chunchun.world で Google への通信 4→0 件（Chromium）。fork ririca/standalone-frontend に 2dd6188441（standalone で initAnalytics しない、push 済み）は次の全作り直しで入る。サーバーの Sentry は meta から外すだけ（SDK の素の fetch は網の外）。
 OTA（cherrypick・hataskey・シェルの直し・トラッキング止め）はオーナーの了承待ち。fork の手元の standalone-frontend（worktree misskey4ririca-wt-standalone）は origin より古い
+**追記（12-17 夕・3）**: オーナー「ota 出して」。2.0.4+ota.20261217.2・2.0.5+ota.20261217.2（main）・2.0.3+ota.20261217.2（worktree）を production に（--sentry、40 variant: cherrypick・hataskey 追加、CherryPick 系のシェルの直し、トラッキング止め）。/check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（30）とも新版。
+次: 実機で GA の通信が出ないか（iOS capacitor://・Android）、yodangang.express・hatachanoima で開けるか。版のイベントが届いたら 42（CherryPick 4.17.0）などを --in で解決
