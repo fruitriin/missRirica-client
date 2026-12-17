@@ -1313,3 +1313,5 @@ add-frontend-variant スキルに「0. ソースを探す」（providesTarball�
 type4ny は履歴に Cloudflare のトークンを含むコミットがあり GitHub のプッシュ保護に止まった → 本家 2026.12.0 の上に先頭のツリーだけの 1 コミットを base-type4ny に（ltn と同じ方式）。
 作らない: hataskey（CherryPick 系、未回答の CherryPick の扱い）、fujisan-sky（2026.11.1 のソース非公開）、elythia（Go の別実装）、corpsekey・Sharkey・Catodon・Calckey・areionskey。tarball で新しく作れるものは LTN 以外なし。
 未回答: 31（古い MiAuth のトークンでチャットが PERMISSION_DENIED）に「ログインし直すと使える」を知らせる案、CherryPick の扱い。OTA（LTN・io・juice・type4ny）はオーナーの了承待ち
+**追記（12-17 昼・2）**: オーナー「OTA 出して」。2.0.4+ota.20261217.1・2.0.5+ota.20261217.1（main）・2.0.3+ota.20261217.1（worktree）を production に（--sentry、38 variant: ltn・type4ny 追加、io mhq.4a・juice +6.0）。/check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（30）とも新版。
+次: 版のイベントが届いたら 6T・71・72・74・76（io）・77（juice）・4S（ltn）・3P（prismisskey）を --in で解決。CherryPick の考察はエージェントが実行中（読むだけ）
