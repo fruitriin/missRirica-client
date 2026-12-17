@@ -71,7 +71,17 @@ v1.5 当時の該当差分:
 **SW 登録スキップのみ**（`frontend/src/utility/initialize-sw.ts` に「配信オリジン ≠ インスタンス
 なら登録しない」ガード約4行。メタ無しでは挙動不変）。
 locale 同梱は現 develop がビルド時インライン化（言語別バンドルを `/vite/` 相対で配信）する
-ため不要、vite の base/asset 変更も不要と判明した。Ririca 独自文言のオーバレイ（ja/en/ko）は
+ため不要、vite の base/asset 変更も不要と判明した。
+
+サーバーの管理者が設定した解析・監視も、standalone 配信時は動かさない（同ブランチ）:
+- `telemetry.ts` の Sentry（sentryForFrontend）を初期化しない（`cd4a98351f`）
+- `analytics.ts` の `initAnalytics` で Google Analytics（googleAnalyticsMeasurementId）を読み込まない（`2dd6188441`、2026-12-17）
+
+どちらも「配信オリジン ≠ インスタンス」で判定する。Sentry を `boot/common.ts` の中で初期化する古いベース
+（2025.12.2・2026.3.2〜2026.6.0・cherrypick・haibala・signalsky・taiyme・type4ny）と、
+io・nijimiss の vue-gtag（googleAnalyticsId）には fork の止めが当たらない。
+そのため、シェルの `src/shell/tracker-block.js` が `/api/meta` の応答と控えた `instance` からこれらの設定を外し、
+既知の送り先（googletagmanager.com など）への読み込みと送信も止めている。Ririca 独自文言のオーバレイ（ja/en/ko）は
 `ririca.*` を使う文言が実際に生まれた時点で別ブランチとして検討する。
 
 ### U3: token-signin（ログイン導線）
