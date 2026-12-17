@@ -15,19 +15,21 @@ export function variantLabel(variantName) {
 
 // frontend の版の末尾の `-ririca.<n>`（MissRirica の手直しの番号）は利用者に意味が無いので外す
 const plainVersion = (version) => String(version ?? '').replace(/-ririca\.\d+$/, '');
+// 英数字で終わる名前（「本家 Misskey のバージョン 2026.11.1」など）のあとの助詞の前に空白を入れる
+const withParticle = (text, particle) => `${text}${/[0-9A-Za-z]$/.test(text) ? ' ' : ''}${particle}`;
 
 /** 1 件の変更の文（チェンジログの箇条と同じく「〜した」で書く） */
 export function describeVariantChange(change) {
 	const label = variantLabel(change?.variant);
 	switch (change?.change) {
 		case 'added':
-			return `${label}を追加した（${plainVersion(change.to)}）`;
+			return `${withParticle(label, 'を')}追加した（${plainVersion(change.to)}）`;
 		case 'updated':
-			return `${label}を新しいバージョンに合わせて作り直した（${plainVersion(change.from)} → ${plainVersion(change.to)}）`;
+			return `${withParticle(label, 'を')}新しいバージョンに合わせて作り直した（${plainVersion(change.from)} → ${plainVersion(change.to)}）`;
 		case 'rebuilt':
-			return `${label}を作り直した`;
+			return `${withParticle(label, 'を')}作り直した`;
 		case 'removed':
-			return `${label}を外した`;
+			return `${withParticle(label, 'を')}外した`;
 		default:
 			return label;
 	}
@@ -99,5 +101,5 @@ export function variantUpdateMessage(changedVariants, usedVariants) {
 	if (hit.length === 0) return null;
 	const labels = hit.slice(0, 2).map(variantLabel);
 	const rest = hit.length > 2 ? ` ほか ${hit.length - 2} 件` : '';
-	return `${labels.join('・')}${rest}を更新しました`;
+	return `${withParticle(`${labels.join('・')}${rest}`, 'を')}更新しました`;
 }

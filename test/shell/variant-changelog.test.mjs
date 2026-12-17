@@ -60,7 +60,7 @@ test('リポジトリの script/variant-changelog.json が読める（無けれ�
 test('画面の文: フォークはサーバーの名前、本家はバージョンで呼び、-ririca.N は外す', () => {
 	assert.equal(describeVariantChange({ variant: 'io', change: 'updated', from: '2026.7.0-mhq.3w-ririca.0', to: '2026.7.0-mhq.4a-ririca.0' }),
 		'misskey.io 用のフォークを新しいバージョンに合わせて作り直した（2026.7.0-mhq.3w → 2026.7.0-mhq.4a）');
-	assert.equal(describeVariantChange({ variant: '2026.12.0', change: 'added', to: '2026.12.0-ririca.0' }), '本家 Misskey のバージョン 2026.12.0を追加した（2026.12.0）');
+	assert.equal(describeVariantChange({ variant: '2026.12.0', change: 'added', to: '2026.12.0-ririca.0' }), '本家 Misskey のバージョン 2026.12.0 を追加した（2026.12.0）');
 	assert.equal(describeVariantChange({ variant: 'ltn', change: 'rebuilt' }), 'ltn 用のフォークを作り直した');
 	assert.equal(describeVariantChange({ variant: 'old', change: 'removed' }), 'old 用のフォークを外した');
 });
