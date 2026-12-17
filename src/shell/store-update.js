@@ -58,10 +58,11 @@ export function storeUpdateFor(nativeVersion, store) {
 
 /**
  * お知らせ（トースト）を出すか。
- * - 閉じた版（dismissedVersion）と同じ版では出さない（新しい版がストアに出たらまた出す）
  * - 同じ起動のあいだ（shownVersion）は一度だけ
+ * - 「閉じる」はその起動のあいだだけ閉じる。次の起動ではまた出す（2026-12-18、オーナーの依頼。
+ *   古いストアの版の端末にはもう OTA を配らないので、ストアの更新を確実に促す）
  */
-export function shouldShowStoreNotice(update, { dismissedVersion = null, shownVersion = null } = {}) {
+export function shouldShowStoreNotice(update, { shownVersion = null } = {}) {
 	if (update == null) return false;
-	return update.version !== dismissedVersion && update.version !== shownVersion;
+	return update.version !== shownVersion;
 }

@@ -319,7 +319,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - **ストアの更新のお知らせ**（2026-12-05）: `config --store ios:2.0.3 --remote`（Android は `android:2.0.3`）で、
   ストアで公開中の最新版を更新サーバーに覚えさせる。`/check` の応答に `store: { version, url }` が載り、ネイティブの版
   （`App.getInfo().version`）がそれより古い端末のシェルが「ストアに新しい版があります」と知らせる（Riricaメニューの版の下と、
-  System Message のトースト。「閉じる」を押した版ではもう出さない）。外すときは `--unstore ios`。
+  System Message のトースト。トーストは起動のたびに 1 回出し、「閉じる」はその起動のあいだだけ閉じる）。外すときは `--unstore ios`。
   - **完全公開になってから設定する**。段階的公開（Play の公開割合・App Store の段階的リリース）の途中で設定すると、
     まだ更新を受け取れない利用者にも出てしまう。審査を通っただけ（配信前）のときも設定しない
   - お知らせを出す処理はシェルの JS（`src/shell/store-update.js`・`live-update.js`・`launcher.js`）。

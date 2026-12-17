@@ -61,11 +61,12 @@ test('ストアのページは自分のアプリのものに限る（ほかの U
 	}
 });
 
-test('閉じた版では出さず、新しい版がストアに出たらまた出す。同じ起動では一度だけ', () => {
+test('起動のたびに出し、同じ起動では一度だけ（閉じた版を覚えない）', () => {
 	const update = { version: '2.0.3', url: STORE_URLS.ios };
 	assert.equal(shouldShowStoreNotice(update), true);
-	assert.equal(shouldShowStoreNotice(update, { dismissedVersion: '2.0.3' }), false);
-	assert.equal(shouldShowStoreNotice(update, { dismissedVersion: '2.0.2' }), true);
 	assert.equal(shouldShowStoreNotice(update, { shownVersion: '2.0.3' }), false);
+	assert.equal(shouldShowStoreNotice(update, { shownVersion: '2.0.2' }), true);
+	// 以前の「閉じた版」の値を渡しても無視する（次の起動ではまた出す）
+	assert.equal(shouldShowStoreNotice(update, { dismissedVersion: '2.0.3' }), true);
 	assert.equal(shouldShowStoreNotice(null), false);
 });

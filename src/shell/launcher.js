@@ -67,6 +67,7 @@ import {
 	saveDeferredWantedLang,
 } from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
+import { countLaunch } from './launch-count.js';
 import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName, variantSubject } from './ota-progress-view.js';
 import { downloadStageOf } from './ota-state.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
@@ -113,7 +114,7 @@ const APP_MOUNT_IDS = ['misskey_app', 'cherrypick_app'];
 const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（既定オン）
 const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
-const STORE_NOTICE_DISMISSED_KEY = 'ririca:storeNoticeDismissed'; // ストアの更新のお知らせを「閉じる」で閉じた版
+const LAUNCH_COUNTED_KEY = 'ririca:launchCounted'; // この起動でもう数えた印（sessionStorage。サーバーの切り替えでは数えない）
 const STORE_NOTICE_SHOWN_KEY = 'ririca:storeNoticeShown'; // 同じ起動のあいだに出した版（sessionStorage。再起動で消える）
 
 // エラー報告。オフにしていなければ SDK（/sentry.js）を読み込んで初期化する。
@@ -223,7 +224,7 @@ assetsPromise.then((assets) => startLiveUpdate({
 // ストアの更新のお知らせ（2026-12-05、オーナーの依頼）。ストアにこの端末より新しい版があれば知らせる。
 // ライブアップデートでは届かないネイティブの修正（2.0.2 の一部の端末が OTA を取り込めない不具合など）を、
 // ストアから入れてもらうため。シェルの新機能だが、ストアの更新を促すものなので OTA でも配る（CLAUDE.repo.md）。
-// 「閉じる」を押した版ではもう出さない。同じ起動のあいだは一度だけ。Riricaメニューの版の下には常に出す
+// 起動のたびに一度出す（「閉じる」はその起動のあいだだけ）。Riricaメニューの版の下には常に出す
 const STORE_NAMES = { ios: 'App Store', android: 'Google Play' };
 /** ストアのページを開く（_blank は Capacitor がシステムに渡す。iOS は App Store、Android は Play ストアのアプリが開く） */
 function openStorePage(url) {
@@ -233,22 +234,18 @@ async function refreshStoreNotice() {
 	let update = null;
 	try { update = await storeUpdate(); } catch { update = null; }
 	renderStoreLine(update);
-	let dismissedVersion = null;
 	let shownVersion = null;
 	try {
-		dismissedVersion = localStorage.getItem(STORE_NOTICE_DISMISSED_KEY);
 		shownVersion = sessionStorage.getItem(STORE_NOTICE_SHOWN_KEY);
 	} catch { /* 読めなければ出す */ }
-	if (!shouldShowStoreNotice(update, { dismissedVersion, shownVersion })) return;
+	if (!shouldShowStoreNotice(update, { shownVersion })) return;
 	try { sessionStorage.setItem(STORE_NOTICE_SHOWN_KEY, update.version); } catch { /* 覚えられなくても出す */ }
 	const storeName = STORE_NAMES[window.Capacitor?.getPlatform?.()] ?? 'ストア';
 	showSystemToast(`${storeName} に MissRirica の新しい版（${update.version}）があります。ストアから更新してください（お使いの版は ${update.native}）`, {
 		actionLabel: 'ストアを開く',
 		onAction: () => openStorePage(update.url),
 		secondaryLabel: '閉じる',
-		onSecondary: () => {
-			try { localStorage.setItem(STORE_NOTICE_DISMISSED_KEY, update.version); } catch { /* 覚えられなければ次の起動でもう一度出る */ }
-		},
+		onSecondary: () => { /* トーストを閉じるだけ（次の起動ではまた出す） */ },
 		duration: 30_000,
 	});
 }
@@ -1960,14 +1957,20 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}
 		}
 
-		// 不具合の報告先の案内（起動 20 回に 1 回。オーナー要望 2026-12-03）。MissRirica 由来の
-		// 不具合が Misskey 本家やサーバーの管理者に報告されないよう、報告先を時々知らせる
+		// 不具合の報告先の案内（アプリの起動 20 回に 1 回。オーナー要望 2026-12-03）。MissRirica 由来の
+		// 不具合が Misskey 本家やサーバーの管理者に報告されないよう、報告先を時々知らせる。
+		// サーバー・アカウントの切り替えでは数えない（launch-count.js）
 		{
-			let count = Number(localStorage.getItem(LAUNCH_COUNT_KEY) ?? '0');
-			if (!Number.isFinite(count)) count = 0;
-			count += 1;
-			try { localStorage.setItem(LAUNCH_COUNT_KEY, String(count)); } catch { /* 数えられなくても起動は続ける */ }
-			if (count % 20 === 0) {
+			let counted = false;
+			try { counted = sessionStorage.getItem(LAUNCH_COUNTED_KEY) != null; } catch { /* 読めなければ数える */ }
+			const launch = countLaunch(localStorage.getItem(LAUNCH_COUNT_KEY), counted);
+			if (launch.increment) {
+				try {
+					localStorage.setItem(LAUNCH_COUNT_KEY, String(launch.count));
+					sessionStorage.setItem(LAUNCH_COUNTED_KEY, '1');
+				} catch { /* 数えられなくても起動は続ける */ }
+			}
+			if (launch.show) {
 				window.setTimeout(() => showSystemToast('MissRirica で起きた不具合は、Misskey 本家やサーバーの管理者ではなく MissRirica に報告してください（#MissRirica）'), 2500);
 			}
 		}
