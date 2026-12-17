@@ -621,7 +621,7 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	// 古いシェルは match の無い行を読み飛ばすので、署名付きの規則に混ぜて OTA で配っても害がない
 	variantRules: [
 		...variantRules.rules.map(({ match, variant }) => ({ match, variant })),
-		...(variantRules.repositoryRules ?? []).map(({ repository, version, variant }) => ({ repository, ...(version != null ? { version } : {}), variant })),
+		...(variantRules.repositoryRules ?? []).map(({ repository, version, variant, first }) => ({ repository, ...(version != null ? { version } : {}), variant, ...(first === true ? { first } : {}) })),
 	],
 	// /check で届く新しい規則の署名を確かめる公開鍵（Plan 0019。OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
 	...(rulesPublicKey != null ? { rulesPublicKey } : {}),

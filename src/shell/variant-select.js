@@ -45,12 +45,15 @@ function repositoryRuleHits(rule, repositoryUrl, versionString) {
  * インスタンスの version 文字列（と repositoryUrl）から variant を選ぶ。
  * @param {string | null | undefined} versionString 接続先の /api/meta の version
  * @param {Array<{ match?: string, repository?: string, version?: string, variant: string }> | undefined} rules
- *   判定の表。match の行（版の規則）を上から見て、当たらなければ repository の行（リポジトリの規則）を上から見る
+ *   判定の表。first: true の repository の行を先に見て、次に match の行（版の規則）を上から見て、
+ *   当たらなければ repository の行（リポジトリの規則）を上から見る
  * @param {string[]} names 選べる variant の名前
  * @param {string | null | undefined} [repositoryUrl] 接続先の /api/meta の repositoryUrl（管理者が設定する値）
  * @param {string | null | undefined} [basedMisskeyVersion] 接続先の /api/meta の basedMisskeyVersion
  *   （CherryPick 系が「元にした本家の版」を載せる。例: version 4.17.0 に対して 2025.10.2）
  * @returns {string | null}
+ * - first: true のリポジトリの規則が当たり、その variant が names にあれば、その variant（2026-12-17。
+ *   版の文字列が別の variant の版の規則にも当たる fork 用。요단강 익스프레스は CherryPick 本流と同じ 4.17.0 を名乗る）
  * - 版の規則の match が当たれば、その variant（names に無ければ本家系の最新）。match は版の形（年月の版か、
  *   CherryPick の 4.17.0 のような独自の番号か）によらず、version の文字列そのものに当てる
  * - リポジトリの規則が当たり、その variant が names にあれば、その variant（無ければ次へ）
@@ -63,6 +66,12 @@ export function recommendVariant(versionString, rules, names, repositoryUrl = nu
 	const latestUpstream = upstream.at(-1) ?? null;
 	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
 	const table = Array.isArray(rules) ? rules : [];
+	// 版の文字列が別の variant の版の規則にも当たってしまう fork は、first: true のリポジトリの規則で先に見分ける
+	// （요단강 익스프레스〔yodangang-express/cherrypick〕は CherryPick 本流と同じ 4.17.0 を名乗る。2026-12-17）。
+	// first を知らない古いシェルはこの行を版の規則のあとに見るので、版の規則の variant（CherryPick 本流）で開く
+	for (const rule of table) {
+		if (rule?.first === true && repositoryRuleHits(rule, repositoryUrl, versionString) === true && names.includes(rule.variant)) return rule.variant;
+	}
 	for (const rule of table) {
 		const re = ruleRegExp(rule);
 		if (re != null && re.test(versionString)) {

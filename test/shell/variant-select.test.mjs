@@ -230,7 +230,7 @@ test('版の不一致の判定: hanami はハッシュを外した -hanami.<コ�
 // build-shell が ririca-assets.json に書く形（版の規則の後ろに、match の無いリポジトリの規則）
 const shipped = [
 	...table.rules.map(({ match, variant }) => ({ match, variant })),
-	...table.repositoryRules.map(({ repository, version, variant }) => ({ repository, ...(version != null ? { version } : {}), variant })),
+	...table.repositoryRules.map(({ repository, version, variant, first }) => ({ repository, ...(version != null ? { version } : {}), variant, ...(first === true ? { first } : {}) })),
 ];
 const TAIYME_REPO = 'https://github.com/taiyme/misskey';
 const VRTL_REPO = 'https://github.com/anatawa12/misskey/tree/vmimi-relay-timeline-releases?tab=readme-ov-file#vmimi-relay-timeline';
@@ -443,14 +443,17 @@ test('2026-12-17: PrisMisskey（Type4ny）は本家と同じ版を名乗るの�
 	assert.equal(recommendVariant('2026.12.0', shipped, ['2026.11.1', '2026.12.0', 'io', 'mistems'], 'https://github.com/Type4ny-project/type4ny'), '2026.12.0');
 });
 
-test('2026-12-17: CherryPick（yodangang.express の 4.17.0）は独自の番号の版でも規則で cherrypick を選ぶ', async () => {
+test('2026-12-17: CherryPick 本流（4.17.0）は独自の番号の版でも規則で cherrypick を選ぶ', async () => {
 	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
 	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
 	const names = [...ALL, '2025.12.2', '2026.12.0', 'cherrypick'];
-	const CP_REPO = 'https://github.com/yodangang-express/cherrypick';
+	const CP_REPO = 'https://github.com/kokonect-link/cherrypick';
 	// 版の規則は版の形によらず、version の文字列そのものに当てる
 	assert.equal(recommendVariant('4.17.0', table.rules, names), 'cherrypick');
 	assert.equal(recommendVariant('4.17.0', shipped, names, CP_REPO, '2025.10.2'), 'cherrypick');
+	assert.equal(recommendVariant('4.17.0', shipped, names, null, '2025.10.2'), 'cherrypick');
+	// yodangang の variant が無い（同梱にも OTA にも無い）なら、요단강 익스프레스も版の規則で cherrypick
+	assert.equal(recommendVariant('4.17.0', shipped, names, 'https://github.com/yodangang-express/cherrypick', '2025.10.2'), 'cherrypick');
 	assert.equal(recommendVariant('4.18.0-beta.1', shipped, names, 'https://github.com/kokonect-link/cherrypick', '2025.12.2'), 'cherrypick');
 	assert.equal(recommendVariant('4.15.1', shipped, names), 'cherrypick');
 	// Misskey 12・13 の版には当てない
@@ -461,10 +464,42 @@ test('2026-12-17: CherryPick（yodangang.express の 4.17.0）は独自の番号
 	assert.notEqual(recommendVariant('4.14.2', shipped, names, null, '2024.11.0'), 'cherrypick');
 	// 同梱にも OTA にも無ければ、版の規則が当たったときの決まりどおり本家系の最新
 	assert.equal(recommendVariant('4.17.0', shipped, ['2026.11.1', 'io', 'mistems'], CP_REPO, '2025.10.2'), '2026.11.1');
+	assert.equal(recommendVariant('4.17.0', shipped, ['2026.11.1', 'io', 'mistems', 'yodangang'], CP_REPO, '2025.10.2'), '2026.11.1');
 	// variant の版は 4.17.0-ririca.0。サーバーの 4.17.0 と同じ版として扱う
 	assert.equal(variantBaseVersion('4.17.0-ririca.0'), '4.17.0');
 	assert.equal(sameServerVersion('4.17.0', variantBaseVersion('4.17.0-ririca.0')), true);
 	assert.equal(sameServerVersion('4.17.1', variantBaseVersion('4.17.0-ririca.0')), false);
+});
+
+test('2026-12-17: 요단강 익스프레스（yodangang.express）は CherryPick 本流と同じ 4.17.0 でも、first のリポジトリの規則で yodangang を選ぶ', async () => {
+	const { reselectAutoVariants } = await import('../../src/shell/variant-reselect.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'cherrypick', 'yodangang'];
+	const YDG_REPO = 'https://github.com/yodangang-express/cherrypick';
+	const CP_REPO = 'https://github.com/kokonect-link/cherrypick';
+	// yodangang.express の /api/meta（2026-12-17 実測: version 4.17.0・basedMisskeyVersion 2025.10.2）
+	assert.equal(recommendVariant('4.17.0', shipped, names, YDG_REPO, '2025.10.2'), 'yodangang');
+	assert.equal(recommendVariant('4.17.0', shipped, names, `${YDG_REPO}.git`, '2025.10.2'), 'yodangang');
+	assert.equal(recommendVariant('4.17.0', shipped, names, 'https://GitHub.com/Yodangang-Express/CherryPick/', '2025.10.2'), 'yodangang');
+	// 素の CherryPick 4.17.0（repositoryUrl が kokonect-link か無し）は本流の cherrypick
+	assert.equal(recommendVariant('4.17.0', shipped, names, CP_REPO, '2025.10.2'), 'cherrypick');
+	assert.equal(recommendVariant('4.17.0', shipped, names, null, '2025.10.2'), 'cherrypick');
+	assert.equal(recommendVariant('4.17.0', shipped, names), 'cherrypick');
+	// 似た名前のリポジトリには当てない
+	assert.equal(recommendVariant('4.17.0', shipped, names, 'https://github.com/yodangang-express/cherrypick-fork', '2025.10.2'), 'cherrypick');
+	// first の行でも版の条件（4.x）は見る（Misskey の年月の版を名乗っていたら当てない）
+	assert.notEqual(recommendVariant('2026.11.1', shipped, names, YDG_REPO), 'yodangang');
+	// first を知らない古いシェルは、この行を版の規則のあとに見る（first を外した表で同じ結果になる）。
+	// 4.15 以降は版の規則が先に当たって本流の cherrypick で開く
+	const withoutFirst = shipped.map((rule) => { const rest = { ...rule }; delete rest.first; return rest; });
+	assert.equal(recommendVariant('4.17.0', withoutFirst, names, YDG_REPO, '2025.10.2'), 'cherrypick');
+	// 起動時の選び直し: 2026-12-17 の配信までに cherrypick を自動で保存した yodangang.express のアカウントは yodangang に移る。
+	// 手で cherrypick を選んだサーバーは動かさない
+	const YDG = 'https://yodangang.express';
+	const recommended = recommendVariant('4.17.0', shipped, names, YDG_REPO, '2025.10.2');
+	const auto = [{ id: 'y1', instanceUrl: YDG, frontendVariant: 'cherrypick' }];
+	assert.deepEqual(reselectAutoVariants(auto, YDG, recommended).map((e) => [e.id, e.frontendVariant]), [['y1', 'yodangang']]);
+	const manual = [{ id: 'y1', instanceUrl: YDG, frontendVariant: 'cherrypick', frontendVariantManual: true }];
+	assert.deepEqual(reselectAutoVariants(manual, YDG, recommended), []);
 });
 
 test('2026-12-17: 年月の版でないサーバーは basedMisskeyVersion で近い本家の版を選ぶ', () => {

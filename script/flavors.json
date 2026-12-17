@@ -1,5 +1,5 @@
 {
-	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
+	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{
@@ -89,8 +89,13 @@
 		},
 		{
 			"flavor": "cherrypick",
+			"base": "4.17.0",
+			"notes": "CherryPick 本流（kokonect-link/cherrypick）のタグ 4.17.0（= master の d099587187。本家 2025.10.2 ベース）。misskey/ にリモート cherrypick = https://github.com/kokonect-link/cherrypick.git が要る（tagOpt は --no-tags。CherryPick の 4.10.0〜4.15.0 などのタグは手元の別のタグとぶつかるので、使うタグだけ `git -C misskey fetch cherrypick refs/tags/<版>:refs/tags/<版>` で取る。ririca-統合.sh の fetch --all --tags では「would clobber existing tag」が出るが止まらない）。素の CherryPick 4.15 以降のサーバーと、kokonect-link/cherrypick を名乗るサーバーに当てる（variant-rules.json）。요단강 익스프레스（yodangang.express）は別の variant yodangang。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・settings/index.vue がぶつかる（rerere に記録済み。yodangang と同じ解き方で自動で通る。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない。yodangang と同じ中身）を旧 ririca-main-cherrypick（または ririca-main-yodangang）から cherry-pick し直すこと。CherryPick の新しい版（4.18 など）に上げるときは、そのタグを取って base を差し替える"
+		},
+		{
+			"flavor": "yodangang",
 			"base": "yodangang/ydg-4.17-prod",
-			"notes": "CherryPick（kokonect-link/cherrypick）4.17.0（本家 2025.10.2 ベース）。요단강 익스프레스 yodangang.express のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。素の CherryPick 4.17 のサーバーも同じ variant に寄せる。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue がぶつかる（rerere に記録済み。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない）を旧 ririca-main-cherrypick から cherry-pick し直すこと"
+			"notes": "요단강 익스프레스（yodangang.express）のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。CherryPick 本流のタグ 4.17.0（d099587187）に、요단강 独自のコミット 3 つ（1bc9977493 yodangang customization・5efcdcb9cc・2385095735。匿名チャンネル〔anonymize.ts・channel-editor.vue・cherrypick-js の型〕と、ブランドの差し替え〔favicon・splash・welcome.entrance.classic.vue・visitor.vue〕）を載せたもの。版の文字列は本流と同じ 4.17.0 なので、判定は variant-rules.json の repositoryRules（/api/meta の repositoryUrl が github.com/yodangang-express/cherrypick。first: true で版の規則より先に見る）。2026-12-17 までは variant cherrypick としてこの中身を配っていた（そのときの成果物は frontends.bak/cherrypick）。統合と手直しは cherrypick と同じ（rerere に記録済み）。統合後に、CherryPick 用の手直しコミットを旧 ririca-main-yodangang から cherry-pick し直すこと"
 		},
 		{
 			"flavor": "hataskey",

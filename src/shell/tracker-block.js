@@ -1,14 +1,14 @@
 // 接続先のサーバーの管理者が設定したトラッキング（Google Analytics など）を、アプリの中では動かさない（2026-12-17 オーナー指示）。
 //
 // Misskey の画面は /api/meta の値で、サーバーの管理者が設定した解析・監視を読み込む。
-// - 本家系（本家・mistems・CherryPick ほか 38 variant）: analytics.ts の initAnalytics が googleAnalyticsMeasurementId があると
+// - 本家系（本家・mistems・CherryPick ほか 39 variant）: analytics.ts の initAnalytics が googleAnalyticsMeasurementId があると
 //   `analytics` と `@analytics/google-analytics` を読み、googletagmanager.com の gtag.js を差し込む
 //   （送り先は google-analytics.com・analytics.google.com・stats.g.doubleclick.net の /g/collect）
 // - io・nijimiss: googleAnalyticsId があると vue-gtag（同じ gtag.js）、同意のダイアログ（MkTrackingConsent）、
 //   API の所要時間（gtag の timing）、利用状況の報告（/api/usage）を動かす
 // - 全 variant: sentryForFrontend があるとサーバーの管理者の Sentry（セッションの記録 replayIntegration を含みうる）を初期化する。
-//   fork の telemetry.ts の止め（cd4a98351f）は、Sentry を boot/common.ts の中で初期化する 9 variant
-//   （2025.12.2・2026.3.2〜2026.6.0・cherrypick・haibala・signalsky・taiyme・type4ny）では効いていない
+//   fork の telemetry.ts の止め（cd4a98351f）は、Sentry を boot/common.ts の中で初期化する 10 variant
+//   （2025.12.2・2026.3.2〜2026.6.0・cherrypick・yodangang・haibala・signalsky・taiyme・type4ny）では効いていない
 //
 // 止め方は 2 段。
 // 1. 元から断つ: /api/meta の応答と、localStorage に控えた 'instance' から上の 3 つの値を null にする（stripTrackerMeta）。

@@ -78,7 +78,7 @@ locale 同梱は現 develop がビルド時インライン化（言語別バン�
 - `analytics.ts` の `initAnalytics` で Google Analytics（googleAnalyticsMeasurementId）を読み込まない（`2dd6188441`、2026-12-17）
 
 どちらも「配信オリジン ≠ インスタンス」で判定する。Sentry を `boot/common.ts` の中で初期化する古いベース
-（2025.12.2・2026.3.2〜2026.6.0・cherrypick・haibala・signalsky・taiyme・type4ny）と、
+（2025.12.2・2026.3.2〜2026.6.0・cherrypick・yodangang・haibala・signalsky・taiyme・type4ny）と、
 io・nijimiss の vue-gtag（googleAnalyticsId）には fork の止めが当たらない。
 そのため、シェルの `src/shell/tracker-block.js` が `/api/meta` の応答と控えた `instance` からこれらの設定を外し、
 既知の送り先（googletagmanager.com など）への読み込みと送信も止めている。Ririca 独自文言のオーバレイ（ja/en/ko）は
