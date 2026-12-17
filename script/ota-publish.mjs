@@ -5,8 +5,9 @@
 //   ふだんの配信は環境変数なしで `node script/ota-publish.mjs publish --remote --native <版> --promote --sentry` だけで動く
 //   （トークンと鍵は既定の場所 ~/.keystores/missririca-ota/ から読む。値は出力しない）
 //   node script/ota-publish.mjs publish --local|--remote [--key-dir <dir>] [--promote] [--variants a,b] [--native 2.0.1]
-//                                       [--version <版名>] [--dry-run] [--sentry]
-//       1. build-shell で .ota/staging/ に全 variant 入りの www を組む（shellVersion = 版名、updater.url = サーバー）
+//                                       [--version <版名>] [--shell | --variants-only] [--dry-run] [--sentry]
+//       1. build-shell で .ota/staging/ に全 variant 入りの www を組み（updater.url = サーバー）、シェルの指紋を求めて版名を決める
+//          （下の「版名」。決めた版名を ririca-assets.json の shellVersion に書き、フォーク・バージョンの更新ログを足す）
 //       2. シェルと variant ごとにファイルを分けてハッシュを取り、署名する（鍵は --key-dir か OTA_KEY_DIR、
 //          どちらも無ければ ~/.keystores/missririca-ota/（ota-private.pem があるとき）。
 //          script/ota-keygen.mjs が作ったもの。署名は .ota/cache/ に覚え、次からは新しいファイルだけ署名する）
@@ -22,7 +23,15 @@
 //       … 緊急停止（全停止）・審査中のビルド（配らない）・beta のビルド（TestFlight / App Distribution）・
 //         ストアで公開中の最新版（それより古い版の端末に「ストアの更新もあります」と知らせる。完全公開にしてから設定する）
 //
-// 版名: <ストアの版>+ota.<YYYYMMDD>.<n>（例 2.0.1+ota.20261204.1）。ストアの版は package.json の version。
+// 版名: <ストアの版>+ota.<n>.<m>（例 2.0.6+ota.3.2。2026-12-18 から、Plan 0024）。ストアの版は package.json の version（--native で指定）。
+//   n はシェル（MissRirica 自身のコード）の更新、m は同じシェルの上でのフォーク・バージョン（variant）の更新の番号。
+//   シェルが変わったかは、シェルの指紋（script/lib/shell-hash.mjs）を直前の release の shell.hash と比べて自動で決める
+//   （同じストアの版に新しい形の release が無ければ、ストアのビルドのときの記録 script/store-shell-hashes.json と比べ、
+//   同じなら n = 0。決め方は script/lib/ota-numbering.mjs）。--shell（n を上げる）/ --variants-only（m を上げる）で上書きできる。
+//   決めた版名と理由は出力に出る。端末は n が変わったときだけ「アプリを更新しました」と知らせる（src/shell/ota-version.js）
+//   古い形 <ストアの版>+ota.<YYYYMMDD>.<連番>（2026-12-17 まで）は更新サーバーに残っており、新しい形はそれより新しいと扱われる。
+// フォーク・バージョンの更新ログ: 直前の release（取り下げたものを除く）の variant の版・断片と今回を比べ、
+//   script/variant-changelog.json に自動で足す（登録できたあとに書く。CHANGELOG.md には書かない）。この記録はコミットする
 // バンドルはストアの版ごとに出す（プラグインは版の major.minor.patch がネイティブの版より小さいものを拒む）
 //
 // 注意: 管理 API は版の一覧・設定を読んでから書くので、このスクリプトを同時に 2 つ動かさないこと（運用は 1 人の前提）
@@ -41,6 +50,10 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir } from './lib/ota-keys.mjs';
 import { signRules } from './lib/rules-signing.mjs';
+import { decideNextOtaVersion } from './lib/ota-numbering.mjs';
+import { computeShellHash, storeShellHashFor } from './lib/shell-hash.mjs';
+import { addVariantChangelogEntry, diffVariants, normalizeVariantChangelog, variantChangelogForShell, variantSummary } from './lib/variant-changelog.mjs';
+import { compareOtaVersions, parseOtaVersion } from '../src/shell/ota-version.js';
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const PRODUCTION_URL = 'https://ririca.riinswork.space';
@@ -60,6 +73,8 @@ const { values: cli, positionals: positional } = parseArgs({
 		variants: { type: 'string' },
 		native: { type: 'string', multiple: true },
 		version: { type: 'string' },
+		shell: { type: 'boolean', default: false },
+		'variants-only': { type: 'boolean', default: false },
 		'dry-run': { type: 'boolean', default: false },
 		sentry: { type: 'boolean', default: false },
 		plain: { type: 'boolean', default: false },
@@ -264,16 +279,48 @@ function walkFiles(root) {
 
 function today() {
 	const d = new Date();
-	return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-async function decideVersion(native, dryRun) {
-	if (value('--version') != null) return value('--version');
-	const prefix = `${native}+ota.${today()}.`;
-	if (dryRun) return `${prefix}1`;
+const storeShellHashesPath = join(repoRoot, 'script', 'store-shell-hashes.json');
+const variantChangelogPath = join(repoRoot, 'script', 'variant-changelog.json');
+
+/**
+ * そのストアの版向けに登録済みの release（採番とフォーク・バージョンの更新ログに使う）。
+ * --dry-run で管理 API のトークンが無ければ空として扱う（サーバーに触らない確かめのため）
+ */
+async function listReleases(native, dryRun) {
+	if (dryRun && resolveAdminToken() == null) {
+		console.warn('警告: 管理 API のトークンが無いので、登録済みの版を読まずに版名を決めます（--dry-run）');
+		return [];
+	}
 	const { releases } = await admin('GET', `/admin/releases?native=${native}`);
-	const used = releases.map((r) => r.version).filter((v) => v.startsWith(prefix)).map((v) => Number(v.slice(prefix.length)));
-	return `${prefix}${used.length === 0 ? 1 : Math.max(...used) + 1}`;
+	// 古い更新サーバー（Plan 0024 の前）は一覧にシェルの指紋を載せない。新しい形の版名も受け付けないので、先にデプロイが要る
+	if (releases.length > 0 && releases.some((r) => !Object.hasOwn(r, 'shellHash'))) {
+		const message = '更新サーバーが古いままです（版の一覧にシェルの指紋 shellHash がありません）。updater をデプロイしてから配信してください';
+		if (dryRun) console.warn(`警告: ${message}`);
+		else fail(message);
+	}
+	return releases;
+}
+
+/** 版名を決める（--version があればそれ。無ければシェルの指紋から採番する。script/lib/ota-numbering.mjs） */
+function decideVersion(native, releases, shellHash) {
+	if (flag('--shell') && flag('--variants-only')) fail('--shell と --variants-only は一緒に使えません');
+	if (value('--version') != null) {
+		const version = value('--version');
+		const parsed = parseOtaVersion(version);
+		if (parsed == null || parsed.form === 'store' || parsed.native !== native) fail(`版名の形が違います: ${version}（<ストアの版>+ota.<n>.<m> の形で、ストアの版は ${native}）`);
+		return { version, reason: '指定（--version）', previous: null };
+	}
+	const storeRecord = existsSync(storeShellHashesPath) ? JSON.parse(readFileSync(storeShellHashesPath, 'utf-8')) : null;
+	return decideNextOtaVersion({
+		native,
+		releases,
+		shellHash,
+		storeShellHash: storeShellHashFor(storeRecord, native),
+		override: flag('--shell') ? 'shell' : flag('--variants-only') ? 'variants' : null,
+	});
 }
 
 const mb = (n) => `${(n / 1024 / 1024).toFixed(1)}MB`;
@@ -304,23 +351,34 @@ async function findMissingHashes(keyId, allHashes) {
 	}
 }
 
-async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures }) {
-	const version = await decideVersion(native, dryRun);
-	if (!new RegExp(`^${native.replaceAll('.', '\\.')}\\+ota\\.\\d{8}\\.\\d{1,4}$`).test(version)) fail(`版名の形が違います: ${version}`);
-	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}、ファイル ${fileUrl(keys.keyId, '<sha256>')}）`);
-
-	// 1. 全 variant 入りの www を組む（ソースマップは --sentry 時だけ生成し、.ota/sourcemaps へ分けて出力）
+async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures, variantLog }) {
+	// 1. 全 variant 入りの www を組む（ソースマップは --sentry 時だけ生成し、.ota/sourcemaps へ分けて出力）。
+	//    版名はシェルの指紋から決めるので、ここでは仮の版名で組み、決めたあとで ririca-assets.json を書き直す
 	const staging = join(otaDir, 'staging');
 	const otaSourcemapsDir = join(otaDir, 'sourcemaps');
-	const buildArgs = [join(repoRoot, 'script', 'build-shell.mjs'), '--out', staging, '--shell-version', version];
+	const buildArgs = [join(repoRoot, 'script', 'build-shell.mjs'), '--out', staging, '--shell-version', `${native}+ota.pending`];
 	if (flag('--sentry')) buildArgs.push('--sourcemaps', '--sourcemaps-dir', otaSourcemapsDir);
 	if (value('--variants') != null) buildArgs.push('--variants', value('--variants'));
 	const built = spawnSync(process.execPath, buildArgs, { stdio: 'inherit', env: { ...process.env, RIRICA_UPDATER_URL: base } });
 	if (built.status !== 0) fail('build-shell に失敗しました');
-	const assets = JSON.parse(readFileSync(join(staging, 'ririca-assets.json'), 'utf-8'));
-	if (assets.shellVersion !== version || assets.updater?.url !== base) fail('組んだ ririca-assets.json の版か更新サーバーの URL が合いません');
+	const assetsPath = join(staging, 'ririca-assets.json');
+	const assets = JSON.parse(readFileSync(assetsPath, 'utf-8'));
+	if (assets.updater?.url !== base) fail('組んだ ririca-assets.json の更新サーバーの URL が合いません');
 
-	// 2. ハッシュと署名（署名は平文の sha256 ごとに覚えておく。鍵と IV が固定なので結果は毎回同じ）
+	// 2. 版名を決める（シェルの指紋を直前の release と比べる。Plan 0024）
+	const { hash: shellHash } = computeShellHash(staging);
+	const releases = await listReleases(native, dryRun);
+	const decided = decideVersion(native, releases, shellHash);
+	const version = decided.version;
+	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}、ファイル ${fileUrl(keys.keyId, '<sha256>')}）`);
+	console.log(`  採番: ${decided.reason}（シェルの指紋 ${shellHash.slice(0, 16)}…${decided.previous != null ? `、直前の版 ${decided.previous}` : ''}）`);
+	if (releases.some((r) => r.version === version)) fail(`版 ${version} はもう登録されています`);
+	assets.shellVersion = version;
+	writeJsonAtomic(assetsPath, JSON.stringify(assets, null, '\t'));
+
+	// 3. ハッシュと署名（署名は平文の sha256 ごとに覚えておく。鍵と IV が固定なので結果は毎回同じ）。
+	//    フォーク・バージョンの更新ログ（changelog-variants.json）は variant の断片が決まってから書くので、あとで足す
+	const LATE_SHELL_FILES = ['changelog-variants.json'];
 	const LANG_DIR_RE = /^vite\/[^/]+\/([a-z]{2,3}-[A-Z]{2,3})\//;
 	const groups = { shell: [] };
 	const variantCommonGroups = {};
@@ -330,13 +388,13 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	let signedNow = 0;
 	const started = Date.now();
 	const unknownDirs = new Set();
-	for (const path of walkFiles(staging)) {
+	const addFile = (path) => {
 		const m = /^vite\/([^/]+)\//.exec(path);
 		const group = m != null ? m[1] : 'shell';
 		// ririca-assets.json に載っていない vite/<名前>/ は、シェルが使わないので上げない
 		if (group !== 'shell' && assets.variants?.[group] == null) {
 			unknownDirs.add(group);
-			continue;
+			return;
 		}
 		const abs = join(staging, path);
 		const plain = readPayload(abs);
@@ -367,8 +425,10 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 				(variantCommonGroups[group] ??= []).push(entry);
 			}
 		}
+	};
+	for (const path of walkFiles(staging)) {
+		if (!LATE_SHELL_FILES.includes(path)) addFile(path);
 	}
-	writeJsonAtomic(cachePath, cache);
 	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
 	console.log(`ファイル ${files.size} 種（新しく署名 ${signedNow} 件、${((Date.now() - started) / 1000).toFixed(1)} 秒）`);
 
@@ -383,10 +443,32 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		return part;
 	};
 	for (const [name, entries] of Object.entries(groups)) {
-		parts[name] = registerPart(buildPart(entries));
+		if (name !== 'shell') parts[name] = registerPart(buildPart(entries));
 	}
 	const variantNames = Object.keys(assets.variants);
 	for (const name of variantNames) if (parts[name] == null) fail(`variant ${name} のファイルがありません`);
+
+	// フォーク・バージョンの更新ログ: 直前の release（取り下げたものを除く）の variant と今回を比べる。
+	// 直前の release が無い（ストアの版の最初の OTA）か一覧に variant の情報が無ければ、記録の snapshot（最後に配った版）と比べる
+	const nextVariants = Object.fromEntries(variantNames.map((name) => [name, { version: assets.variants[name].version, part: parts[name].sha }]));
+	const previousRelease = releases
+		.filter((r) => !r.withdrawn && r.variantInfo != null)
+		.sort((a, b) => compareOtaVersions(a.version, b.version))
+		.at(-1) ?? null;
+	const baseVariants = previousRelease != null ? variantSummary(previousRelease.variantInfo) : variantLog.current.snapshot?.variants ?? null;
+	const variantChanges = baseVariants == null ? [] : diffVariants(baseVariants, nextVariants);
+	if (baseVariants == null) {
+		console.warn('警告: 比べる前の版が無いので、フォーク・バージョンの更新ログには足しません');
+	} else {
+		const from = previousRelease?.version ?? `記録 ${variantLog.current.snapshot?.versions?.join('・') ?? ''}`;
+		console.log(`  フォーク・バージョンの更新（${from} から）: ${variantChanges.length === 0 ? 'なし' : variantChanges.map((c) => `${c.variant} ${c.change}`).join('、')}`);
+	}
+	const nextVariantLog = addVariantChangelogEntry(variantLog.current, { version, date: today(), changes: variantChanges, variants: nextVariants });
+	writeJsonAtomic(join(staging, 'changelog-variants.json'), JSON.stringify(variantChangelogForShell(nextVariantLog)));
+	for (const path of LATE_SHELL_FILES) addFile(path);
+	writeJsonAtomic(cachePath, cache);
+	groups.shell.sort((a, b) => (a.file_name < b.file_name ? -1 : a.file_name > b.file_name ? 1 : 0));
+	parts.shell = registerPart(buildPart(groups.shell));
 	const variantSplitMeta = {};
 	for (const name of variantNames) {
 		const langMap = variantLangGroups[name];
@@ -424,7 +506,7 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		publishedAt: new Date().toISOString(),
 		keyId: keys.keyId,
 		sessionKey: keys.sessionKey,
-		shell: { part: parts.shell.sha, files: parts.shell.files, bytes: parts.shell.bytes },
+		shell: { part: parts.shell.sha, files: parts.shell.files, bytes: parts.shell.bytes, hash: shellHash },
 		variants: Object.fromEntries(variantNames.map((name) => [name, {
 			part: parts[name].sha,
 			files: parts[name].files,
@@ -498,6 +580,10 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	}
 	await admin('PUT', `/admin/releases/${encodeURIComponent(version)}`, release);
 	console.log(`版 ${version} を ${release.channel} に出しました`);
+	// 登録できた版だけを更新ログに残す（このファイルはコミットする）
+	variantLog.current = nextVariantLog;
+	writeFileSync(variantChangelogPath, `${JSON.stringify(nextVariantLog, null, '\t')}\n`);
+	if (variantChanges.length > 0) console.log('script/variant-changelog.json にフォーク・バージョンの更新を足しました（コミットしてください）');
 
 	// 4. Sentry のソースマップ（複数 --native 時は他の native の配信を止めず最後にまとめて失敗報告する）
 	if (flag('--sentry')) {
@@ -536,9 +622,10 @@ async function publish() {
 	const uploadedShas = new Set();
 	const uploadedParts = new Set();
 	const sentryFailures = [];
+	const variantLog = { current: normalizeVariantChangelog(existsSync(variantChangelogPath) ? JSON.parse(readFileSync(variantChangelogPath, 'utf-8')) : null) };
 
 	for (const native of natives) {
-		await publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures });
+		await publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures, variantLog });
 	}
 	if (sentryFailures.length > 0) {
 		fail(`一部の Sentry ソースマップのアップロードに失敗しました:\n${sentryFailures.join('\n')}`);
@@ -558,7 +645,8 @@ async function list() {
 	const native = value('--native') ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 	const { releases } = await admin('GET', `/admin/releases?native=${native}`);
 	for (const r of releases) {
-		console.log(`${r.version}\t${r.channel}${r.withdrawn ? '\t取り下げ済み' : ''}\t${r.publishedAt}\t${r.variants.join(',')}`);
+		const hash = typeof r.shellHash === 'string' ? `\tシェル ${r.shellHash.slice(0, 12)}` : '';
+		console.log(`${r.version}\t${r.channel}${r.withdrawn ? '\t取り下げ済み' : ''}\t${r.publishedAt}${hash}\t${r.variants.join(',')}`);
 	}
 	console.log(JSON.stringify(await admin('GET', '/admin/config')));
 }

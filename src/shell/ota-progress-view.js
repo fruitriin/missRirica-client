@@ -35,6 +35,11 @@ const FORK_SERVERS = {
 	mewl: 'mewl.me',
 };
 
+/** フォークの呼び名のもとになるサーバーの名前（無ければ variant の名前）。フォーク・バージョンの更新ログ（variant-changelog.js）でも使う */
+export function forkServerLabel(variantName) {
+	return FORK_SERVERS[variantName] ?? variantName;
+}
+
 /**
  * 代わりに開いているフォーク・バージョンの言い方（「代わりに〇〇」の〇〇）。
  * 本家のタグ（2026.11.1 など数字で始まる名前）は「本家 Misskey として起動しています」、

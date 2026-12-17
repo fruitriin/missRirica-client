@@ -18,6 +18,8 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parseChangelog } from '../src/shell/changelog.js';
+import { computeShellHash, updateStoreShellRecord } from './lib/shell-hash.mjs';
+import { normalizeVariantChangelog, variantChangelogForShell } from './lib/variant-changelog.mjs';
 import { spkiBase64FromPem } from './lib/rules-signing.mjs';
 import { join, dirname, relative, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,6 +41,10 @@ const frontendsDir = join(repoRoot, 'frontends');
 //   --sourcemaps             Sentry 用ソースマップを生成する（既定オフ。環境変数 RIRICA_BUILD_SOURCEMAPS=1 でも有効）
 //   --sourcemaps-dir <dir>   ソースマップ出力先（既定: --out 未指定なら sourcemaps/、--out 指定時は <out の親>/sourcemaps/）
 //   --clean                  増分キャッシュを使わず出力先を作り直す
+//   --record-store-shell <ios|android|ios,android>
+//                            ストアのビルドのとき（--store と併用）、同梱のシェルの指紋を script/store-shell-hashes.json に
+//                            package.json の version のぶんとして記録する（Plan 0024。OTA の採番で n = 0〈同梱と同じシェル〉を見分ける）。
+//                            npm run sync:store* が付ける。環境変数 RIRICA_SKIP_STORE_SHELL_RECORD=1 で記録しない（手元の確認だけのとき）
 //   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
 const { values: cli } = parseArgs({
 	options: {
@@ -49,6 +55,7 @@ const { values: cli } = parseArgs({
 		sourcemaps: { type: 'boolean', default: false },
 		'sourcemaps-dir': { type: 'string' },
 		clean: { type: 'boolean', default: false },
+		'record-store-shell': { type: 'string' },
 	},
 	strict: true,
 });
@@ -250,6 +257,13 @@ cpSync(shellSrc, wwwDir, {
 
 // チェンジログ（Riricaメニューの「システムメッセージ」タブで見せる。src/shell/changelog.js）
 writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'))));
+// フォーク・バージョンの更新ログ（script/ota-publish.mjs が配信のたびに script/variant-changelog.json へ自動で書く。
+// 表示は src/shell/variant-changelog.js。Plan 0024）。配信のときは ota-publish が版名を決めてから組み立て先のものを書き直す
+{
+	const variantLogPath = join(repoRoot, 'script', 'variant-changelog.json');
+	const variantLog = existsSync(variantLogPath) ? normalizeVariantChangelog(JSON.parse(readFileSync(variantLogPath, 'utf-8'))) : { entries: [] };
+	writeFileSync(join(wwwDir, 'changelog-variants.json'), JSON.stringify(variantChangelogForShell(variantLog)));
+}
 
 // Sentry の SDK: launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
 await esbuild.build({
@@ -628,4 +642,35 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	variants,
 }, null, '\t'));
 
-console.log(`www/ を組み立てました（shell: ${shellVersion}, variants: ${flavorNames.length}件, default: ${defaultFlavor}）`);
+// シェルの指紋（script/lib/shell-hash.mjs。OTA の採番でシェルが変わったかを決める。Plan 0024）
+const shellHash = computeShellHash(wwwDir).hash;
+console.log(`www/ を組み立てました（shell: ${shellVersion}, variants: ${flavorNames.length}件, default: ${defaultFlavor}, シェルの指紋: ${shellHash.slice(0, 16)}…）`);
+
+// ストアのビルドの同梱のシェルの指紋を記録する（npm run sync:store* の --record-store-shell）。記録はコミットする
+if (cli['record-store-shell'] != null) {
+	const platforms = cli['record-store-shell'].split(',').map((p) => p.trim()).filter(Boolean);
+	if (!storeBundle) {
+		console.error('--record-store-shell は --store と一緒に使ってください（ストアのビルドの同梱のシェルを記録するためのものです）');
+		process.exit(1);
+	}
+	if (platforms.length === 0 || platforms.some((p) => p !== 'ios' && p !== 'android')) {
+		console.error(`--record-store-shell には ios・android・ios,android のどれかを指定してください: ${cli['record-store-shell']}`);
+		process.exit(1);
+	}
+	if (process.env.RIRICA_SKIP_STORE_SHELL_RECORD === '1') {
+		console.log('同梱のシェルの指紋は記録しません（RIRICA_SKIP_STORE_SHELL_RECORD=1）');
+	} else {
+		const native = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+		const recordPath = join(repoRoot, 'script', 'store-shell-hashes.json');
+		const git = (...args) => {
+			try { return execFileSync('git', ['-C', repoRoot, ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { return null; }
+		};
+		const commit = git('rev-parse', 'HEAD');
+		// submodule misskey のポインタは variant の作業で動くのでシェルの変更として数えない
+		const dirty = (git('status', '--porcelain', '--', 'src', 'script/build-shell.mjs', 'CHANGELOG.md') ?? '') !== '';
+		const current = existsSync(recordPath) ? JSON.parse(readFileSync(recordPath, 'utf-8')) : {};
+		const next = updateStoreShellRecord(current, { native, platforms, hash: shellHash, commit, dirty });
+		writeFileSync(recordPath, `${JSON.stringify(next, null, '\t')}\n`);
+		console.log(`同梱のシェルの指紋を記録しました: ${native}（${platforms.join('・')}）→ script/store-shell-hashes.json${dirty ? '（作業ツリーに未コミットのシェルの変更があります）' : ''}。この記録をコミットしてください`);
+	}
+}
