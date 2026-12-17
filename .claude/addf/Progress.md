@@ -1315,3 +1315,6 @@ type4ny は履歴に Cloudflare のトークンを含むコミットがあり Gi
 未回答: 31（古い MiAuth のトークンでチャットが PERMISSION_DENIED）に「ログインし直すと使える」を知らせる案、CherryPick の扱い。OTA（LTN・io・juice・type4ny）はオーナーの了承待ち
 **追記（12-17 昼・2）**: オーナー「OTA 出して」。2.0.4+ota.20261217.1・2.0.5+ota.20261217.1（main）・2.0.3+ota.20261217.1（worktree）を production に（--sentry、38 variant: ltn・type4ny 追加、io mhq.4a・juice +6.0）。/check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（30）とも新版。
 次: 版のイベントが届いたら 6T・71・72・74・76（io）・77（juice）・4S（ltn）・3P（prismisskey）を --in で解決。CherryPick の考察はエージェントが実行中（読むだけ）
+**追記（12-17 昼・3）**: CherryPick の考察（読むだけ、scratchpad/cherrypick/）。構造は本家 2025.10 前後とほぼ同じで、違いは名前（cherrypick-js・#cherrypick_app・cherrypick_meta）。ririca/* 25 コミットの cherry-pick は CherryPick 4.17.0 で 10 止まり・21 hunk（本家 2025.10.2 でも 9・16）。misskey-js の新規 import は standalone-share.ts の型 1 行だけ。
+シェル側: 版 4.17.0 は ^\d{4} の判定に当たらず本家の最新に落ちる、isOldMiauthServer が 4.x を古い Misskey とみなす、描画の検知が #misskey_app 固定（12 秒の予備判定に頼る）。
+おすすめ: (c) 規則で 4.1x を 2025.12.2 に寄せる（OTA）→ (a) yodangang を ydg-4.17-prod から variant に。hataskey は 2026.11.1 で開けているので急がない（作るならタグ hata-14.0）。オーナーの判断待ち
