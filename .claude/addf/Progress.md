@@ -1342,3 +1342,6 @@ Plan 0024（版名を `<ストアの版>+ota.<n>.<m>`、n=シェルの更新・m
 **追記（12-18）**: Plan 0010 を「版の不一致から variant の作り直し・新しい fork の収録を毎日自動で行う」に書き直した。オーナー方針: 確認が必要なもの（Plan 0010 に定義）以外は
 production まで確認なしで出す、新しい fork も確かめが通れば確認なしで足す、作りかけを残さないよう完走の障害を取り除くことを最優先にする（入口を `node script/variant-watch/run.mjs` 1 本・
 入力待ちをなくす・preflight・鍵 `~/.cache/missririca-variant-watch/lock`・段ごとの再開）。前提は Plan 0024。
+**追記（12-18 夕）**: Plan 0010 の要オーナー確認を回答済みに（13:00・専用 worktree・#times-riin・2.0 の push と force push 可・許可のルールはオーナーが足す）。
+実行の形はオーナー方針で「スケジュールタスクの呼び出し役が、いつもの実装セッションにメッセージを送り、`/variant-watch` スキルを実行させる」（項目 7。送り先の session_id は呼び出し役を作るときに確かめる）。
+variant の訳語「画面」を「フォーク」「バージョン」「フォーク・バージョン」に改めた（シェルの System Message・CHANGELOG・Plan・docs/design.md。提出済みのストアの文面は変えていない）。OTA にはまだ出していない。
