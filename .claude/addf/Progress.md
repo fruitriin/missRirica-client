@@ -1304,3 +1304,5 @@ MISTEMS の開発セッション（[misskey]登録用メールの拒否…、mis
 OTA 2.0.4+ota.20261216.5・2.0.5+ota.20261216.4（main）・2.0.3+ota.20261216.5（worktree）を production に（--sentry）。中身: 共有の画像（2.0.4/2.0.5 のみ）、効果音の 2 修正、io mhq.3w、フィルタ。
 /check で 2.0.3（28・20006）・2.0.4（29・20007）・2.0.5（31）が新版、30 は hold。6Y・6Z をアーカイブ。
 次: 版のイベントが届いたら 6T を `--in missririca@2.0.4+ota.20261216.5` で解決。6X（io の APP_IMPORT）が続くか、Spotify と共有の画像を実機で確かめてもらう
+**追記（12-17）**: オーナー「2.0.5 公開しよ」。`--unhold ios:30` → `asc versions release`（READY_FOR_DISTRIBUTION）→ App Store のページ（jp・us）が 2.0.5 になってから `--store ios:2.0.5`。
+/check で iOS 2.0.4 の端末に store 2.0.5 のお知らせ、2.0.5（30）に 2.0.5+ota.20261216.4。2.0.6 はオーナーが審査提出の準備済み（このチェックアウトには無い）。Android は 2.0.4 のまま
