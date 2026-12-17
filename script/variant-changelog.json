@@ -1,0 +1,174 @@
+{
+	"snapshot": {
+		"versions": [
+			"2.0.6+ota.0.1"
+		],
+		"variants": {
+			"2025.12.2": {
+				"version": "2025.12.2-ririca.0",
+				"part": "3c0f26edb7b91bed390c1ff4177122c74393d44ed0f74db02b3ad92f56bb6ec0"
+			},
+			"2026.10.1": {
+				"version": "2026.10.1-ririca.0",
+				"part": "f90bb03866414883b5758fb23d2b372dac2c4b5678f106e4b6db5384c122f1da"
+			},
+			"2026.11.1": {
+				"version": "2026.11.1-ririca.0",
+				"part": "bb5b9dff621241674ec80a719e808bdbabf74e1a1a586e3546b66a2c758ec5cf"
+			},
+			"2026.12.0": {
+				"version": "2026.12.0-ririca.0",
+				"part": "679e75ab8479c9d5bcd3aa949bc42685d48f318f98635ad6534f44c1a9b7a996"
+			},
+			"2026.3.2": {
+				"version": "2026.3.2-ririca.0",
+				"part": "db1f08c3e31338470af95100d2ef2aded9376917304b95ff55ab55477cf3cdc5"
+			},
+			"2026.5.4": {
+				"version": "2026.5.4-ririca.0",
+				"part": "98adb47e36d15989c88707adf6dfbd1bb7d5eaaf54b472371f70dbef4daea261"
+			},
+			"2026.6.0": {
+				"version": "2026.6.0-ririca.0",
+				"part": "e4209ad46e810f767e9d59e891222bb2235dac9565b24ef88c52c53d98021ff1"
+			},
+			"2026.7.0": {
+				"version": "2026.7.0-ririca.0",
+				"part": "44dd18db6bfb3aa2bf6bfee9e22482d417803d50f0ba370307d1d97c09d24e07"
+			},
+			"2026.9.1": {
+				"version": "2026.9.1-ririca.0",
+				"part": "34471f5581c7de84c7a53a10ac372adbcce9aa2e9ae19eae3540f9934e16cada"
+			},
+			"anatawa12": {
+				"version": "2026.11.1-vrtl.1-ririca.0",
+				"part": "5704f04e4aee15239b584cd28f7f29311b74cbf06bf1da8d76f09f43957e14e7"
+			},
+			"azkey": {
+				"version": "2026.12.0-azk.1-ririca.0",
+				"part": "e1de5659a081a454771e5d26fa55bfa9a3f1861739596ef82c059c4b46ff3403"
+			},
+			"cherrypick": {
+				"version": "4.17.0-ririca.0",
+				"part": "db60612e0bf638bf4e271816ef9cc479035d6216d56e2ac90c0ada85c60666de"
+			},
+			"design": {
+				"version": "2026.11.1.md-2.3-ririca.0",
+				"part": "2d03c1f27c71acc757892f1fe3a51c3e6aa16d6068d70c0f02ffc278302c6fa4"
+			},
+			"haibala": {
+				"version": "2025.12.2-haibala-ririca.0",
+				"part": "17ebb295d7c94f29f8877122e34753359883f4cb7c6feec2c2ec7b2d33fd1641"
+			},
+			"hanami": {
+				"version": "2026.11.1-hanami.29936-ririca.0",
+				"part": "6ce2f450d216de61afe9946818a1af745c96a01d65dd078891b1bde465718c6a"
+			},
+			"hataskey": {
+				"version": "2026.11.0-hata.14.0-ririca.0",
+				"part": "2442bdb7b28f08fdf79f68d21c40f2a76c2ecc136b2fee81f0d4f43e196c1b40"
+			},
+			"ikaskey": {
+				"version": "2026.10.1-ikaskey-ririca.0",
+				"part": "fe5982ad0dc4aa672eb446920ae7d1dfe666505c09f68461054dec9f6ad40481"
+			},
+			"inokashiraskey": {
+				"version": "2026.11.1-inokashiraskey.1-ririca.0",
+				"part": "931f7adf3cd4893e223f236118577d800ff0a9c8f26edfea535e94bb92fe46ee"
+			},
+			"io": {
+				"version": "2026.7.0-mhq.4a-ririca.0",
+				"part": "101142d9c8c8229d09903de2a9bd9dd4bb71d22d8a2ee0696c2cf4b9d31a5fe8"
+			},
+			"juice": {
+				"version": "2026.12.0-juice+6.0-ririca.0",
+				"part": "8346492ffbc563f34503eecf7e3dd36aaaaccf47e379f01a24e603af55ff6f95"
+			},
+			"kakurega": {
+				"version": "2026.12.0-kakurega.1.45.1-ririca.0",
+				"part": "7f7fcbb0915b1420f1afd9b4fafc7bd4f20835ec9979fc9327bf7a4df1ef96cc"
+			},
+			"kinel": {
+				"version": "2026.11.1-kinel.1-ririca.0",
+				"part": "2a7ba536846e35c13ae5a34ed61bb5cfd188750efccb9414ff5a4a6a90b75ce1"
+			},
+			"ltn": {
+				"version": "2026.11.1-ltn.29149-ririca.0",
+				"part": "21f01c71a01c04d30b5d3428596fe24daeac77663b782961f0aefee8cb66931d"
+			},
+			"maniakey": {
+				"version": "2026.9.1-MA-ririca.0",
+				"part": "e962a001539252618d2cce17e2d6e6b2dbbc227bad806965e5c4dc6fab75c432"
+			},
+			"mashiro": {
+				"version": "2026.11.0-mashiro.9-ririca.0",
+				"part": "dee272b8164de7639de851979a6f8d593d9a7dbc69eedbd9b56aa6396f45bdeb"
+			},
+			"mewl": {
+				"version": "2026.11.1-mewl.4-ririca.0",
+				"part": "35e80e32335977032b96852dd75170fcf5d8547d09eb681d06d30a6aa3176ecd"
+			},
+			"mistems": {
+				"version": "2026.12.0-MISTEMS.127-ririca.0",
+				"part": "033bddf99dfd4bd45db0f57ffdd32b90f3509b0119d5c98c736081656a543e06"
+			},
+			"mogestudio": {
+				"version": "2026.10.0-mogestudio-v1.0.6-ririca.0",
+				"part": "a874f1f12491a8bb77bdfb64549cdca73525fe7425fc13421f98a9b51c97ec2a"
+			},
+			"nala": {
+				"version": "2026.12.0-nala.1-ririca.0",
+				"part": "37d70a5482abe89b8937874a3656d9d79e2ea19a3e82333b4917e12d57e069cd"
+			},
+			"nijimiss": {
+				"version": "2026.7.0-nijimiss.1-ririca.0",
+				"part": "44d558f48ef8d19c00c4c8e3d67fc357b8cb28b3dee2fd579b712935930a74d0"
+			},
+			"pie": {
+				"version": "2026.11.1-pie-3.7.3-ririca.0",
+				"part": "1b691630d29e48d3702af4b55402da4ff788d8d843de8aff6358be80a302e9d0"
+			},
+			"shrimpia": {
+				"version": "2026.11.1.sh-1-ririca.0",
+				"part": "605b2dd752b61f8f5015bbb97d7fe1e2a206cb3d612e69ccd8b287c7ba07ff3a"
+			},
+			"signalsky": {
+				"version": "2025-9.0-Fix0-ririca.0",
+				"part": "8201da1225e20cf56c2c90ab6cb776a628769f756e8cb94bece6f51e5d0351fc"
+			},
+			"square": {
+				"version": "2026.11.1-square.0-ririca.0",
+				"part": "96d5676694afe92573bd21777c67747c8030a9ad9a49041042455d91cd206572"
+			},
+			"sushi": {
+				"version": "2026.11.0-ririca.0+sushi.1.1.2",
+				"part": "290b4fee8ad238438dec92e40844fc93a57ae597b20c1aa8787159c061a0d0f3"
+			},
+			"taiyme": {
+				"version": "2026.3.2-ririca.0",
+				"part": "ca18ce4409e307aa1664ce209b4d59228a72c032f80d37b3380a56fa455d1d7f"
+			},
+			"tempura": {
+				"version": "2026.12.0-tempura-2.0.30-ririca.0",
+				"part": "47efaf934ad31b84ee351e899fe961c73e6c80bb306c353dbe9869023c1412c1"
+			},
+			"type4ny": {
+				"version": "2026.12.0-ririca.0",
+				"part": "a2c101e9cdf96697bbd200b32543290c94690a08667add3a3ae3649c8c2bb1eb"
+			},
+			"voskey": {
+				"version": "2026.11.1-voskey-ririca.0",
+				"part": "47d0ecda15f233170c955b321be6dbb38b101ddbd391635039e213cc6e03b4f3"
+			},
+			"yami": {
+				"version": "2026.11.1-yami-1.9.41-ririca.0",
+				"part": "ae7bf847dbe72188865e6b3f27cdaab51e6eee8f67366477806864fd0160e992"
+			},
+			"yodangang": {
+				"version": "4.17.0-ririca.0",
+				"part": "3c6c99ac8723fd0872b65e73b1e62e7c5f0b9b554dbf248dc090946870df1fb8"
+			}
+		}
+	},
+	"entries": []
+}
