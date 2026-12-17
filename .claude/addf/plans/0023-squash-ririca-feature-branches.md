@@ -1,10 +1,8 @@
 # Plan 0023: ririca の機能ブランチを機能ごとにまとめ直し、統合の衝突を減らす
 
-## 実装状況: 未着手
+## 実装状況: 実装済み（2026-12-18。最後の完了条件〔次の新しい fork の取り込みで効果を確かめる〕だけが残り）
 
-owner_feedback: 待ち
-feedback_ask: 着手の時期（次の全 variant の作り直しに合わせるか）と、まとめ方の単位（項目 1 の表）でよいか
-feedback_since: 2026-12-18
+owner_feedback: 回答済み（2026-12-18「0023 以降の修正を全部終わらせて」。いま着手して 2.0.6 に合わせる・項目 1 の表のとおり・force push 了承・STABLE_CHUNKS の 2 コミットは入れずに残す）
 
 > 出典: 2026-12-18 のオーナーの質問「新しい variant の取り込みやバージョンアップ対応のとき、コンフリクトはどれくらい起きる？
 > ririca カスタムをスカッシュしたらマイグレーションしやすくなる？」→ 機能ごとにまとめる案を答えたところ「Plan に起こして」。
@@ -131,11 +129,11 @@ CLAUDE.repo.md の「機能ブランチは意味のあるコミットに圧縮�
 
 ## 完了条件
 
-- [ ] 4 ブランチをまとめ直し、先頭のツリーが元と同じことを確かめて force push した（backup ref あり）
-- [ ] 全 variant を作り直し、統合ブランチのツリーがまとめ直す前と同じであることを確かめた
-- [ ] build:shell・test・lint が通った
-- [ ] add-frontend-variant スキルと CLAUDE.repo.md のコミットの記述（`ririca/*` のコミットのハッシュを挙げている箇所）を新しいハッシュに直した
-- [ ] variant ごとの止まった数・hunk 数を記録した
+- [x] 4 ブランチをまとめ直し、先頭のツリーが元と同じことを確かめて force push した（backup ref あり）
+- [x] 全 variant を作り直し、統合ブランチのツリーがまとめ直す前と同じであることを確かめた
+- [x] build:shell・test・lint が通った
+- [x] add-frontend-variant スキルと CLAUDE.repo.md のコミットの記述（`ririca/*` のコミットのハッシュを挙げている箇所）を新しいハッシュに直した
+- [x] variant ごとの止まった数・hunk 数を記録した
 - [ ] 次の新しい fork の取り込みで、手で解く量がまとめ直す前より減ったことを確かめた <!-- human-judgment -->
 
 ## AI 実装時間見積もり
@@ -143,3 +141,46 @@ CLAUDE.repo.md の「機能ブランチは意味のあるコミットに圧縮�
 - 項目 1〜2: 1〜2 時間
 - 項目 3: 41 variant の作り直しで半日ほど（ビルドの時間が大半。衝突の解き直しは旧統合ブランチを見本にできる）
 - 項目 4: 作り直しと次の取り込みに合わせて随時
+
+## 実装記録（2026-12-18）
+
+### まとめ直し（項目 1・2）
+
+- standalone-frontend（13 → 8）・token-signin（11 → 4）を、元の親（db7fd63d2a・f4700c46aa）の上に機能の順に cherry-pick して積み直した。
+  instance-origin-decouple（549eb2a606）と store-compliance（108e7a8803）は 1 本のままで変えていない
+- 先頭のツリー: token-signin は `git diff` が空。standalone-frontend は standalone-share.ts の `import * as Misskey` → `import type * as Misskey` の 1 行だけが違う
+- backup ref: `backup/ririca-<branch>-20261218`（4 本、origin にも push）
+- 新しいハッシュ: SW 8689416b1f・テレメトリ 1f0f9e590b・解析 f997269183・絵文字 d6d4582132・共有ページ bde0abd8df・サーバーアイコン 03d1bfacf0・共有ダイアログ 4fb39589bd・ソースマップ 1af08029d2（standalone-frontend の先頭）／
+  入口 08abda0992・アカウントメニュー 6e9b5dc38a・設定の画面 f60ef84c94・ストレージ永続化のバナー 0bdd1c05fb（token-signin の先頭）
+- STABLE_CHUNKS の 2 コミット（56fff6a193・c48fd719d4）は入れていない。手元のブランチ `ririca/standalone-frontend`（worktree `../misskey4ririca-wt-standalone`。旧履歴の 06aeb5ec87 の上）に残したまま
+
+### 全 variant の作り直し（項目 3）
+
+- ベースは前回の統合と同じコミット（旧 `ririca-main-<flavor>` の最初の統合コミットの親）に固定した。ベースを同時に進めると、まとめ直しの影響とベースの更新が混ざって確かめられないため
+  （各 fork の最新への追従はいつもの作り直し〔Plan 0010〕で行う）
+- 41 本中 31 本は自動で通り、10 本（io・tempura・nijimiss・haibala・signalsky・ltn・cherrypick・yodangang・hataskey・2025.12.2）が止まった。
+  ほぼすべてがサーバーアイコン（MkPostForm.vue。4 回の試行錯誤が 1 回になったので、衝突の形が変わった）。旧統合ブランチの中身を当てて rerere に記録し、
+  2 回目の通しでは 41 本とも人手なしで通り、ツリーは 1 回目と一致した（rr-cache 98 → 107 件）
+- 手直しコミット（io 3・nijimiss・hanami 2・juice・signalsky・ltn・type4ny・cherrypick・yodangang・hataskey）は旧統合ブランチから積み直した
+- 旧統合ブランチとのツリーの差（版の文字列は同じ）: 全 variant で analytics.ts（f997269183。これまで全 variant に入っていなかった）、
+  CherryPick 系以外で standalone-share.ts の import type。ほかに次の 3 つ:
+  - io・nijimiss: ベースに analytics.ts が無いので、追加の新しいファイルとして入る（どこからも import されない。telemetry.ts が古いベースで入るのと同じ扱い）
+  - 2026.6.0・2026.5.4: visitor の「このサーバーに登録」ボタンにも v-if が付く（2026-12-17 に resolve-flavor.py が data-cy-signup に対応した分。前回のビルドでは standalone でも出ていた）
+  - 2025.12.2: 前回の統合に紛れ込んでいた packages/backend/src-js/ の 948 ファイル（生成物）が入らない
+- resolve-flavor.py の data-cy-signup の当て方を `@click="signup()"` のボタンに限った（maniakey は「タイムラインを見てみる」にも data-cy-signup を付けていて、隠れてしまうため）
+- 41 本とも build-flavor-only.sh でビルドが通り、build:shell（41 variant）・npm test（417 件）・lint が通った。旧成果物は `frontends.bak/20261218-pre-0023/`
+
+### 止まった数・hunk 数（項目 4）
+
+| variant | 1 回目に止まったコミット | 手で解いた hunk |
+|---|---|---|
+| io | サーバーアイコン・アカウントメニュー | 3（MkPostForm 1・accounts.ts 2） |
+| tempura | サーバーアイコン | 1 |
+| haibala・signalsky・hataskey | サーバーアイコン | 各 2 |
+| cherrypick | サーバーアイコン・手直し（standalone-share.ts の import） | 3 |
+| ltn | サーバーアイコン | 1 |
+| nijimiss・yodangang・2025.12.2 | サーバーアイコン | 0（io・cherrypick・haibala の記録で通った） |
+| ほか 31 本 | なし | 0 |
+
+2 回目の通しで、rerere または resolve-flavor.py が自動で解いた衝突（cherry-pick の回数）は、多いもので hataskey 9・cherrypick と yodangang 7・io 9・nijimiss 8、本家の新しい版（2026.11.1・2026.12.0）と多くの fork で 0
+

@@ -67,15 +67,15 @@ v1.5 当時の該当差分:
 | `init.ts` | ServiceWorker 登録の解除、`vite/modulepreload-polyfill` 削除 |
 | `scripts/emoji-base.ts` | Twemoji/FluentEmoji を外部 URL に（要再検討: インスタンス相対でよいか） |
 
-2.0 での実装結果（Phase 1、`ririca/standalone-frontend` コミット `309247dd53`）:
+2.0 での実装結果（Phase 1、`ririca/standalone-frontend` コミット `8689416b1f`。2026-12-18 のまとめ直しの前は `309247dd53`）:
 **SW 登録スキップのみ**（`frontend/src/utility/initialize-sw.ts` に「配信オリジン ≠ インスタンス
 なら登録しない」ガード約4行。メタ無しでは挙動不変）。
 locale 同梱は現 develop がビルド時インライン化（言語別バンドルを `/vite/` 相対で配信）する
 ため不要、vite の base/asset 変更も不要と判明した。
 
 サーバーの管理者が設定した解析・監視も、standalone 配信時は動かさない（同ブランチ）:
-- `telemetry.ts` の Sentry（sentryForFrontend）を初期化しない（`cd4a98351f`）
-- `analytics.ts` の `initAnalytics` で Google Analytics（googleAnalyticsMeasurementId）を読み込まない（`2dd6188441`、2026-12-17）
+- `telemetry.ts` の Sentry（sentryForFrontend）を初期化しない（`1f0f9e590b`。まとめ直しの前は `cd4a98351f`）
+- `analytics.ts` の `initAnalytics` で Google Analytics（googleAnalyticsMeasurementId）を読み込まない（`f997269183`、2026-12-17。まとめ直しの前は `2dd6188441`）
 
 どちらも「配信オリジン ≠ インスタンス」で判定する。Sentry を `boot/common.ts` の中で初期化する古いベース
 （2025.12.2・2026.3.2〜2026.6.0・cherrypick・yodangang・haibala・signalsky・taiyme・type4ny）と、
@@ -94,7 +94,7 @@ v1.5 での該当差分:
 | `src/miauth.ts`（新規） | MiAuth フロー（authUrl / getToken）の独自実装 |
 | `pages/welcome.vue` ほか | エントランスを Ririca 用に置換（利用規約チェック・言語選択） |
 
-2.0 での実装結果（Phase 2、`ririca/token-signin` コミット `33e2d2f43c`）:
+2.0 での実装結果（Phase 2、`ririca/token-signin` コミット `33e2d2f43c`。2026-12-18 のまとめ直しのあとは `08abda0992`）:
 **MkSignin の置換は不要と確定**。ログインはシェルの Riricaメニュー（アカウント台帳 + トークン入力）が担い、
 fork 側は signin の入口2つ（MkVisitorDashboard.signin / pleaseLogin）を standalone 時に
 `window.__ririca.openLauncher()` へ委譲するだけ（+33行。`utility/ririca-bridge.ts` を

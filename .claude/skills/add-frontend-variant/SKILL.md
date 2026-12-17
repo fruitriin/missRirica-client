@@ -153,6 +153,28 @@ io.3i に対して同梱 io が mhq.3h で、TestFlight で起動エラーの報
 - **手で解くとき**: 旧統合ブランチ（`origin/ririca-main-<flavor>`）を見本にして解き、`git rerere` に記録させる
   （rr-cache は `.git/modules/misskey/rr-cache`。消さない）。最後に
   `git -C misskey grep -l '<<<<<<<' ririca-main-<flavor> -- packages` で印の残りが無いことを確かめる
+- **どのコミットで止まったかを見る**: `ririca/*` は 2026-12-18（Plan 0023）に機能ごとの 14 コミットにまとめ直した。
+  統合は 1 コミットずつ cherry-pick するので、止まったコミットから機能が分かる。
+  ベースによって有無が変わるもの（telemetry.ts・analytics.ts・`@/utility/storage.js`）は独立のコミットにしてある
+  （そのファイルが無いベースでは、そのコミットだけを外せばよい）。まとめ直す前の履歴は `backup/ririca-<branch>-20261218` に残している
+
+  | ブランチ | コミット | 中身 |
+  |---|---|---|
+  | instance-origin-decouple | 549eb2a606 | apiUrl・wsOrigin を instance_url メタから作る（config.ts） |
+  | standalone-frontend | 8689416b1f | ServiceWorker を登録しない |
+  | | 1f0f9e590b | サーバーのテレメトリを送らない（telemetry.ts） |
+  | | f997269183 | サーバーの解析を読み込まない（analytics.ts） |
+  | | d6d4582132 | カスタム絵文字の画像を接続先から取る（MkCustomEmoji.vue） |
+  | | bde0abd8df | 共有ページ（share.vue） |
+  | | 03d1bfacf0 | サーバーアイコン（MkPageHeader.vue・MkPostForm.vue・MkStandaloneServerIcon.vue） |
+  | | 4fb39589bd | 共有を投稿ダイアログで開く（main-boot.ts・standalone-share.ts） |
+  | | 1af08029d2 | hidden ソースマップ（vite.config.ts） |
+  | store-compliance | 108e7a8803 | 寄付・アカウント作成の導線を出さない |
+  | token-signin | 08abda0992 | サインインの入口を Riricaメニューに委ねる（ririca-bridge.ts を新設） |
+  | | 6e9b5dc38a | アカウントメニュー（accounts.ts） |
+  | | f60ef84c94 | 設定の画面（通知設定への導線・メール未設定の警告） |
+  | | 0bdd1c05fb | ストレージ永続化の提案バナーを出さない（`@/utility/storage.js`） |
+
 - 参考: MISTEMS の `rebuild-release-branch` スキル（~/workspace/misskey-worktrees/mistems-main/.claude/skills/）の
   「統合ブランチの上でその場しのぎに直さず、元のブランチで直す」考え方。fork の `ririca/*` の変更が
   複数のベースで毎回ぶつかるなら、統合で解くより `ririca/*` 側をベースに依存しない書き方に直す
