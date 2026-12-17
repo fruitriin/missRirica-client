@@ -58,13 +58,16 @@ globalThis.fetch = async (url, opts) => {
 	if (u.includes('/manifest')) {
 		return { ok: true, json: async () => ({ version: JSON.parse(opts.body).version, manifest: [], session_key: '', variants: ['2026.11.1', 'io'], files: 1, bytes: 1 }) };
 	}
+	if (u.endsWith('/changelog-variants.json')) return { ok: true, json: async () => variantLog };
 	return { ok: false };
 };
+let variantLog = [];
 
 const lu = await import('../../src/shell/live-update.js');
+const toasts = [];
 await lu.startLiveUpdate({
 	assets: { shellVersion: '2.0.4', default: '2026.11.1', updater: { url: 'https://u.test' }, variants: {} },
-	toast() {},
+	toast(body, options) { toasts.push([body, options?.version]); },
 	isMisskeyScreen: () => false,
 	loadAccounts: () => [{ frontendVariant: 'io' }],
 });
@@ -167,4 +170,42 @@ test('拾い直しの next() が失敗しても、別の取得の途中なら消
 	assert.ok(!state.calls.some((c) => c[0] === 'delete' && c[1] === 'broken'));
 	assert.ok(!state.calls.some((c) => c[0] === 'delete' && c[1] === 'dl'));
 	await settle();
+});
+
+test('Plan 0024: n が変わった版で起動したら「アプリを更新しました（2.0.6（更新 2））」、m だけなら控えだけ', async () => {
+	const origSetTimeout = globalThis.window.setTimeout;
+	globalThis.window.setTimeout = (fn) => { fn(); return 0; };
+	try {
+		toasts.length = 0;
+		variantLog = [
+			{ date: 'd', versions: ['2.0.6+ota.2.1'], changes: [{ variant: 'io', change: 'rebuilt' }] },
+			{ date: 'd', versions: ['2.0.6+ota.1.1'], changes: [{ variant: 'mistems', change: 'rebuilt' }] },
+		];
+		// 同梱で起動 → 何も出さず、ストアの版を覚える
+		lu.noticeApplied({ kind: 'builtin', version: '2.0.6' });
+		assert.equal(store.get('ririca:otaApplied'), '2.0.6');
+		// 同梱と同じシェル（ota.0.1）→ 案内しない。使っていないフォークの更新は控えにも残さない
+		variantLog.push({ date: 'd', versions: ['2.0.6+ota.0.1'], changes: [{ variant: 'mistems', change: 'rebuilt' }] });
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.0.1' });
+		await settle();
+		assert.deepEqual(toasts, []);
+		assert.equal(store.get('ririca:systemMessages'), undefined);
+		// シェルが変わった → トースト
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.2.0' });
+		assert.deepEqual(toasts, [['アプリを更新しました（2.0.6（更新 2））', '2.0.6+ota.2.0']]);
+		// m だけ → トーストは出さず、使っているフォーク（io）が変わったので控えに残す
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.2.1' });
+		await settle();
+		assert.equal(toasts.length, 1);
+		const [message] = JSON.parse(store.get('ririca:systemMessages'));
+		assert.equal(message.log, 'variants');
+		assert.equal(message.version, '2.0.6+ota.2.1');
+		assert.match(message.body, /misskey\.io 用のフォークを更新しました/);
+		// 同じ版でもう一度起動しても何もしない
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.2.1' });
+		await settle();
+		assert.equal(JSON.parse(store.get('ririca:systemMessages')).length, 1);
+	} finally {
+		globalThis.window.setTimeout = origSetTimeout;
+	}
 });

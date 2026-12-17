@@ -70,7 +70,9 @@ import { shouldShowStoreNotice } from './store-update.js';
 import { countLaunch } from './launch-count.js';
 import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName, variantSubject } from './ota-progress-view.js';
 import { downloadStageOf } from './ota-state.js';
-import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
+import { changelogEntryMatches, changelogEntryTitle, findChangelogEntry } from './changelog.js';
+import { shellDisplayVersion, shellRevOf } from './ota-version.js';
+import { describeVariantChange, findVariantChangelogEntry, normalizeVariantEntries } from './variant-changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
 import { catalogVariantFor, variantBaseVersion } from './version-mismatch.js';
 import { PERMISSION_HINT_MESSAGE, createPermissionHint } from './permission-hint.js';
@@ -260,8 +262,13 @@ function renderStoreLine(update) {
 }
 // エラー報告に今のバンドルの版（同梱か OTA か）を付ける
 // （同梱の版の版名は ririca-assets.json の shellVersion なので、読み終えてから付ける）
+// shell_rev はシェルの更新の番号（版名の n。同梱は 0、古い形の版名では付けない。Plan 0024）。release 名は版名のまま
 assetsPromise.catch(() => null).then(() => bundleInfo())
-	.then((b) => startErrorReporting().then((mod) => mod?.setRiricaTags({ bundle: b.version ?? '', bundle_kind: b.kind })))
+	.then((b) => startErrorReporting().then((mod) => mod?.setRiricaTags({
+		bundle: b.version ?? '',
+		bundle_kind: b.kind,
+		shell_rev: shellRevOf(b.version) == null ? '' : String(shellRevOf(b.version)),
+	})))
 	.catch(() => { /* タグが付けられなくても続ける */ });
 // 既定オンの案内（一度だけ）。初回は Riricaメニューの上に、既存の利用者は更新後の最初の起動で出る
 if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(ERROR_REPORTING_NOTICE_KEY) == null) {
@@ -1703,7 +1710,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					: ['(なし)'];
 				window.alert([
 					`診断 ${location.pathname}`,
-					`アプリの版: ${bundle.version}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
+					`アプリの版: ${shellDisplayVersion(bundle.version)}（${bundle.version}・${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
 					`中央最前面: ${centerDesc}`,
 					`body末尾: ${bodyLast}`,
 					'--- 入力イベント（新しい順）---',
@@ -2340,6 +2347,9 @@ function buildVariantPicker(instanceUrl, entries) {
 			select.appendChild(option);
 		}
 		select.value = manual ?? '';
+		// 自動のときは、今使っているフォーク・バージョンの frontend の版も添える（Plan 0024 項目 4）
+		const autoName = manual == null ? entries[0]?.frontendVariant : null;
+		if (autoName != null && versions[autoName] != null) autoOption.textContent = `自動（${autoName}・${variantBaseVersion(versions[autoName])}）`;
 	}).catch(() => { /* 一覧が読めなければ「自動」だけ */ });
 	select.addEventListener('change', () => {
 		warning.hidden = select.value === '';
@@ -3107,6 +3117,7 @@ function updateCenteredLayout() {
 // チェンジログへ移る
 
 let changelogPromise = null;
+let variantChangelogPromise = null;
 let currentSubtab = 'inbox';
 
 function loadChangelog() {
@@ -3117,14 +3128,25 @@ function loadChangelog() {
 	return changelogPromise;
 }
 
+// フォーク・バージョンの更新ログ（www/changelog-variants.json。配信のスクリプトが自動で作る。Plan 0024）。無い版（2.0.5 まで）では空
+function loadVariantChangelog() {
+	variantChangelogPromise ??= fetch('/changelog-variants.json')
+		.then((res) => (res.ok ? res.json() : []))
+		.then(normalizeVariantEntries)
+		.catch(() => []);
+	return variantChangelogPromise;
+}
+
 const messageTimeFormat = new Intl.DateTimeFormat('ja-JP', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 function selectSubtab(name, scrollToId) {
 	currentSubtab = name;
 	const inbox = document.getElementById('system-message-list');
 	const changelog = document.getElementById('changelog-list');
+	const variantLog = document.getElementById('variant-changelog-list');
 	inbox.hidden = name !== 'inbox';
 	changelog.hidden = name !== 'changelog';
+	if (variantLog != null) variantLog.hidden = name !== 'variants';
 	for (const button of tabMessagesEl.querySelectorAll('.launcher-subtab')) {
 		button.classList.toggle('is-active', button.dataset.subtab === name);
 		button.setAttribute('aria-pressed', String(button.dataset.subtab === name));
@@ -3151,18 +3173,20 @@ async function renderSystemMessagesTab() {
 			if (button != null) selectSubtab(button.dataset.subtab);
 		});
 	}
-	const [entries, bundle] = await Promise.all([
+	const [entries, variantEntries, bundle] = await Promise.all([
 		loadChangelog(),
+		loadVariantChangelog(),
 		assetsPromise.catch(() => null).then(() => bundleInfo()).catch(() => ({ version: null })),
 	]);
 	const currentVersion = bundle?.version ?? null;
 	const nativeVersion = typeof currentVersion === 'string' ? currentVersion.split('+')[0] : null;
 	renderChangelogList(entries, currentVersion, nativeVersion);
-	renderSystemMessageList(entries);
+	renderVariantChangelogList(variantEntries, currentVersion);
+	renderSystemMessageList(entries, variantEntries);
 	selectSubtab(currentSubtab);
 }
 
-function renderSystemMessageList(entries) {
+function renderSystemMessageList(entries, variantEntries = []) {
 	const listEl = document.getElementById('system-message-list');
 	listEl.textContent = '';
 	const messages = loadSystemMessages(localStorage);
@@ -3174,7 +3198,10 @@ function renderSystemMessageList(entries) {
 		return;
 	}
 	for (const message of messages) {
-		const entry = message.version == null ? null : findChangelogEntry(entries, message.version);
+		// フォーク・バージョンの更新の控え（log: 'variants'）は、フォーク・バージョンの更新ログの項目へ移る（Plan 0024）
+		const isVariantLog = message.log === 'variants';
+		const entry = message.version == null ? null
+			: isVariantLog ? findVariantChangelogEntry(variantEntries, message.version) : findChangelogEntry(entries, message.version);
 		const item = document.createElement(entry == null ? 'div' : 'button');
 		item.className = 'system-message';
 		const icon = document.createElement('img');
@@ -3199,7 +3226,7 @@ function renderSystemMessageList(entries) {
 			chevron.setAttribute('aria-hidden', 'true');
 			chevron.textContent = '›';
 			item.appendChild(chevron);
-			item.addEventListener('click', () => selectSubtab('changelog', entry.id));
+			item.addEventListener('click', () => selectSubtab(isVariantLog ? 'variants' : 'changelog', entry.id));
 		}
 		listEl.appendChild(item);
 	}
@@ -3230,7 +3257,7 @@ function renderChangelogList(entries, currentVersion, nativeVersion) {
 		card.id = entry.id;
 		const title = document.createElement('h4');
 		title.textContent = changelogEntryTitle(entry, nativeVersion);
-		if (typeof currentVersion === 'string' && entry.versions?.includes(currentVersion)) {
+		if (changelogEntryMatches(entry, currentVersion)) {
 			const badge = document.createElement('span');
 			badge.className = 'changelog-current';
 			badge.textContent = 'お使いの版';
@@ -3243,6 +3270,49 @@ function renderChangelogList(entries, currentVersion, nativeVersion) {
 			list.appendChild(li);
 		}
 		card.append(title, list);
+		listEl.appendChild(card);
+	}
+}
+
+/** フォーク・バージョンの更新ログ（新しい順。日付ごとに見出しを 1 つ）。今の版で配った項目に「お使いの版」を付ける */
+function renderVariantChangelogList(entries, currentVersion) {
+	const listEl = document.getElementById('variant-changelog-list');
+	if (listEl == null) return;
+	listEl.textContent = '';
+	if (entries.length === 0) {
+		const empty = document.createElement('p');
+		empty.className = 'system-message-empty';
+		empty.textContent = 'フォーク・バージョンの更新はまだありません。';
+		listEl.appendChild(empty);
+		return;
+	}
+	let lastDate = null;
+	for (const entry of entries) {
+		if (entry.date !== lastDate) {
+			lastDate = entry.date;
+			const heading = document.createElement('h3');
+			heading.className = 'changelog-date';
+			heading.textContent = entry.date;
+			listEl.appendChild(heading);
+		}
+		const card = document.createElement('section');
+		card.className = 'changelog-entry';
+		card.id = entry.id;
+		if (typeof currentVersion === 'string' && entry.versions.includes(currentVersion)) {
+			const title = document.createElement('h4');
+			const badge = document.createElement('span');
+			badge.className = 'changelog-current';
+			badge.textContent = 'お使いの版';
+			title.append(badge);
+			card.appendChild(title);
+		}
+		const list = document.createElement('ul');
+		for (const change of entry.changes) {
+			const li = document.createElement('li');
+			li.textContent = describeVariantChange(change);
+			list.appendChild(li);
+		}
+		card.appendChild(list);
 		listEl.appendChild(card);
 	}
 }
@@ -3907,7 +3977,14 @@ async function renderBundleVersion() {
 	if (bundleVersionEl == null) return;
 	await assetsPromise.catch(() => null); // startLiveUpdate が版の情報を受け取ってから読む
 	const bundle = await bundleInfo();
-	bundleVersionEl.textContent = `アプリの版: ${bundle.version ?? '?'}（${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`;
+	// アプリの版は n までの見せ方（2.0.6（更新 3）。Plan 0024、2026-12-18 オーナー回答）。版名そのものは不具合の報告用に小さく添える
+	bundleVersionEl.textContent = `アプリの版: ${shellDisplayVersion(bundle.version)}`;
+	if (bundle.kind === 'ota' && typeof bundle.version === 'string' && shellDisplayVersion(bundle.version) !== bundle.version) {
+		const detail = document.createElement('span');
+		detail.className = 'launcher-bundle-detail';
+		detail.textContent = bundle.version;
+		bundleVersionEl.appendChild(detail);
+	}
 	storeUpdate().then(renderStoreLine).catch(() => renderStoreLine(null));
 	if (bundleVersionEl.dataset.bound) return;
 	bundleVersionEl.dataset.bound = '1';

@@ -40,14 +40,17 @@
 			<section id="tab-notify" hidden>
 				<div id="notify-list"></div>
 			</section>
-			<!-- System Message のトーストの控えと、チェンジログ（2026-12-06。launcher.js の renderSystemMessagesTab） -->
+			<!-- System Message のトーストの控えと、チェンジログ（2026-12-06。launcher.js の renderSystemMessagesTab）。
+			     チェンジログはアプリ（シェル）の更新と、フォーク・バージョン（variant）の更新に分ける（Plan 0024） -->
 			<section id="tab-messages" hidden>
 				<nav class="launcher-subtabs" aria-label="システムメッセージの表示の切り替え">
 					<button type="button" class="launcher-subtab" data-subtab="inbox">メッセージ</button>
-					<button type="button" class="launcher-subtab" data-subtab="changelog">チェンジログ</button>
+					<button type="button" class="launcher-subtab" data-subtab="changelog">アプリの更新</button>
+					<button type="button" class="launcher-subtab" data-subtab="variants" aria-label="フォーク・バージョンの更新">フォーク・バージョン</button>
 				</nav>
 				<div id="system-message-list" class="system-message-list"></div>
 				<div id="changelog-list" class="changelog-list" hidden></div>
+				<div id="variant-changelog-list" class="changelog-list" hidden></div>
 			</section>
 			<section id="tab-connect" hidden>
 				<!-- よくある質問のパネルは最初の画面の外に置く（入力画面の i マークからも開くため。最初の画面は入力画面で非表示になる） -->

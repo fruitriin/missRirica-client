@@ -1081,6 +1081,12 @@
 	font: inherit;
 	opacity: 0.6;
 }
+/* 版名（不具合の報告で使う詳細。Plan 0024） */
+.launcher-bundle-detail {
+	display: block;
+	font-size: 0.85em;
+	opacity: 0.8;
+}
 
 /* ストアにこの端末より新しい版があるとき（押すとストアを開く） */
 .launcher-store-wrap {
@@ -1164,6 +1170,10 @@
 	gap: 16px;
 	margin: 0 0 12px;
 	border-bottom: 1px solid #3c4a39;
+	/* 3 つ目（フォーク・バージョン）を足したので、狭い画面では折り返さずに横へ送る */
+	overflow-x: auto;
+	white-space: nowrap;
+	scrollbar-width: none;
 }
 
 .launcher-subtab {

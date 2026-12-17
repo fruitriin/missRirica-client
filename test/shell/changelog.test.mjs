@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { changelogEntryTitle, findChangelogEntry, parseChangelog, versionsInHeading } from '../../src/shell/changelog.js';
+import { changelogEntryMatches, changelogEntryTitle, findChangelogEntry, parseChangelog, versionsInHeading } from '../../src/shell/changelog.js';
 
 test('見出しから版を拾う（連番だけの「/ .4」も補う）', () => {
 	assert.deepEqual(versionsInHeading('OTA 2.0.2+ota.20261206.3 / 2.0.3+ota.20261206.2'), ['2.0.2+ota.20261206.3', '2.0.3+ota.20261206.2']);
@@ -57,6 +57,23 @@ test('版から項目を探し、画面の見出しは端末のストアの版�
 	assert.equal(changelogEntryTitle(entries[0], '2.0.2'), 'ライブアップデート 2.0.2+ota.20261206.3');
 	assert.equal(changelogEntryTitle(entries[0], null), 'ライブアップデート 2.0.2+ota.20261206.3');
 	assert.equal(changelogEntryTitle(entries[1], '2.0.3'), 'ストア 2.0.3');
+});
+
+test('新しい形の見出し（アプリ 2.0.6+ota.<n>）: m の付いた版名でも n の項目に当たり、n = 0 はストアの版の項目に当たる（Plan 0024）', () => {
+	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1 / 2.0.5+ota.4'), ['2.0.6+ota.1', '2.0.5+ota.4']);
+	// 「/ .N」の補いは古い形だけ
+	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1 / .2'), ['2.0.6+ota.1']);
+	const entries = parseChangelog('## d\n### アプリ 2.0.6+ota.2\n- b\n### アプリ 2.0.6+ota.1 / 2.0.5+ota.4\n- a\n### ストア 2.0.6\n- s\n');
+	assert.equal(entries[0].kind, 'ota');
+	assert.equal(findChangelogEntry(entries, '2.0.6+ota.1.3')?.id, 'changelog-1');
+	assert.equal(findChangelogEntry(entries, '2.0.5+ota.4.0')?.id, 'changelog-1');
+	assert.equal(findChangelogEntry(entries, '2.0.6+ota.2.0')?.id, 'changelog-0');
+	assert.equal(findChangelogEntry(entries, '2.0.6+ota.0.5')?.id, 'changelog-2');
+	assert.equal(findChangelogEntry(entries, '2.0.6+ota.3.0'), null);
+	assert.equal(changelogEntryMatches(entries[1], '2.0.6+ota.1.9'), true);
+	assert.equal(changelogEntryMatches(entries[1], '2.0.6+ota.2.0'), false);
+	assert.equal(changelogEntryTitle(entries[1], '2.0.6'), 'ライブアップデート 2.0.6（更新 1）');
+	assert.equal(changelogEntryTitle(entries[1], '2.0.5'), 'ライブアップデート 2.0.5（更新 4）');
 });
 
 test('リポジトリの CHANGELOG.md が読め、どの OTA の項目にも版が付いている', () => {

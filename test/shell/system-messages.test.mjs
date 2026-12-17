@@ -46,3 +46,12 @@ test('壊れた控えや空の文面は無視し、保存できなくても例�
 	recordSystemMessage(storage, '');
 	assert.deepEqual(loadSystemMessages(storage), []);
 });
+
+test('フォーク・バージョンの更新の控えには log: variants の印を付ける（Plan 0024）', () => {
+	const storage = memoryStorage();
+	recordSystemMessage(storage, 'misskey.io 用のフォークを更新しました', { version: '2.0.6+ota.1.2', log: 'variants' }, 1);
+	recordSystemMessage(storage, 'アプリを更新しました', { version: '2.0.6+ota.2.0', log: 'other' }, 100_000);
+	const [latest, variants] = loadSystemMessages(storage);
+	assert.deepEqual(variants, { at: 1, body: 'misskey.io 用のフォークを更新しました', version: '2.0.6+ota.1.2', log: 'variants' });
+	assert.equal(latest.log, undefined);
+});

@@ -19,6 +19,9 @@
 // 版の情報やタイミングの記録はすべて ririca: 接頭辞の localStorage に置く（サーバー別プロファイルの対象外）
 
 import { parseStoreInfo, storeUpdateFor } from './store-update.js';
+import { decideUpdateNotice, isShellChange, shellDisplayVersion } from './ota-version.js';
+import { recordSystemMessage } from './system-messages.js';
+import { normalizeVariantEntries, variantChangesBetween, variantUpdateMessage } from './variant-changelog.js';
 import { verifySignedRules } from './rules-signature.js';
 import { downloadPercentOf } from './updater-event.js';
 import {
@@ -58,7 +61,7 @@ import {
 const LAST_CHECK_KEY = 'ririca:otaLastCheck';
 const CATALOG_KEY = 'ririca:otaCatalog'; // { version, native, catalog } … 最後の /check の結果
 const ANNOUNCED_KEY = 'ririca:otaAnnounced'; // 「新しい版を用意しました」を出した版名
-const APPLIED_KEY = 'ririca:otaApplied'; // 「アプリを更新しました」を出した版名
+const APPLIED_KEY = 'ririca:otaApplied'; // 案内を済ませた版名（同梱で起動したときはストアの版。Plan 0024 から。2.0.5 までは同梱で消していた）
 const BUNDLES_KEY = 'ririca:otaBundles'; // { current, previous } … 残す版の id
 const VARIANT_USAGE_KEY = 'ririca:variantLastUsed'; // { [variant]: 最後に使った時刻(ms) }
 const CHANNEL_KEY = 'ririca:otaChannel'; // 'beta' にすると beta の版も受け取る（開発・試験用）
@@ -276,6 +279,19 @@ export function neededVariants(extra = []) {
 	const catalogDefault = readJson(CATALOG_KEY, null)?.catalog?.default;
 	if (catalogDefault != null) names.add(catalogDefault);
 	if (deps?.assets?.default != null) names.add(deps.assets.default);
+	return [...names].sort();
+}
+
+/** この端末が実際に使っている variant（台帳のアカウントと 30 日以内に使ったもの。既定は数えない）。フォーク・バージョンの更新の控えに使う */
+function usedVariants() {
+	const names = new Set();
+	for (const entry of deps?.loadAccounts?.() ?? []) {
+		if (typeof entry.frontendVariant === 'string') names.add(entry.frontendVariant);
+	}
+	const now = Date.now();
+	for (const [name, at] of Object.entries(readJson(VARIANT_USAGE_KEY, {}))) {
+		if (now - Number(at) <= VARIANT_GRACE_MS) names.add(name);
+	}
 	return [...names].sort();
 }
 
@@ -837,7 +853,7 @@ export function checkForUpdate({ force = false } = {}) {
 			const adopted = await adoptDownloaded(result.version, needed, langs, result.current.id);
 			if (adopted === 'waiting') return 'none';
 			if (adopted != null) {
-				announce(adopted);
+				announce(adopted).catch(() => { /* 知らせられなくても切り替えは裏で行われる */ });
 				cleanupBundles();
 				return 'downloaded';
 			}
@@ -846,7 +862,7 @@ export function checkForUpdate({ force = false } = {}) {
 			protectedIds.add(bundle.id);
 			await setNext(bundle, 'download');
 			console.log(`[ota] ${bundle.version} を取得しました（次に裏に回ったときに切り替わります）`);
-			announce(bundle);
+			announce(bundle).catch(() => { /* 知らせられなくても切り替えは裏で行われる */ });
 			cleanupBundles();
 			return 'downloaded';
 		} catch (error) {
@@ -860,10 +876,19 @@ export function checkForUpdate({ force = false } = {}) {
 	return checking;
 }
 
-/** Misskey の画面で取得し終えたら一度だけ知らせる */
-function announce(bundle) {
+/**
+ * Misskey の画面で取得し終えたら一度だけ知らせる。
+ * フォーク・バージョンだけの更新（新しい形の版名で n が同じ。Plan 0024）は知らせず、裏に回ったときに黙って切り替える
+ */
+async function announce(bundle) {
 	if (deps?.isMisskeyScreen?.() !== true) return;
 	if (localStorage.getItem(ANNOUNCED_KEY) === bundle.version) return;
+	const current = await bundleInfo();
+	if (!isShellChange(current.version, bundle.version)) {
+		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		trail('announce skipped', { version: bundle.version, reason: 'variants-only' });
+		return;
+	}
 	localStorage.setItem(ANNOUNCED_KEY, bundle.version);
 	deps.toast('新しい版を用意しました。再読み込みすると反映されます', {
 		actionLabel: '今すぐ再読み込み',
@@ -973,6 +998,40 @@ function whenVisible(fn) {
 }
 
 /**
+ * 新しい版で起動したときの案内（Plan 0024 項目 3。決め方は ota-version.js の decideUpdateNotice）。
+ * - シェルが変わった（n が変わった・古い形の版名）: 「アプリを更新しました（2.0.6（更新 3））」とチェンジログへの「›」
+ * - フォーク・バージョンだけが変わった（m だけ）: トーストは出さず、使っているフォーク・バージョンが変わったときだけ
+ *   「システムメッセージ」の控えに残す（2026-12-18 オーナー回答。「›」でフォーク・バージョンの更新ログへ移る）
+ * - 同梱で起動した: 何も出さず、ストアの版を覚える（次の OTA が同梱と同じシェルか見分けるため）
+ */
+export function noticeApplied(current) {
+	const version = current.version;
+	if (typeof version !== 'string' || version === '') return;
+	const previous = localStorage.getItem(APPLIED_KEY);
+	if (previous === version) return;
+	const notice = decideUpdateNotice(previous, version);
+	try { localStorage.setItem(APPLIED_KEY, version); } catch { /* 覚えられなければ次の起動でもう一度判定する */ }
+	if (current.kind !== 'ota') return;
+	trail('applied', { version, notice });
+	if (notice === 'shell') {
+		// next() の版はアプリが裏に回ったときに読み直されるので、この起動は画面に出ていないことが多い。
+		// 前面に出てから知らせる
+		whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${shellDisplayVersion(version)}）`, { version }), 1200));
+	} else if (notice === 'variants') {
+		recordVariantUpdate(previous, version).catch(() => { /* 控えが残せなくても続ける */ });
+	}
+}
+
+async function recordVariantUpdate(previous, version) {
+	const res = await fetch('/changelog-variants.json');
+	if (!res.ok) return;
+	const entries = normalizeVariantEntries(await res.json());
+	const { variants } = variantChangesBetween(entries, previous, version);
+	const body = variantUpdateMessage(variants, usedVariants());
+	if (body != null) recordSystemMessage(localStorage, body, { version, log: 'variants' });
+}
+
+/**
  * 起動時に一度だけ呼ぶ。
  * @param {{ assets: object, toast: (body: string, options?: object) => void, isMisskeyScreen: () => boolean, loadAccounts: () => object[], onStoreInfo?: () => void, otaBreadcrumb?: (crumb: object) => void, otaFailure?: (report: object) => void }} options
  */
@@ -998,17 +1057,7 @@ export async function startLiveUpdate(options) {
 		}
 	} catch { /* 記録が取れなくても続ける */ }
 	const current = await bundleInfo();
-	if (current.kind === 'ota') {
-		if (localStorage.getItem(APPLIED_KEY) !== current.version) {
-			localStorage.setItem(APPLIED_KEY, current.version);
-			trail('applied', { version: current.version });
-			// next() の版はアプリが裏に回ったときに読み直されるので、この起動は画面に出ていないことが多い。
-			// 前面に出てから知らせる
-			whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${current.version}）`, { version: current.version }), 1200));
-		}
-	} else {
-		localStorage.removeItem(APPLIED_KEY);
-	}
+	noticeApplied(current);
 	// 取得の進み具合のイベントで記録を更新する（どのバンドルの取得か・まだ取得中か）。取得を始めた画面が読み直されたあとも、
 	// ネイティブが取得を続けていればこの画面で受けるので、片付けが取得中の版を消さない（ota-state.js の touchDownloadRecord）
 	try {
