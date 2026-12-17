@@ -77,6 +77,11 @@
 			"base": "nala/nala",
 			"notes": "t1nyb0x/misskey の nala ブランチ（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。misskey/ にリモート nala = https://github.com/t1nyb0x/misskey.git が要る）"
 		},
+		{
+			"flavor": "ltn",
+			"base": "origin/base-ltn",
+			"notes": "LIVE THE@TER NET（live-theater.net）。ソースは GitHub などに無く、サーバーの「ソースコード」から tarball で公開されている（https://live-theater.net/tarball/misskey-<版>.tar.gz。/api/meta の version がそのまま <版>）。fork の base-ltn は「本家のタグ（2026.11.1）を親に tarball の中身を重ねた 1 コミット」で、ほかの base-* と違いスナップショットではなく取得元そのもの（上書きしない）。tarball には *ignore・.gitmodules・.github などが入らないので本家のまま残し、fluent-emojis/ は入れず、packages/ の下で tarball に無いファイル（*ignore と .vscode を除く。2026.11.1-ltn.29149 では backend の移行ファイル 1 件）だけ削除として反映する。build-all-flavors.sh は origin/base-ltn から統合し直すだけなので、サーバーの版が上がったときは先に新しい tarball で base-ltn を作り直す（展開前に tar -tzf で絶対パス・.. が無いことを確かめ、親を tarball の package.json の本家の版のタグにして、GIT_INDEX_FILE を分けた一時 index に read-tree <タグ> → git --work-tree=<展開先> add -f → write-tree → commit-tree）。統合では MkCustomEmoji.vue・MkPageHeader.vue・MkPostForm.vue・settings/index.vue がぶつかる（rerere に記録済み。settings/index.vue のメール未設定の警告は LTN が MkSettingSuggestion.vue に移している）。統合後に、MkSettingSuggestion.vue でサードパーティトークンのときパスキー・メール・二段階認証の提案を出さない手直しコミットを旧 ririca-main-ltn から cherry-pick し直すこと"
+		},
 		{ "flavor": "2026.12.0", "base": "2026.12.0" },
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
 		{ "flavor": "2026.10.1", "base": "2026.10.1" },

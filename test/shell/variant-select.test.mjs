@@ -386,3 +386,20 @@ test('2026-12-16: ナーラ公苑内放牧地（t1nyb0x/misskey の nala）の�
 	assert.equal(sameServerVersion('2026.12.0-nala.1', '2026.12.0-nala.1'), true);
 	assert.equal(sameServerVersion('2026.12.0-nala.2', '2026.12.0-nala.1'), false);
 });
+
+test('2026-12-17: LIVE THE@TER NET（live-theater.net）の「-ltn.」の版で ltn を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const names = [...ALL, '2025.12.2', '2026.12.0', 'azkey', 'sushi', 'nala', 'ltn'];
+	// live-theater.net（/api/meta の repositoryUrl は null）
+	assert.equal(recommendVariant('2026.11.1-ltn.29149', table.rules, names), 'ltn');
+	assert.equal(recommendVariant('2026.11.1-ltn.29149', shipped, names, null), 'ltn');
+	assert.equal(recommendVariant('2026.12.0-ltn.30000', table.rules, names), 'ltn');
+	// 同梱に無ければ本家の最新へ倒す（以前は本家 2026.11.1 で開いていた端末は、OTA で ltn を取る）
+	assert.equal(recommendVariant('2026.11.1-ltn.29149', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
+	// variant の版は 2026.11.1-ltn.29149-ririca.0（-ririca.N を外して比べる）。サーバーが新しい tarball に上がったら不一致として知らせる
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	assert.equal(variantBaseVersion('2026.11.1-ltn.29149-ririca.0'), '2026.11.1-ltn.29149');
+	assert.equal(sameServerVersion('2026.11.1-ltn.29149', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), true);
+	assert.equal(sameServerVersion('2026.11.1-ltn.29150', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), false);
+});

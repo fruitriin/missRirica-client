@@ -26,7 +26,8 @@
 		{ "match": "-mogestudio-v\\d", "variant": "mogestudio", "note": "digitalsp/misskey-for-moge（もげすきー msky.crawling-with-love.com。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.10.0-mogestudio-v1.0.6。variant はこのタグから作っている）" },
 		{ "match": "-azk\\.\\d", "variant": "azkey", "note": "azuki774/azkey（あずきインターネット azkey.azuki.blue。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-azk.1。variant はこのタグから作っている）" },
 		{ "match": "\\+sushi\\.\\d", "variant": "sushi", "note": "mendakon/sushiski の master（すしすきー sushi.ski。/api/meta の repositoryUrl もこのリポジトリ。版はビルド時に「本家の版+sushi.<sushiski.json の版>」になる〔scripts/build-pre.mjs〕。例: 2026.11.0+sushi.1.1.2。接尾辞は「-」ではなく「+」でつなぐ。variant の版は「2026.11.0-ririca.0+sushi.1.1.2」になる）" },
-		{ "match": "-nala\\.\\d", "variant": "nala", "note": "t1nyb0x/misskey の nala（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-nala.1）" }
+		{ "match": "-nala\\.\\d", "variant": "nala", "note": "t1nyb0x/misskey の nala（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-nala.1）" },
+		{ "match": "-ltn\\.\\d", "variant": "ltn", "note": "LIVE THE@TER NET（live-theater.net。例: 2026.11.1-ltn.29149。/api/meta の repositoryUrl は null。ソースは GitHub に無く、サーバーの「ソースコード」の tarball〔https://live-theater.net/tarball/misskey-<版>.tar.gz〕から fork の base-ltn を作っている。カスタム絵文字は表現パック〔expressions/packs/usable〕で配り、リアクションは _<ID> の名前で付くので、本家の画面では絵文字が出ない）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/taiyme/misskey([/.?#]|$)", "version": "^2026\\.3\\.", "variant": "taiyme", "note": "taiyme/misskey の develop（submarin.online。素の本家の版〔例: 2026.3.2〕を名乗るので版では見分けられない。variant は 2026.3.2 から作っているので、2026.3 系のサーバーだけに当てる。2024.10.1-taiyme.3 などの古い版には当てない）" },
