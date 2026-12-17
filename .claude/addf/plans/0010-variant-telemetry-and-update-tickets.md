@@ -10,6 +10,7 @@
 
 - [Plan 0009](done/0009-multi-frontend-variants.md) — 前提。variant 自動推奨とフォールバック規則（近い版へ / 未知 fork は upstream へ）はあちらで実装される
 - [Plan 0003](done/0003-push-notification-design.md) — 中継（Cloudflare Workers + KV）。本計画の収集エンドポイントは同じ Worker に相乗りする想定
+- [Plan 0024](0024-shell-and-variant-versioning.md) — 画面（variant）の更新ログを OTA の差分から自動で作る。variant の更新を追う情報源を共有できる
 
 ## 目的
 
