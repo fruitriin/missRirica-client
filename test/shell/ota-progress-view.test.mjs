@@ -1,7 +1,10 @@
 // 裏でダウンロードしているフォーク・バージョンと言語データの System Message の文言（ota-progress-view.js。2026-12-10）。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName, variantSubject } from '../../src/shell/ota-progress-view.js';
+import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, forkServerLabel, langDisplayName, variantSubject } from '../../src/shell/ota-progress-view.js';
+
+// サーバーの名前の表（元は script/variant-rules.json の labels。シェルのコードには持たず、呼び出し側が渡す）
+const LABELS = { io: 'misskey.io', mistems: 'misskey.systems' };
 
 const screen = { subject: variantSubject('io', 'misskey.example'), fallback: fallbackScreenPhrase('2026.11.1') };
 const lang = { subject: '日本語（関西弁）の言語データ', fallback: fallbackLangPhrase('ja-JP') };
@@ -17,9 +20,12 @@ test('言語の名前は人が読める形', () => {
 test('代わりのフォーク・バージョン: 本家のタグは「本家 Misskey」、フォークはサーバーの名前で言う', () => {
 	assert.equal(fallbackScreenPhrase('2026.11.1'), '本家 Misskey として起動しています');
 	assert.equal(fallbackScreenPhrase('2025.12.2'), '本家 Misskey として起動しています');
-	assert.equal(fallbackScreenPhrase('io'), 'misskey.io 用のフォークで起動しています');
-	assert.equal(fallbackScreenPhrase('mistems'), 'misskey.systems 用のフォークで起動しています');
-	assert.equal(fallbackScreenPhrase('tempura'), 'tempura 用のフォークで起動しています');
+	assert.equal(fallbackScreenPhrase('io', LABELS), 'misskey.io 用のフォークで起動しています');
+	assert.equal(fallbackScreenPhrase('mistems', LABELS), 'misskey.systems 用のフォークで起動しています');
+	assert.equal(fallbackScreenPhrase('2026.11.1', LABELS), '本家 Misskey として起動しています');
+	// 表に無いフォーク・表を渡さないときは variant の名前で言う
+	assert.equal(fallbackScreenPhrase('tempura', LABELS), 'tempura 用のフォークで起動しています');
+	assert.equal(fallbackScreenPhrase('io'), 'io 用のフォークで起動しています');
 	assert.equal(fallbackLangPhrase('ja-JP'), '日本語で表示しています');
 	assert.equal(fallbackLangPhrase(null), 'ほかの言語で表示しています');
 });
@@ -28,6 +34,18 @@ test('取りに行くフォーク・バージョンの言い方: 本家のタグ
 	assert.equal(variantSubject('2026.12.0', 'misskey.example'), '本家 Misskey のバージョン 2026.12.0');
 	assert.equal(variantSubject('io', 'misskey.io'), 'misskey.io 用のフォーク');
 	assert.equal(variantSubject('tempura', 'misskey.vip'), 'misskey.vip 用のフォーク');
+	// 接続先のホスト名が分からなければ、表の名前、それも無ければ variant の名前
+	assert.equal(variantSubject('io', null, LABELS), 'misskey.io 用のフォーク');
+	assert.equal(variantSubject('tempura', '', LABELS), 'tempura 用のフォーク');
+	assert.equal(variantSubject('2026.12.0', null, LABELS), '本家 Misskey のバージョン 2026.12.0');
+});
+
+test('サーバーの名前の表を引く: 自分のキーだけを見る（Object の継承したプロパティを名前にしない）', () => {
+	assert.equal(forkServerLabel('io', LABELS), 'misskey.io');
+	assert.equal(forkServerLabel('nala', LABELS), 'nala');
+	assert.equal(forkServerLabel('io', null), 'io');
+	assert.equal(forkServerLabel('constructor', LABELS), 'constructor');
+	assert.equal(forkServerLabel('toString', {}), 'toString');
 });
 
 test('段階ごとの本文（ダウンロードが終わるまでの代わりを添える）', () => {

@@ -163,6 +163,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
       必要な端末にしか配らない（OTA で使う variant だけを取りに行く）ので、作らない理由はない
       - fork（版の文字列に独自の接尾辞がある、`/api/meta` の repositoryUrl が本家以外）は、**1 サーバーしか見えなくても** variant を作る。
         手順は add-frontend-variant スキル。判定の規則（`script/variant-rules.json`）とテスト（`test/shell/variant-select.test.mjs`）も足す
+      - 同じ `script/variant-rules.json` の `labels`（利用者に見せるサーバーの名前の表）にも代表のサーバーを足す（シェルのコードには表を持たないので、足してもアプリの更新の番号 n は上がらない）
       - fork の新しい版（例: io の `-io.3r` と同梱の `-mhq.3q`）なら、その variant を作り直す
         （io は番号だけの差でも都度作り直す。画面に変更の無い版を一覧で同じ扱いにする案は、端末では判定できず利用者への版の不一致の知らせも消せないので採らない。2026-12-14 オーナー判断）
       - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで

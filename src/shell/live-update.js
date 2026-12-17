@@ -23,6 +23,7 @@ import { decideUpdateNotice, isNewShellRevision, isShellChange, nextShellNoticeM
 import { recordSystemMessage } from './system-messages.js';
 import { latestVariantChangeVersion, normalizeVariantEntries, variantChangesBetween, variantUpdateMessage } from './variant-changelog.js';
 import { verifySignedRules } from './rules-signature.js';
+import { variantLabelsFromRules } from './variant-select.js';
 import { downloadPercentOf } from './updater-event.js';
 import {
 	DEFAULT_BUNDLED_LANGS,
@@ -416,6 +417,16 @@ export function variantRules() {
 	const saved = readJson(RULES_KEY, null);
 	if (Array.isArray(saved?.rules)) return saved.rules;
 	return deps?.assets?.variantRules;
+}
+
+/**
+ * variant → 利用者に見せるサーバーの名前の表（「misskey.io 用のフォーク」の misskey.io。元は script/variant-rules.json の labels）。
+ * 同梱（今の版）の規則の名前の行に、署名を確かめた最新の規則の名前の行を重ねる
+ * （名前の行を持たない古い版の署名付きの規則が届いても、同梱の表が残る）
+ */
+export function variantServerLabels() {
+	const saved = readJson(RULES_KEY, null);
+	return variantLabelsFromRules(deps?.assets?.variantRules, Array.isArray(saved?.rules) ? saved.rules : null);
 }
 
 /**
@@ -1052,7 +1063,7 @@ async function recordVariantUpdate(previous, version) {
 	const entries = normalizeVariantEntries(await res.json());
 	const between = variantChangesBetween(entries, previous, version);
 	const used = usedVariants();
-	const body = variantUpdateMessage(between.variants, used);
+	const body = variantUpdateMessage(between.variants, used, variantServerLabels());
 	// 控えの版は、今の版ではなく更新ログで当たった項目の版（「›」とバッジがその項目に当たるように）
 	if (body != null) recordSystemMessage(localStorage, body, { version: latestVariantChangeVersion(between, used) ?? version, log: 'variants' });
 }

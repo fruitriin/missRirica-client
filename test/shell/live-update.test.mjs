@@ -66,7 +66,8 @@ let variantLog = [];
 const lu = await import('../../src/shell/live-update.js');
 const toasts = [];
 await lu.startLiveUpdate({
-	assets: { shellVersion: '2.0.4', default: '2026.11.1', updater: { url: 'https://u.test' }, variants: {} },
+	// サーバーの名前の行（{ variant, label }。build-shell が script/variant-rules.json の labels から足す）
+	assets: { shellVersion: '2.0.4', default: '2026.11.1', updater: { url: 'https://u.test' }, variants: {}, variantRules: [{ match: 'MISTEMS', variant: 'mistems' }, { variant: 'io', label: 'misskey.io' }] },
 	toast(body, options) { toasts.push([body, options?.version]); },
 	isMisskeyScreen: () => false,
 	loadAccounts: () => [{ frontendVariant: 'io' }],
@@ -234,4 +235,14 @@ test('Plan 0024 レビュー L3: ロールバック・同梱に戻ったあと�
 	} finally {
 		globalThis.window.setTimeout = origSetTimeout;
 	}
+});
+
+test('サーバーの名前の表: 同梱の規則の名前の行に、署名を確かめた規則の名前の行を重ねる', () => {
+	assert.deepEqual(lu.variantServerLabels(), { io: 'misskey.io' });
+	// 署名付きの新しい規則に名前の行があれば、同梱の表の上に重ねる（足したフォーク・直した名前）
+	store.set('ririca:otaVerifiedRules', JSON.stringify({ version: '2.0.6+ota.1.2', rules: [{ match: 'x', variant: 'nala' }, { variant: 'io', label: 'io.example' }, { variant: 'nala', label: 'misskey.t1nyb0x.cloud' }] }));
+	assert.deepEqual(lu.variantServerLabels(), { io: 'io.example', nala: 'misskey.t1nyb0x.cloud' });
+	// 名前の行を持たない古い版の署名付きの規則なら、同梱の表が残る
+	store.set('ririca:otaVerifiedRules', JSON.stringify({ version: '2.0.5+ota.20261217.3', rules: [{ match: 'MISTEMS', variant: 'mistems' }] }));
+	assert.deepEqual(lu.variantServerLabels(), { io: 'misskey.io' });
 });

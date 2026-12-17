@@ -21,6 +21,7 @@ import { parseChangelog } from '../src/shell/changelog.js';
 import { computeShellHash, updateStoreShellRecord } from './lib/shell-hash.mjs';
 import { normalizeVariantChangelog, variantChangelogForShell } from './lib/variant-changelog.mjs';
 import { spkiBase64FromPem } from './lib/rules-signing.mjs';
+import { variantLabelRows } from './lib/variant-labels.mjs';
 import { join, dirname, relative, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
@@ -632,10 +633,14 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	updater: { url: UPDATER_URL },
 	default: defaultFlavor,
 	// 版の規則（match）の後ろに、リポジトリの規則（repository・version。match を持たない行）を足す。
-	// 古いシェルは match の無い行を読み飛ばすので、署名付きの規則に混ぜて OTA で配っても害がない
+	// 古いシェルは match の無い行を読み飛ばすので、署名付きの規則に混ぜて OTA で配っても害がない。
+	// さらに後ろに、利用者に見せるサーバーの名前の行（{ variant, label }。match も repository も持たない）を足す。
+	// 規則と一緒に署名されて catalog.signedRules に載るので、フォークを足したときにシェルのコードを直さずに済む
+	// （ririca-assets.json はシェルの指紋の対象外なので、表を直してもアプリの更新の番号 n は上がらない。Plan 0024）
 	variantRules: [
 		...variantRules.rules.map(({ match, variant }) => ({ match, variant })),
 		...(variantRules.repositoryRules ?? []).map(({ repository, version, variant, first }) => ({ repository, ...(version != null ? { version } : {}), variant, ...(first === true ? { first } : {}) })),
+		...variantLabelRows(variantRules.labels),
 	],
 	// /check で届く新しい規則の署名を確かめる公開鍵（OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
 	...(rulesPublicKey != null ? { rulesPublicKey } : {}),

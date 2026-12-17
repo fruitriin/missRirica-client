@@ -2,15 +2,20 @@
 // 配信のスクリプト（script/ota-publish.mjs）が直前の版との差分から script/variant-changelog.json に自動で書き、
 // build-shell.mjs が www/changelog-variants.json（新しい順の項目の配列）にする。DOM に触れない純粋な関数だけを置く。
 // 項目: { date, versions: [版名...], changes: [{ variant, change: 'added'|'updated'|'rebuilt'|'removed', from?, to?, version? }] }
-// 文言は docs/design.md に従い、variant を「フォーク」「バージョン」と呼ぶ（「画面」とは呼ばない）
+// 文言は docs/design.md に従い、variant を「フォーク」「バージョン」と呼ぶ（「画面」とは呼ばない）。
+// フォークのサーバーの名前の表（labels: variant → サーバーの名前）は呼び出し側が渡す（variant-select.js の variantLabelsFromRules。元は script/variant-rules.json の labels）
 
 import { forkServerLabel } from './ota-progress-view.js';
 import { compareOtaVersions, parseOtaVersion } from './ota-version.js';
 
-/** 「misskey.io 用のフォーク」「本家 Misskey のバージョン 2026.12.0」 */
-export function variantLabel(variantName) {
+/**
+ * 「misskey.io 用のフォーク」「本家 Misskey のバージョン 2026.12.0」
+ * @param {string} variantName
+ * @param {Record<string, string> | null | undefined} [labels] variant → サーバーの名前（無い variant は variant の名前で言う）
+ */
+export function variantLabel(variantName, labels) {
 	if (typeof variantName === 'string' && /^\d/.test(variantName)) return `本家 Misskey のバージョン ${variantName}`;
-	return `${forkServerLabel(variantName)} 用のフォーク`;
+	return `${forkServerLabel(variantName, labels)} 用のフォーク`;
 }
 
 // frontend の版の末尾の `-ririca.<n>`（MissRirica の手直しの番号）は利用者に意味が無いので外す
@@ -18,9 +23,13 @@ const plainVersion = (version) => String(version ?? '').replace(/-ririca\.\d+$/,
 // 英数字で終わる名前（「本家 Misskey のバージョン 2026.11.1」など）のあとの助詞の前に空白を入れる
 const withParticle = (text, particle) => `${text}${/[0-9A-Za-z]$/.test(text) ? ' ' : ''}${particle}`;
 
-/** 1 件の変更の文（チェンジログの箇条と同じく「〜した」で書く） */
-export function describeVariantChange(change) {
-	const label = variantLabel(change?.variant);
+/**
+ * 1 件の変更の文（チェンジログの箇条と同じく「〜した」で書く）
+ * @param {object} change
+ * @param {Record<string, string> | null | undefined} [labels] variant → サーバーの名前
+ */
+export function describeVariantChange(change, labels) {
+	const label = variantLabel(change?.variant, labels);
 	switch (change?.change) {
 		case 'added':
 			return `${withParticle(label, 'を')}追加した（${plainVersion(change.to)}）`;
@@ -94,12 +103,13 @@ export function latestVariantChangeVersion(between, usedVariants) {
  * この端末が使うフォーク・バージョンが含まれるときだけ返す（使っていないものだけが変わったなら null）
  * @param {string[]} changedVariants variantChangesBetween の variants
  * @param {string[]} usedVariants この端末が使う variant（live-update.js の neededVariants）
+ * @param {Record<string, string> | null | undefined} [labels] variant → サーバーの名前
  */
-export function variantUpdateMessage(changedVariants, usedVariants) {
+export function variantUpdateMessage(changedVariants, usedVariants, labels) {
 	const used = new Set(usedVariants ?? []);
 	const hit = (changedVariants ?? []).filter((v) => used.has(v));
 	if (hit.length === 0) return null;
-	const labels = hit.slice(0, 2).map(variantLabel);
+	const names = hit.slice(0, 2).map((v) => variantLabel(v, labels));
 	const rest = hit.length > 2 ? ` ほか ${hit.length - 2} 件` : '';
-	return `${withParticle(`${labels.join('・')}${rest}`, 'を')}更新しました`;
+	return `${withParticle(`${names.join('・')}${rest}`, 'を')}更新しました`;
 }

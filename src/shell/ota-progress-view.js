@@ -25,41 +25,49 @@ export function langDisplayName(lang) {
 	return lang;
 }
 
-// フォークの呼び名（主に使われているサーバー）。無いものは variant の名前で呼ぶ
-const FORK_SERVERS = {
-	io: 'misskey.io',
-	mistems: 'misskey.systems',
-	nijimiss: 'nijimiss.moe',
-	shrimpia: 'mk.shrimpia.network',
-	mogestudio: 'msky.crawling-with-love.com',
-	mewl: 'mewl.me',
-};
+// フォークの呼び名（主に使われているサーバー）の表は、シェルのコードに持たない（2026-12-18）。
+// script/variant-rules.json の labels を build-shell が ririca-assets.json の variantRules に { variant, label } の行として載せ、
+// OTA の版では署名付きの規則（catalog.signedRules）でも届く。呼び出し側が variant-select.js の variantLabelsFromRules で表にして渡す。
+// シェルのコードを直すとアプリの更新の番号（版名の n）が上がるので、フォークを足すたびに直さないで済むようにした（Plan 0024・0010）
 
-/** フォークの呼び名のもとになるサーバーの名前（無ければ variant の名前）。フォーク・バージョンの更新ログ（variant-changelog.js）でも使う */
-export function forkServerLabel(variantName) {
-	return FORK_SERVERS[variantName] ?? variantName;
+/**
+ * フォークの呼び名のもとになるサーバーの名前（表に無ければ variant の名前）。フォーク・バージョンの更新ログ（variant-changelog.js）でも使う
+ * @param {string} variantName
+ * @param {Record<string, string> | null | undefined} labels variant → サーバーの名前（variantLabelsFromRules の結果）
+ */
+export function forkServerLabel(variantName, labels) {
+	if (labels != null && typeof variantName === 'string' && Object.hasOwn(labels, variantName) && typeof labels[variantName] === 'string') {
+		return labels[variantName];
+	}
+	return variantName;
 }
 
 /**
  * 代わりに開いているフォーク・バージョンの言い方（「代わりに〇〇」の〇〇）。
  * 本家のタグ（2026.11.1 など数字で始まる名前）は「本家 Misskey として起動しています」、
  * フォークは「misskey.io 用のフォークで起動しています」
+ * @param {string} variantName
+ * @param {Record<string, string> | null | undefined} labels variant → サーバーの名前
  */
-export function fallbackScreenPhrase(variantName) {
+export function fallbackScreenPhrase(variantName, labels) {
 	if (typeof variantName !== 'string' || variantName === '' || /^\d/.test(variantName)) return '本家 Misskey として起動しています';
-	return `${FORK_SERVERS[variantName] ?? variantName} 用のフォークで起動しています`;
+	return `${forkServerLabel(variantName, labels)} 用のフォークで起動しています`;
 }
 
 /**
  * 取りに行くフォーク・バージョンの言い方（System Message の主語）。
  * 本家のタグ（数字で始まる名前）は「本家 Misskey のバージョン 2026.12.0」、フォークは「misskey.io 用のフォーク」
- * （判定は fallbackScreenPhrase と同じく、名前が数字で始まるか）
+ * （判定は fallbackScreenPhrase と同じく、名前が数字で始まるか）。
+ * フォークのサーバーの名前は、接続先のホスト名（serverLabel）があればそれ（利用者がいま開こうとしているサーバー）、
+ * 無ければ表の名前、それも無ければ variant の名前
  * @param {string} variantName 取りに行く variant の名前
- * @param {string} serverLabel フォークのときに使うサーバーの名前（接続先のホスト名）
+ * @param {string | null | undefined} serverLabel 接続先のホスト名
+ * @param {Record<string, string> | null | undefined} [labels] variant → サーバーの名前
  */
-export function variantSubject(variantName, serverLabel) {
+export function variantSubject(variantName, serverLabel, labels) {
 	if (typeof variantName === 'string' && /^\d/.test(variantName)) return `本家 Misskey のバージョン ${variantName}`;
-	return `${serverLabel} 用のフォーク`;
+	const server = typeof serverLabel === 'string' && serverLabel !== '' ? serverLabel : forkServerLabel(variantName, labels);
+	return `${server} 用のフォーク`;
 }
 
 /** 代わりの言語で表示しているときの言い方（「代わりに日本語で表示しています」の「日本語で表示しています」） */

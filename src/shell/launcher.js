@@ -19,7 +19,7 @@ import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
 import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
-import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion } from './variant-select.js';
+import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion, variantLabelsFromRules } from './variant-select.js';
 import { reselectAutoVariants } from './variant-reselect.js';
 import { shareHandoff } from './share-dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
@@ -59,6 +59,7 @@ import {
 	storeUpdate,
 	switchToBundle,
 	variantRules,
+	variantServerLabels,
 } from './live-update.js';
 import {
 	clearDeferredWantedLang,
@@ -644,6 +645,13 @@ function effectiveVariantRules(assets) {
 	return variantRules() ?? assets?.variantRules;
 }
 
+// variant → 利用者に見せるサーバーの名前（「misskey.io 用のフォーク」の misskey.io）。表はシェルのコードに持たず、
+// 規則と同じく ririca-assets.json の variantRules の { variant, label } の行（元は script/variant-rules.json の labels）と、
+// /check で届いた署名付きの規則の同じ行を重ねて使う（ライブアップデートを始める前・Web でも同梱の表は使える）
+function effectiveVariantLabels(assets) {
+	return { ...variantLabelsFromRules(assets?.variantRules), ...variantServerLabels() };
+}
+
 // repositoryUrl（/api/meta の値）は、版の文字列で見分けられない fork（taiyme など）を見分けるのに使う（2026-12-07）。
 // basedMisskeyVersion（/api/meta の値）は、CherryPick 系の独自の版（4.17.0 など）で近い本家の版を選ぶのに使う（2026-12-17）
 function recommendVariant(versionString, assets, repositoryUrl = null, basedMisskeyVersion = null) {
@@ -664,8 +672,9 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion, insta
 	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, effectiveVariantRules(assets), local)
 		?? (local.includes(assets.default) ? assets.default : local[0]);
 	if (fallback == null) throw new Error('起動できるフォーク・バージョン（frontend variant）がありません');
-	const subject = variantSubject(wanted, hostLabel(instanceUrl));
-	const meanwhile = fallbackScreenPhrase(fallback);
+	const labels = effectiveVariantLabels(assets);
+	const subject = variantSubject(wanted, hostLabel(instanceUrl), labels);
+	const meanwhile = fallbackScreenPhrase(fallback, labels);
 	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
 		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress));
 	} else if (preferredVariant != null) {
@@ -674,9 +683,9 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion, insta
 	return fallback;
 }
 
-/** 接続先の表示名（ホスト名。読めなければそのまま） */
+/** 接続先の表示名（ホスト名。読めなければ null で、variantSubject がサーバーの名前の表か variant の名前を使う） */
 function hostLabel(instanceUrl) {
-	try { return new URL(instanceUrl).host; } catch { return String(instanceUrl ?? 'このサーバー'); }
+	try { return new URL(instanceUrl).host; } catch { return null; }
 }
 
 // 裏で取得しているフォーク・バージョンと言語データ（同じものを 1 つのページで重ねて取らない）
@@ -3173,15 +3182,16 @@ async function renderSystemMessagesTab() {
 			if (button != null) selectSubtab(button.dataset.subtab);
 		});
 	}
-	const [entries, variantEntries, bundle] = await Promise.all([
+	const [entries, variantEntries, bundle, assets] = await Promise.all([
 		loadChangelog(),
 		loadVariantChangelog(),
 		assetsPromise.catch(() => null).then(() => bundleInfo()).catch(() => ({ version: null })),
+		assetsPromise.catch(() => null),
 	]);
 	const currentVersion = bundle?.version ?? null;
 	const nativeVersion = typeof currentVersion === 'string' ? currentVersion.split('+')[0] : null;
 	renderChangelogList(entries, currentVersion, nativeVersion);
-	renderVariantChangelogList(variantEntries, currentVersion);
+	renderVariantChangelogList(variantEntries, currentVersion, effectiveVariantLabels(assets));
 	renderSystemMessageList(entries, variantEntries);
 	selectSubtab(currentSubtab);
 }
@@ -3275,7 +3285,7 @@ function renderChangelogList(entries, currentVersion, nativeVersion) {
 }
 
 /** フォーク・バージョンの更新ログ（新しい順。日付ごとに見出しを 1 つ）。今の版で配った項目に「お使いの版」を付ける */
-function renderVariantChangelogList(entries, currentVersion) {
+function renderVariantChangelogList(entries, currentVersion, labels) {
 	const listEl = document.getElementById('variant-changelog-list');
 	if (listEl == null) return;
 	listEl.textContent = '';
@@ -3309,7 +3319,7 @@ function renderVariantChangelogList(entries, currentVersion) {
 		const list = document.createElement('ul');
 		for (const change of entry.changes) {
 			const li = document.createElement('li');
-			li.textContent = describeVariantChange(change);
+			li.textContent = describeVariantChange(change, labels);
 			list.appendChild(li);
 		}
 		card.appendChild(list);

@@ -96,6 +96,8 @@ fish script/build-flavor-only.sh <flavor>
   `{ "match": "<version に当てる正規表現>", "variant": "<flavor>" }` を 1 行足す（上から順に評価。
   判別できない fork は行を足さず、`note` か本文に明記する）。起動の仕方が違う fork は `quirks` に印を足す
   （今あるのは `dom-content-loaded`。新しい種類の手当てが要るときだけシェルのコードを変え、それはストア経由になる）
+- 同じ `script/variant-rules.json` の `labels`（サーバーの名前の表）にも `"<flavor>": "<代表のサーバーのホスト名>"` を 1 行足す
+  （System Message・更新ログで「<ホスト名> 用のフォーク」と言うためのもの。ririca-assets.json に入るのでシェルの指紋は変わらない。代表のサーバーが確かでなければ足さない）
 - `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test`
 - `script/flavors.json` の `flavors` 配列に `{ "flavor": "<flavor>", "base": "<base-ref>" }`（必要に応じ `nodeVersion` / `notes`）を追記
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認

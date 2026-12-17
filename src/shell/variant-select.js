@@ -113,6 +113,29 @@ export function recommendVariant(versionString, rules, names, repositoryUrl = nu
 	return best;
 }
 
+/**
+ * 規則の配列のうち、サーバーの名前の行（{ variant, label }。match も repository も持たない。元は script/variant-rules.json の labels）から、
+ * variant → 利用者に見せるサーバーの名前の表を作る。後ろに渡した配列が前を上書きする
+ * （同梱の ririca-assets.json の規則の上に、署名を確かめた新しい規則を重ねる。新しい規則に名前の行が無くても同梱の表が残る）。
+ * 判定（recommendVariant）はこの行を読み飛ばす（古いシェルも同じ）
+ * @param {...unknown} ruleLists
+ * @returns {Record<string, string>}
+ */
+export function variantLabelsFromRules(...ruleLists) {
+	const labels = {};
+	for (const rules of ruleLists) {
+		if (!Array.isArray(rules)) continue;
+		for (const rule of rules) {
+			if (rule == null || typeof rule !== 'object' || rule.match != null || rule.repository != null) continue;
+			if (typeof rule.variant !== 'string' || typeof rule.label !== 'string') continue;
+			const label = rule.label.trim();
+			if (label === '' || label.length > 100 || rule.variant === '__proto__') continue;
+			labels[rule.variant] = label;
+		}
+	}
+	return labels;
+}
+
 /** variant に手当ての印（script/variant-rules.json の quirks）が付いているか */
 export function hasQuirk(variant, quirk) {
 	return Array.isArray(variant?.quirks) && variant.quirks.includes(quirk);

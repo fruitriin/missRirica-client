@@ -57,9 +57,15 @@ test('リポジトリの script/variant-changelog.json が読める（無けれ�
 	for (const entry of log.entries) assert.ok(entry.versions.length > 0 && entry.changes.length > 0);
 });
 
+// サーバーの名前の表（元は script/variant-rules.json の labels。シェルは渡された表を使う）
+const LABELS = { io: 'misskey.io', mistems: 'misskey.systems' };
+
 test('画面の文: フォークはサーバーの名前、本家はバージョンで呼び、-ririca.N は外す', () => {
-	assert.equal(describeVariantChange({ variant: 'io', change: 'updated', from: '2026.7.0-mhq.3w-ririca.0', to: '2026.7.0-mhq.4a-ririca.0' }),
+	assert.equal(describeVariantChange({ variant: 'io', change: 'updated', from: '2026.7.0-mhq.3w-ririca.0', to: '2026.7.0-mhq.4a-ririca.0' }, LABELS),
 		'misskey.io 用のフォークを新しいバージョンに合わせて作り直した（2026.7.0-mhq.3w → 2026.7.0-mhq.4a）');
+	// 表に無いフォーク・表を渡さないときは variant の名前で言う
+	assert.equal(describeVariantChange({ variant: 'io', change: 'rebuilt' }), 'io 用のフォークを作り直した');
+	assert.equal(describeVariantChange({ variant: 'ltn', change: 'rebuilt' }, { ltn: 'live-theater.net' }), 'live-theater.net 用のフォークを作り直した');
 	assert.equal(describeVariantChange({ variant: '2026.12.0', change: 'added', to: '2026.12.0-ririca.0' }), '本家 Misskey のバージョン 2026.12.0 を追加した（2026.12.0）');
 	assert.equal(describeVariantChange({ variant: 'ltn', change: 'rebuilt' }), 'ltn 用のフォークを作り直した');
 	assert.equal(describeVariantChange({ variant: 'old', change: 'removed' }), 'old 用のフォークを外した');
@@ -83,8 +89,9 @@ test('前に起動した版から今の版までの、フォーク・バージ�
 
 test('控えに残す文は、この端末が使うフォーク・バージョンが変わったときだけ', () => {
 	assert.equal(variantUpdateMessage(['io', 'mistems'], ['2026.11.1']), null);
-	assert.equal(variantUpdateMessage(['io', 'mistems'], ['io']), 'misskey.io 用のフォークを更新しました');
-	assert.equal(variantUpdateMessage(['2026.12.0', 'io', 'mistems'], ['io', 'mistems', '2026.12.0']), '本家 Misskey のバージョン 2026.12.0・misskey.io 用のフォーク ほか 1 件を更新しました');
+	assert.equal(variantUpdateMessage(['io', 'mistems'], ['io'], LABELS), 'misskey.io 用のフォークを更新しました');
+	assert.equal(variantUpdateMessage(['2026.12.0', 'io', 'mistems'], ['io', 'mistems', '2026.12.0'], LABELS), '本家 Misskey のバージョン 2026.12.0・misskey.io 用のフォーク ほか 1 件を更新しました');
+	assert.equal(variantUpdateMessage(['io', 'mistems'], ['mistems'], LABELS), 'misskey.systems 用のフォークを更新しました');
 });
 
 test('控えの版は、使う variant が当たった項目のうち最新の版名（m が飛んでも「›」が当たる。レビュー L6）', () => {

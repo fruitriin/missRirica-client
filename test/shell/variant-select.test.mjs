@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { hasQuirk, recommendVariant } from '../../src/shell/variant-select.js';
+import { hasQuirk, recommendVariant, variantLabelsFromRules } from '../../src/shell/variant-select.js';
+import { variantLabelRows } from '../../script/lib/variant-labels.mjs';
 
 const table = JSON.parse(readFileSync(new URL('../../script/variant-rules.json', import.meta.url), 'utf-8'));
 
@@ -525,4 +526,63 @@ test('2026-12-17: はたすきー（tolehata/hataskey）の「-hata.」の版で
 	assert.equal(variantBaseVersion('2026.11.0-hata.14.0-ririca.0'), '2026.11.0-hata.14.0');
 	assert.equal(sameServerVersion('2026.11.0-hata.14.0', variantBaseVersion('2026.11.0-hata.14.0-ririca.0')), true);
 	assert.equal(sameServerVersion('2026.11.0-hata.14.1', variantBaseVersion('2026.11.0-hata.14.0-ririca.0')), false);
+});
+
+test('サーバーの名前の表（labels）: build-shell が足す行と同じ形にして、シェルが読み戻せる', () => {
+	const rows = variantLabelRows(table.labels);
+	assert.ok(rows.length > 0);
+	// 名前の順・{ variant, label } だけ（署名する body を安定させる）
+	assert.deepEqual(rows.map((r) => r.variant), [...rows.map((r) => r.variant)].sort());
+	for (const row of rows) assert.deepEqual(Object.keys(row), ['variant', 'label']);
+	assert.deepEqual(variantLabelsFromRules(rows), table.labels);
+	assert.equal(variantLabelsFromRules(rows).io, 'misskey.io');
+	assert.equal(variantLabelsFromRules(rows).mistems, 'misskey.systems');
+});
+
+test('サーバーの名前の表（labels）: 載せるのは判定の規則に出てくるフォークだけ（本家のタグ・書き間違いの名前を載せない）', () => {
+	const forks = new Set([...table.rules, ...table.repositoryRules].map((r) => r.variant));
+	for (const variant of Object.keys(table.labels)) {
+		assert.ok(!/^\d/.test(variant), `本家のタグに名前を付けない: ${variant}`);
+		assert.ok(forks.has(variant), `判定の規則に無い variant: ${variant}`);
+	}
+});
+
+test('サーバーの名前の行は判定では読み飛ばす（新しいシェルも、match も repository も無い行を読まない）', () => {
+	const rules = [
+		...table.rules.map(({ match, variant }) => ({ match, variant })),
+		...table.repositoryRules.map(({ repository, version, variant, first }) => ({ repository, ...(version != null ? { version } : {}), variant, ...(first === true ? { first } : {}) })),
+		...variantLabelRows(table.labels),
+	];
+	const names = ['2026.11.1', '2026.12.0', 'io', 'mistems', 'nala'];
+	assert.equal(recommendVariant('2026.7.0-io.4', rules, names), 'io');
+	assert.equal(recommendVariant('2026.12.0-nala.1', rules, names), 'nala');
+	assert.equal(recommendVariant('2026.12.0', rules, names, 'https://github.com/misskey-dev/misskey'), '2026.12.0');
+	// 名前の行だけの表でも、どの variant も選ばない（近い本家の版に倒れる）
+	assert.equal(recommendVariant('2026.12.0-nala.1', variantLabelRows(table.labels), names), '2026.12.0');
+});
+
+test('サーバーの名前の表を作る: 後ろの規則が前を上書きし、壊れた行・規則の行は使わない', () => {
+	const bundled = [{ match: 'MISTEMS', variant: 'mistems' }, { variant: 'io', label: 'misskey.io' }, { variant: 'mistems', label: 'misskey.systems' }];
+	const signed = [{ variant: 'io', label: 'io.example' }, { variant: 'nala', label: 'misskey.t1nyb0x.cloud' }];
+	assert.deepEqual(variantLabelsFromRules(bundled, signed), { io: 'io.example', mistems: 'misskey.systems', nala: 'misskey.t1nyb0x.cloud' });
+	assert.deepEqual(variantLabelsFromRules(bundled, null), { io: 'misskey.io', mistems: 'misskey.systems' });
+	assert.deepEqual(variantLabelsFromRules(undefined, 'x', [null, 1, {}]), {});
+	assert.deepEqual(variantLabelsFromRules([
+		{ match: 'x', variant: 'a', label: 'match の行' },
+		{ repository: 'x', variant: 'b', label: 'repository の行' },
+		{ variant: 'c', label: '' },
+		{ variant: 'd', label: 'x'.repeat(101) },
+		{ variant: 'e', label: 1 },
+		{ variant: '__proto__', label: 'p' },
+		{ variant: 'f', label: ' f.example ' },
+	]), { f: 'f.example' });
+});
+
+test('サーバーの名前の表を行にする: 書き間違いはビルドで止める', () => {
+	assert.deepEqual(variantLabelRows(undefined), []);
+	assert.deepEqual(variantLabelRows({ b: 'b.example', a: 'a.example' }), [{ variant: 'a', label: 'a.example' }, { variant: 'b', label: 'b.example' }]);
+	assert.throws(() => variantLabelRows(['io']));
+	assert.throws(() => variantLabelRows({ io: '' }));
+	assert.throws(() => variantLabelRows({ io: ' misskey.io' }));
+	assert.throws(() => variantLabelRows({ io: 1 }));
 });
