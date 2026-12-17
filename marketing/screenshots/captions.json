@@ -85,7 +85,7 @@
       "pillar": 4,
       "eyebrow": "主要なサーバーに対応",
       "title": "Misskey.io をはじめ\n<em>いろいろな</em>サーバーで",
-      "sub": "サーバーのバージョンに合わせた画面を自動で選びます",
+      "sub": "サーバーに合わせたフォーク・バージョンを自動で選びます",
       "raw": {
         "iphone-6.9": "02-ririca-menu.png",
         "ipad-13": "02-ririca-menu.png"

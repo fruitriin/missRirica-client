@@ -3,7 +3,7 @@
 // 更新サーバーの /check の応答には署名が無いので、規則だけは ota-publish.mjs が OTA の署名鍵で署名して catalog.signedRules に載せる。
 // シェルは同梱の公開鍵（ririca-assets.json の rulesPublicKey。capacitor.config.json の publicKey を SPKI にしたもの）で確かめ、
 // 通ったときだけ同梱より新しい規則として使う。規則で選べるのは署名済みの版に入っている variant だけなので、
-// 古い署名付きの規則を繰り返し送られても、選ぶ画面が古くなるだけで済む
+// 古い署名付きの規則を繰り返し送られても、選ぶフォーク・バージョンが古くなるだけで済む
 //
 // 署名の形式: RSASSA-PKCS1-v1_5 / SHA-256。body は規則の配列を JSON にした文字列そのもの（並べ直さずに確かめる）
 

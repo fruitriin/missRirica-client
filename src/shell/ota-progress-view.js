@@ -1,8 +1,8 @@
-// 裏でダウンロードしている「サーバー用の画面」「言語データ」の進み具合を、System Message に出す文言（2026-12-10）。
+// 裏でダウンロードしている「サーバー用のフォーク」「本家 Misskey のバージョン」「言語データ」の進み具合を、System Message に出す文言（2026-12-10）。
 // 画面の部品に依存しない部分だけを置き、node --test で確かめる（test/shell/ota-progress-view.test.mjs）。
 // 文言は docs/design.md に従い、ソフトの事情の語（手元・同梱・バンドル・variant・OTA・版）を使わない。
-// フォークや Misskey のバージョンがいくつもあるので「版」とは書かず、代わりに開いている画面は
-// 本家なら「本家 Misskey」、フォークならサーバーの名前（「misskey.io 用の画面」）で言う
+// フォークや Misskey のバージョンがいくつもあるので「版」とは書かず、本家のタグは「本家 Misskey のバージョン 2026.12.0」、
+// フォークはサーバーの名前（「misskey.io 用のフォーク」）で言う。variant を「画面」と呼ばない（本当の画面と区別がつかない。docs/design.md）
 
 // 人が読める言語の名前（Misskey の言語の一覧のうち、よく使うもの。それ以外は Intl.DisplayNames に任せる）
 const LANG_NAMES = {
@@ -25,7 +25,7 @@ export function langDisplayName(lang) {
 	return lang;
 }
 
-// フォークの画面の呼び名（主に使われているサーバー）。無いものは variant の名前で呼ぶ
+// フォークの呼び名（主に使われているサーバー）。無いものは variant の名前で呼ぶ
 const FORK_SERVERS = {
 	io: 'misskey.io',
 	mistems: 'misskey.systems',
@@ -36,13 +36,25 @@ const FORK_SERVERS = {
 };
 
 /**
- * 代わりに開いている画面の言い方（「代わりに〇〇」の〇〇）。
+ * 代わりに開いているフォーク・バージョンの言い方（「代わりに〇〇」の〇〇）。
  * 本家のタグ（2026.11.1 など数字で始まる名前）は「本家 Misskey として起動しています」、
- * フォークは「misskey.io 用の画面で起動しています」
+ * フォークは「misskey.io 用のフォークで起動しています」
  */
 export function fallbackScreenPhrase(variantName) {
 	if (typeof variantName !== 'string' || variantName === '' || /^\d/.test(variantName)) return '本家 Misskey として起動しています';
-	return `${FORK_SERVERS[variantName] ?? variantName} 用の画面で起動しています`;
+	return `${FORK_SERVERS[variantName] ?? variantName} 用のフォークで起動しています`;
+}
+
+/**
+ * 取りに行くフォーク・バージョンの言い方（System Message の主語）。
+ * 本家のタグ（数字で始まる名前）は「本家 Misskey のバージョン 2026.12.0」、フォークは「misskey.io 用のフォーク」
+ * （判定は fallbackScreenPhrase と同じく、名前が数字で始まるか）
+ * @param {string} variantName 取りに行く variant の名前
+ * @param {string} serverLabel フォークのときに使うサーバーの名前（接続先のホスト名）
+ */
+export function variantSubject(variantName, serverLabel) {
+	if (typeof variantName === 'string' && /^\d/.test(variantName)) return `本家 Misskey のバージョン ${variantName}`;
+	return `${serverLabel} 用のフォーク`;
 }
 
 /** 代わりの言語で表示しているときの言い方（「代わりに日本語で表示しています」の「日本語で表示しています」） */
@@ -54,7 +66,7 @@ export function fallbackLangPhrase(lang) {
 /**
  * 裏でダウンロードしている間の System Message の本文。
  * @param {{ subject: string, fallback: string, stage: 'prepare' | 'download' | 'mostly' | 'finish' | 'ready' | 'failed', percent?: number }} options
- *   subject: 「misskey.example 用の画面」「日本語（関西弁）の言語データ」、
+ *   subject: 「misskey.example 用のフォーク」「本家 Misskey のバージョン 2026.12.0」「日本語（関西弁）の言語データ」（variantSubject の結果など）、
  *   fallback: ダウンロードが終わるまでの代わり（fallbackScreenPhrase / fallbackLangPhrase の結果）、
  *   stage と percent は ota-state.js の downloadStageOf の結果（ready・failed はダウンロードの終わり）
  */

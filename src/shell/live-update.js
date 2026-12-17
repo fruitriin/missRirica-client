@@ -754,7 +754,7 @@ async function cleanupBundles() {
  * 更新を確かめて、新しい版があれば取得して next() にする。force なら 1 時間の間隔を無視する。
  * 同梱の版で動いているときも間隔を無視する（2026-12-05）。アプリ本体が更新される（TestFlight・ストア）と、
  * プラグインは取得済みの版を消して同梱の版に戻す（resetWhenUpdate の既定）。間隔を守ると、そのあと最大 1 時間
- * 同梱の古い variant のまま動き、サーバーの版と合わない画面に戻ったように見えていた
+ * 同梱の古い variant のまま動き、サーバーの版と合わないフォーク・バージョンに戻ったように見えていた
  * @returns {Promise<'none' | 'downloaded' | 'error' | 'skipped'>}
  */
 export function checkForUpdate({ force = false } = {}) {
@@ -874,7 +874,7 @@ function announce(bundle) {
 	});
 }
 
-/** 取得し終えた版にすぐ切り替える（読み直す）。裏で取得した画面・言語データの「今すぐ切り替える」 */
+/** 取得し終えた版にすぐ切り替える（読み直す）。裏で取得したフォーク・バージョンと言語データの「今すぐ切り替える」 */
 export async function switchToBundle(bundle) {
 	trail('set', { version: bundle.version, how: 'switch' });
 	await updater().set({ id: bundle.id });

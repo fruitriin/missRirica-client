@@ -67,7 +67,7 @@ import {
 	saveDeferredWantedLang,
 } from './lang-delivery.js';
 import { shouldShowStoreNotice } from './store-update.js';
-import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName } from './ota-progress-view.js';
+import { backgroundFetchMessage, fallbackLangPhrase, fallbackScreenPhrase, langDisplayName, variantSubject } from './ota-progress-view.js';
 import { downloadStageOf } from './ota-state.js';
 import { changelogEntryTitle, findChangelogEntry } from './changelog.js';
 import { loadSystemMessages, recordSystemMessage } from './system-messages.js';
@@ -659,8 +659,8 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion, insta
 	const local = await availableVariants();
 	const fallback = selectVariantByRules(serverVersion ?? catalog?.variants?.[wanted] ?? null, effectiveVariantRules(assets), local)
 		?? (local.includes(assets.default) ? assets.default : local[0]);
-	if (fallback == null) throw new Error('起動できる画面（frontend variant）がありません');
-	const subject = `${hostLabel(instanceUrl)} 用の画面`;
+	if (fallback == null) throw new Error('起動できるフォーク・バージョン（frontend variant）がありません');
+	const subject = variantSubject(wanted, hostLabel(instanceUrl));
 	const meanwhile = fallbackScreenPhrase(fallback);
 	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
 		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress));
@@ -675,7 +675,7 @@ function hostLabel(instanceUrl) {
 	try { return new URL(instanceUrl).host; } catch { return String(instanceUrl ?? 'このサーバー'); }
 }
 
-// 裏で取得している画面・言語データ（同じものを 1 つのページで重ねて取らない）
+// 裏で取得しているフォーク・バージョンと言語データ（同じものを 1 つのページで重ねて取らない）
 const backgroundFetches = new Set();
 
 /**

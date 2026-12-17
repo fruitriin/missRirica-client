@@ -24,7 +24,7 @@
 - 接続先: `packages/client/src/config.ts` が `location.href` から url / apiUrl / wsUrl を決める（Misskey と同じ形。U1 の 2 行の改造は同じ形で当たりそう）
 - API: 441 個。タイムライン・通知・絵文字・`sw/register`・MiAuth はあるが、**`signin-flow` が無く古い `/api/signin` だけ**。
   `chat/messages/*` も無い。**今の MissRirica のパスワードログインは mkkey.net では必ず失敗する**（MiAuth なら入れるが通知は届かない）
-- 今の MissRirica は、mkkey.net では本家 2026.11.1 の画面を当てて動かしている（一部の機能が動かない可能性がある）
+- 今の MissRirica は、mkkey.net では本家 Misskey のバージョン 2026.11.1 を当てて動かしている（一部の機能が動かない可能性がある）
 
 ## 対応するなら（項目）
 
@@ -43,5 +43,5 @@
 ## 完了条件（着手したとき）
 
 - [ ] mkkey.net にパスワードでログインでき、通知が届く
-- [ ] Cluckey の画面が MissRirica の中で起動し、Riricaメニューに戻れる
+- [ ] Cluckey 用のフォークが MissRirica の中で起動し、Riricaメニューに戻れる
 - [ ] Sentry の Cluckey 由来のエラーが減る
