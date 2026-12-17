@@ -1309,3 +1309,7 @@ OTA 2.0.4+ota.20261216.5・2.0.5+ota.20261216.4（main）・2.0.3+ota.20261216.5
 **追記（12-17）**: LTN（live-theater.net、2026.11.1-ltn.29149）の利用者の報告「リアクション絵文字が全部カラーテレビ」。原因: LTN の絵文字は表現パック（expressions/packs/usable）で配り、リアクションは _<ID> の名前で reactionEmojis の鍵が `_<ID>@.`。本家の画面は引けず dummy.png。
 オーナーの指摘で、repositoryUrl は null でも providesTarball の tarball（/tarball/misskey-<版>.tar.gz）がある → variant ltn を作成（base-ltn a8f341b1dd、ririca-main-ltn 812e149c70、2.0 316bedbde1・ota 1a1585476b、37 variant）。visitor でリアクションの絵文字が出るのを確認（.playwright-mcp/variant-ltn-reaction.png）。
 add-frontend-variant スキルに「0. ソースを探す」（providesTarball・tarball から作るとき）を追加（e129b0ce42）。OTA はオーナーの了承待ち
+**追記（12-17 昼）**: Sentry チェック＋未対応 fork のソース探し（オーナー指示）。io を mhq.4a（ririca-main-io f601602451）、juice を +6.0（498c51193a）で作り直し、type4ny（prismisskey.space、Type4ny-project/Misskey develop、repositoryUrl で判定、ririca-main-type4ny 537ae2277f）を追加。2.0 0a9aa7190b・ota b7206c3996、38 variant。
+type4ny は履歴に Cloudflare のトークンを含むコミットがあり GitHub のプッシュ保護に止まった → 本家 2026.12.0 の上に先頭のツリーだけの 1 コミットを base-type4ny に（ltn と同じ方式）。
+作らない: hataskey（CherryPick 系、未回答の CherryPick の扱い）、fujisan-sky（2026.11.1 のソース非公開）、elythia（Go の別実装）、corpsekey・Sharkey・Catodon・Calckey・areionskey。tarball で新しく作れるものは LTN 以外なし。
+未回答: 31（古い MiAuth のトークンでチャットが PERMISSION_DENIED）に「ログインし直すと使える」を知らせる案、CherryPick の扱い。OTA（LTN・io・juice・type4ny）はオーナーの了承待ち
