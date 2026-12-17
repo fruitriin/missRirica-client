@@ -50,8 +50,8 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { defaultOtaDir, publicKeyFingerprint, resolveAdminToken, resolveKeyDir } from './lib/ota-keys.mjs';
 import { signRules } from './lib/rules-signing.mjs';
-import { decideNextOtaVersion } from './lib/ota-numbering.mjs';
-import { computeShellHash, storeShellHashFor } from './lib/shell-hash.mjs';
+import { checkChangelogHeading, decideNextOtaVersion } from './lib/ota-numbering.mjs';
+import { computeShellHash, storeShellHashInfo } from './lib/shell-hash.mjs';
 import { addVariantChangelogEntry, diffVariants, normalizeVariantChangelog, variantChangelogForShell, variantSummary } from './lib/variant-changelog.mjs';
 import { compareOtaVersions, parseOtaVersion } from '../src/shell/ota-version.js';
 
@@ -310,15 +310,20 @@ function decideVersion(native, releases, shellHash) {
 	if (value('--version') != null) {
 		const version = value('--version');
 		const parsed = parseOtaVersion(version);
-		if (parsed == null || parsed.form === 'store' || parsed.native !== native) fail(`版名の形が違います: ${version}（<ストアの版>+ota.<n>.<m> の形で、ストアの版は ${native}）`);
-		return { version, reason: '指定（--version）', previous: null };
+		if (parsed?.form === 'date') fail(`古い形の版名（<ストアの版>+ota.<日付>.<連番>）はもう登録しません: ${version}（<ストアの版>+ota.<n>.<m> の形で指定してください）`);
+		if (parsed == null || parsed.form !== 'rev' || parsed.native !== native) fail(`版名の形が違います: ${version}（<ストアの版>+ota.<n>.<m> の形で、ストアの版は ${native}）`);
+		// シェルの更新かは、同じ n の版がすでにあるかで決める（CHANGELOG の見出しの確かめに使う）
+		const sameN = releases.some((r) => { const p = parseOtaVersion(r.version); return p?.form === 'rev' && p.n === parsed.n; });
+		return { version, n: parsed.n, m: parsed.m, shellChanged: parsed.n > 0 && !sameN, reason: '指定（--version）', previous: null };
 	}
 	const storeRecord = existsSync(storeShellHashesPath) ? JSON.parse(readFileSync(storeShellHashesPath, 'utf-8')) : null;
+	const store = storeShellHashInfo(storeRecord, native);
 	return decideNextOtaVersion({
 		native,
 		releases,
 		shellHash,
-		storeShellHash: storeShellHashFor(storeRecord, native),
+		storeShellHash: store.hash,
+		storeShellUnusable: store.unusable,
 		override: flag('--shell') ? 'shell' : flag('--variants-only') ? 'variants' : null,
 	});
 }
@@ -373,6 +378,14 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	console.log(`版 ${version}（ストアの版 ${native}、鍵 ${keys.keyId}、送り先 ${dryRun ? '（--dry-run: 送らない）' : base}、ファイル ${fileUrl(keys.keyId, '<sha256>')}）`);
 	console.log(`  採番: ${decided.reason}（シェルの指紋 ${shellHash.slice(0, 16)}…${decided.previous != null ? `、直前の版 ${decided.previous}` : ''}）`);
 	if (releases.some((r) => r.version === version)) fail(`版 ${version} はもう登録されています`);
+	// シェルの更新なら、CHANGELOG.md にその n の見出しが要る（無いと「アプリを更新しました」の「›」が当たらない）。ファイルを上げる前に止める
+	const changelogCheck = checkChangelogHeading(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'), decided);
+	if (!changelogCheck.ok) {
+		const message = `シェルの更新ですが、CHANGELOG.md に「${changelogCheck.heading}」の見出しがありません。`
+			+ '見出しと箇条を書いてから組み直してください（同じ n を複数のストアの版に配るときは「 / 」で並べる）';
+		if (dryRun) console.warn(`警告: ${message}`);
+		else fail(message);
+	}
 	assets.shellVersion = version;
 	writeJsonAtomic(assetsPath, JSON.stringify(assets, null, '\t'));
 

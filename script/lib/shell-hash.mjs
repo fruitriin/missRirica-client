@@ -93,11 +93,26 @@ export function updateStoreShellRecord(record, { native, platforms, hash, commit
 
 /**
  * 記録から、そのストアの版の同梱のシェルの指紋を 1 つ選ぶ。記録のあるプラットフォームの指紋がすべて同じときだけ返す
- * （iOS と Android で同梱のシェルが違えば、n = 0（同梱と同じシェル）とは言えない）
+ * （iOS と Android で同梱のシェルが違えば、n = 0（同梱と同じシェル）とは言えない）。
+ * 未コミットのシェルの変更を含む作業ツリーで組んだ記録（dirty）は使わない。ストアに出したビルドと同じ中身か分からず、
+ * n = 0 と誤って数えると「アプリを更新しました」が出なくなるため、同梱の指紋が無いもの（n = 1 側）として扱う
+ * @returns {{ hash: string|null, unusable: string|null }} unusable は使わなかった理由（記録が無いときは null）
  */
-export function storeShellHashFor(record, native) {
+export function storeShellHashInfo(record, native) {
 	const forNative = record?.[native];
-	if (forNative == null || typeof forNative !== 'object') return null;
-	const hashes = new Set(Object.values(forNative).map((v) => v?.hash).filter((h) => typeof h === 'string' && h !== ''));
-	return hashes.size === 1 ? [...hashes][0] : null;
+	if (forNative == null || typeof forNative !== 'object') return { hash: null, unusable: null };
+	const entries = Object.entries(forNative).filter(([, v]) => typeof v?.hash === 'string' && v.hash !== '');
+	if (entries.length === 0) return { hash: null, unusable: null };
+	const dirty = entries.filter(([, v]) => v.dirty === true).map(([platform]) => platform);
+	if (dirty.length > 0) {
+		return { hash: null, unusable: `同梱のシェルの指紋の記録（${dirty.join('・')}）は未コミットの変更を含む作業ツリーで組んだもの（dirty）なので使いません` };
+	}
+	const hashes = new Set(entries.map(([, v]) => v.hash));
+	if (hashes.size !== 1) return { hash: null, unusable: '同梱のシェルの指紋の記録が iOS と Android で違うので使いません' };
+	return { hash: [...hashes][0], unusable: null };
+}
+
+/** storeShellHashInfo の指紋だけを返す */
+export function storeShellHashFor(record, native) {
+	return storeShellHashInfo(record, native).hash;
 }

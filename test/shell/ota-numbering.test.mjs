@@ -1,7 +1,7 @@
 // OTA の版名の採番（script/lib/ota-numbering.mjs。Plan 0024 項目 1）を確かめる。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decideNextOtaVersion } from '../../script/lib/ota-numbering.mjs';
+import { checkChangelogHeading, decideNextOtaVersion } from '../../script/lib/ota-numbering.mjs';
 
 const H1 = 'a'.repeat(64);
 const H2 = 'b'.repeat(64);
@@ -49,4 +49,22 @@ test('上書きの指定（--shell / --variants-only）', () => {
 	assert.equal(decideNextOtaVersion({ native: '2.0.6', releases, shellHash: H2, override: 'variants' }).version, '2.0.6+ota.1.1');
 	assert.equal(decideNextOtaVersion({ native: '2.0.6', releases: [], shellHash: H1, storeShellHash: H1, override: 'shell' }).version, '2.0.6+ota.1.0');
 	assert.equal(decideNextOtaVersion({ native: '2.0.6', releases: [], shellHash: H2, storeShellHash: H1, override: 'variants' }).version, '2.0.6+ota.0.1');
+});
+
+test('使わなかった同梱の記録（dirty）は理由に出し、シェルの更新として数える（レビュー M1）', () => {
+	const result = decideNextOtaVersion({ native: '2.0.6', releases: [], shellHash: H1, storeShellHash: null, storeShellUnusable: '記録は dirty なので使いません' });
+	assert.equal(result.version, '2.0.6+ota.1.0');
+	assert.match(result.reason, /dirty/);
+});
+
+test('シェルの更新のときだけ、CHANGELOG.md にその n の見出しがあるか確かめる（レビュー M2）', () => {
+	const md = '## d\n### アプリ 2.0.6+ota.3 / 2.0.5+ota.4\n- a\n### OTA 2.0.5+ota.20261217.3\n- b\n';
+	assert.deepEqual(checkChangelogHeading(md, { version: '2.0.6+ota.3.0', shellChanged: true }), { ok: true, heading: '### アプリ 2.0.6+ota.3' });
+	assert.deepEqual(checkChangelogHeading(md, { version: '2.0.5+ota.4.0', shellChanged: true }), { ok: true, heading: '### アプリ 2.0.5+ota.4' });
+	assert.deepEqual(checkChangelogHeading(md, { version: '2.0.6+ota.4.0', shellChanged: true }), { ok: false, heading: '### アプリ 2.0.6+ota.4' });
+	// m だけ・n = 0 は見ない
+	assert.equal(checkChangelogHeading(md, { version: '2.0.6+ota.4.1', shellChanged: false }).ok, true);
+	assert.equal(checkChangelogHeading(md, { version: '2.0.6+ota.0.1', shellChanged: true }).ok, true);
+	// 箇条の中に版名が書かれていても、見出しでなければ当たらない
+	assert.equal(checkChangelogHeading('## d\n### まとめ\n- 2.0.6+ota.5 を出した\n', { version: '2.0.6+ota.5.0', shellChanged: true }).ok, false);
 });

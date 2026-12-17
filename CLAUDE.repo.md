@@ -48,6 +48,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - `npm run sync` — `www/` 再組み立て + `cap sync` + CapApp-SPM の tools version 修正。
 - `npm run sync:store` / `npm run sync:store:ios` / `npm run sync:store:android` — ストアのビルド用（2.0.4 から）。`script/bundled-variants.json` の variant（2026.11.1・io・mistems）だけを同梱して sync し、その variant のソースマップを Sentry に上げる（下の Sentry の項）。
   同梱のシェルの指紋も `script/store-shell-hashes.json` に package.json の version のぶんとして記録する（OTA の採番で n = 0 を見分けるため。ライブアップデートの「版の付け方」）。**ストアに出したビルドの記録はコミットする**。手元の確認だけなら `RIRICA_SKIP_STORE_SHELL_RECORD=1` で記録しない。
+  **審査に出すビルドは、シェルの変更をコミットした作業ツリーで組む**（未コミットの変更があると記録に `dirty` が付き、OTA の採番はその記録を使わずにシェルの更新〔n = 1〕として数える）。
   fastlane の `ios beta` は `npm run sync:store:ios`（iOS のみ同期）を使う。**Android のリリースのビルド（`bundleRelease`・`assembleRelease`）の前は `npm run sync:store:android`（または `npm run sync:store`）を実行する**（`sync:store:ios` だけでは Android の assets は更新されず、`npm run sync` だと全 variant が入ってアプリが大きくなる）。
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
@@ -284,14 +285,15 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     n = 0 はストアの同梱と同じシェル（例 `2.0.6+ota.0.1` は同梱のシェルに variant だけ足した版）。シェルが変わったら n+1・m=0、variant だけなら m+1
   - **番号は `ota-publish.mjs` が自動で決める**。組んだ www のシェルの指紋（`script/lib/shell-hash.mjs`。`vite/`・素材・ririca-assets.json・
     更新ログ・サーバー候補・マップを除く）を、同じストアの版の直前の release の `shell.hash` と比べる。直前が無ければ、ストアのビルドのときの記録
-    `script/store-shell-hashes.json`（`npm run sync:store*` が自動で書く。**コミットする**）と比べ、同じなら n = 0。
+    `script/store-shell-hashes.json`（`npm run sync:store*` が自動で書く。**コミットする**）と比べ、同じなら n = 0（`dirty` の付いた記録は使わない）。
     同じストアの版に新しい形の release が無ければ（古い形だけの場合を含む）、指紋が同梱の記録と同じなら `ota.0.1`、違う・記録が無ければ `ota.1.0` から始める。`--shell`（n を上げる）/ `--variants-only`（m を上げる）で上書きでき、決めた理由は出力に出る
   - 端末は **n が変わったときだけ「アプリを更新しました（2.0.6（更新 3））」**と知らせる。m だけの更新はトーストを出さず、使っている
     フォーク・バージョンが変わったときだけシステムメッセージに控えを残す（2026-12-18 オーナー回答）。利用者に見せる版は「2.0.6（更新 3）」（n = 0 と同梱は「2.0.6」）
   - 古い形 `<ストアの版>+ota.<YYYYMMDD>.<連番>`（2026-12-17 まで）は更新サーバーに残っている。updater は両方を受け付け、**古い形 < 新しい形**として並べる。
     新しい形の版を登録する前に、新しい形を扱える updater をデプロイしておく（ota-publish は古い updater だと止まる）
 - **CHANGELOG.md の書き方**（Plan 0024）: シェルの変更だけを書く。見出しは `### アプリ 2.0.6+ota.<n>`（m は書かない。同じ n を複数のストアの版に
-  配るときは `### アプリ 2.0.6+ota.3 / 2.0.5+ota.4` と並べる）。版名は配信の前に `--dry-run` の出力で確かめ、ずれたら直して組み直す。
+  配るときは `### アプリ 2.0.6+ota.3 / 2.0.5+ota.4` と並べる）。版名は配信の前に `--dry-run` の出力で確かめ、ずれたら直して組み直す
+  （シェルの更新で決めた n の見出しが無ければ、ota-publish はファイルを上げる前に止まる。`--dry-run` は警告と書くべき見出しを出す）。
   ストアの版は `### ストア 2.0.6（…）`。n = 0 の OTA（variant だけ）と、variant の追加・作り直しは書かない
   （ota-publish が直前の release との差分から `script/variant-changelog.json` に自動で足し、`www/changelog-variants.json` として配る。この記録もコミットする）。
   2026-12-17 までの `### OTA <日付の版名>` の項目は書き換えない

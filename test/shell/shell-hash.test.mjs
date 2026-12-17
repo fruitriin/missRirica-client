@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { computeShellHash, storeShellHashFor, updateStoreShellRecord } from '../../script/lib/shell-hash.mjs';
+import { computeShellHash, storeShellHashFor, storeShellHashInfo, updateStoreShellRecord } from '../../script/lib/shell-hash.mjs';
 
 function makeWww(files) {
 	const dir = mkdtempSync(join(tmpdir(), 'shell-hash-'));
@@ -80,7 +80,13 @@ test('同梱のシェルの指紋の記録: プラットフォームごとに残
 	record = updateStoreShellRecord(record, { native: '2.0.6', platforms: ['ios'], hash: 'h2', dirty: true, recordedAt: 't2' });
 	assert.equal(record['2.0.6'].ios.dirty, true);
 	assert.equal(storeShellHashFor(record, '2.0.6'), null);
+	// 未コミットの変更を含む記録（dirty）は、指紋が揃っていても使わない（レビュー M1）
 	record = updateStoreShellRecord(record, { native: '2.0.6', platforms: ['android'], hash: 'h2', recordedAt: 't3' });
+	assert.equal(storeShellHashFor(record, '2.0.6'), null);
+	assert.match(storeShellHashInfo(record, '2.0.6').unusable, /ios.*dirty/);
+	record = updateStoreShellRecord(record, { native: '2.0.6', platforms: ['ios'], hash: 'h2', recordedAt: 't4' });
+	assert.deepEqual(storeShellHashInfo(record, '2.0.6'), { hash: 'h2', unusable: null });
 	assert.equal(storeShellHashFor(record, '2.0.6'), 'h2');
+	assert.deepEqual(storeShellHashInfo(record, '2.0.5'), { hash: null, unusable: null });
 	assert.equal(storeShellHashFor(record, '2.0.5'), null);
 });

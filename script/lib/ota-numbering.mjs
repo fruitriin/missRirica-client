@@ -9,7 +9,8 @@
 //       指紋が同じなら n はそのままで m を +1、違えば n を +1 して m を 0
 //   - 上書き: shell（n を上げる）/ variants（m を上げる）
 
-import { compareOtaVersions, formatOtaVersion, parseOtaVersion } from '../../src/shell/ota-version.js';
+import { compareOtaVersions, formatOtaVersion, parseOtaVersion, shellChangelogKey } from '../../src/shell/ota-version.js';
+import { parseChangelog } from '../../src/shell/changelog.js';
 
 /**
  * 次の版名を決める。
@@ -18,10 +19,11 @@ import { compareOtaVersions, formatOtaVersion, parseOtaVersion } from '../../src
  * @param {{ version: string, shellHash?: string|null }[]} input.releases そのストアの版向けに登録済みの release（順不同。古い形を含む）
  * @param {string} input.shellHash 今回のシェルの指紋
  * @param {string|null} [input.storeShellHash] 同梱のシェルの指紋（ストアのビルドのときの記録。無ければ null）
+ * @param {string|null} [input.storeShellUnusable] 記録はあるが使わなかった理由（dirty など。shell-hash.mjs の storeShellHashInfo）
  * @param {'shell'|'variants'|null} [input.override] 判定の上書き
  * @returns {{ version: string, n: number, m: number, shellChanged: boolean, reason: string, previous: string|null }}
  */
-export function decideNextOtaVersion({ native, releases, shellHash, storeShellHash = null, override = null }) {
+export function decideNextOtaVersion({ native, releases, shellHash, storeShellHash = null, storeShellUnusable = null, override = null }) {
 	const revs = (releases ?? [])
 		.map((r) => ({ release: r, parsed: parseOtaVersion(r?.version) }))
 		.filter(({ parsed }) => parsed != null && parsed.form === 'rev' && parsed.native === native)
@@ -44,7 +46,9 @@ export function decideNextOtaVersion({ native, releases, shellHash, storeShellHa
 			reason = `シェルの指紋がストアの同梱（${native}）と同じです`;
 		} else if (storeShellHash == null) {
 			shellChanged = true;
-			reason = `ストアの同梱（${native}）のシェルの指紋の記録がありません${hasLegacy ? '（古い形の版名から移行します）' : ''}`;
+			reason = storeShellUnusable != null
+				? `${storeShellUnusable}。シェルの更新として数えます`
+				: `ストアの同梱（${native}）のシェルの指紋の記録がありません${hasLegacy ? '（古い形の版名から移行します）' : ''}`;
 		} else {
 			shellChanged = true;
 			reason = `シェルの指紋がストアの同梱（${native}）と違います${hasLegacy ? '（古い形の版名から移行します）' : ''}`;
@@ -84,4 +88,17 @@ export function decideNextOtaVersion({ native, releases, shellHash, storeShellHa
 		m = Math.max(...revs.filter(({ parsed }) => parsed.n === n).map(({ parsed }) => parsed.m)) + 1;
 	}
 	return { version: formatOtaVersion(native, n, m), n, m, shellChanged, reason, previous: latest.release.version };
+}
+
+/**
+ * シェルの更新（n が上がる）の版に、CHANGELOG.md の見出し `### アプリ <ストアの版>+ota.<n>` があるか確かめる（Plan 0024 レビュー M2）。
+ * 複数の版を並べた見出し（`### アプリ 2.0.6+ota.3 / 2.0.5+ota.4`）も当たる。シェルの更新でない版（m だけ・n = 0）は確かめない。
+ * @returns {{ ok: boolean, heading: string|null }} heading は書くべき見出しの例
+ */
+export function checkChangelogHeading(markdown, { version, shellChanged }) {
+	const parsed = parseOtaVersion(version);
+	if (!shellChanged || parsed?.form !== 'rev' || parsed.n === 0) return { ok: true, heading: null };
+	const key = shellChangelogKey(version);
+	const found = parseChangelog(markdown).some((entry) => entry.kind === 'ota' && entry.versions.includes(key));
+	return { ok: found, heading: `### アプリ ${key}` };
 }
