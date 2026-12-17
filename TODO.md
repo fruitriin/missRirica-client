@@ -12,7 +12,7 @@
 | 優先度 | Phase | 計画ファイル | 状態 |
 |---|---|---|---|
 | 高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し・加工・フィーチャー グラフィック・掲載後の追跡） |
-| 高 | - | [0025-notice-frequency.md](.claude/addf/plans/0025-notice-frequency.md) | 実装済み・未配信（2026-12-18。95a1c0d312。2.0.6 のストアの更新で出す。要確認: 古い版〔2.0.2〜2.0.5〕への最後の OTA） |
+| 高 | - | [0025-notice-frequency.md](.claude/addf/plans/0025-notice-frequency.md) | 実装済み・未配信（2026-12-18。95a1c0d312。2.0.6 のストアの更新で出し、公開後に古い版〔2.0.2〜2.0.5〕へ最後の OTA） |
 | 中 | - | [0024-shell-and-variant-versioning.md](.claude/addf/plans/0024-shell-and-variant-versioning.md) | 未着手・要オーナー確認（2026-12-18 起案。版名を `<ストアの版>+ota.<n>.<m>`（n=シェルの更新・m=フォーク・バージョンの更新）にし、m だけの更新では「アプリを更新しました」と案内しない。更新ログも分ける。確認: シェルの版の見せ方・画面の更新の案内・画面の更新ログの作り方） |
 | 中 | - | [0023-squash-ririca-feature-branches.md](.claude/addf/plans/0023-squash-ririca-feature-branches.md) | 未着手・要オーナー確認（2026-12-18 起案。`ririca/*` 26 コミットを機能ごとの 14 本にまとめ、次の全 variant の作り直しで rerere を取り直す。確認: 着手の時期・まとめ方・force push） |
 | 中 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 未着手・要オーナー確認（2026-12-18 書き直し。Sentry の版の不一致を毎日拾い、variant の作り直し・新しい fork の追加・確かめ・OTA の production まで無人で完走させる。最初に完走の障害〔入口 1 本・入力待ちなし・preflight・鍵・段ごとの再開〕を取り除く。前提: Plan 0024。確認: 時刻・作業場所・Slack・2.0 の push・許可のルール） |
