@@ -1,4 +1,4 @@
-// ライブアップデートの公開鍵の指紋（Plan 0017）。ota-keygen / ota-publish と fastlane のガードで同じ計算をする:
+// ライブアップデートの公開鍵の指紋。ota-keygen / ota-publish と fastlane のガードで同じ計算をする:
 // PEM から空白（改行を含む）をすべて取り除いた文字列の sha256（hex）
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';

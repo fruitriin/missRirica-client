@@ -2,6 +2,8 @@
 
 ## 実装状況: 完了（2026-12-01。6要項実装・E2E 済み。今後の課題は末尾参照）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: 末尾の「今後の課題」のうち、トークンの平文での保管（Secure Storage への移行）は**行き先未定**。Riricaメニューへ戻る導線・2 サーバー目の切り替え・IndexedDB の混線は対応済み、standalone 判定の重複は knowhow misskey-standalone-frontend.md に記載済み
+
 owner_feedback: 待ち
 feedback_ask: 要項2「初回のコントリビューション元のリンク表示」が指す画面の特定（項目A-2 の候補から選択。他項目は先行着手可能）
 feedback_since: 2026-12-01

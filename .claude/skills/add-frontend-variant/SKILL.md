@@ -3,9 +3,9 @@ name: add-frontend-variant
 description: 同梱 frontend variant（upstream タグ / fork）を1本追加する手順。新しい fork やバージョンを MissRirica に同梱したいとき、「variant を足して」「○○ fork に対応して」と言われたときに使う。統合（cherry-pick）→ ビルド → 判定テーブル → push → 検証までを、既知の pnpm / git の罠の回避込みで実施する。
 ---
 
-# frontend variant の追加（Plan 0009 の運用手順）
+# frontend variant の追加
 
-12 variant 構築（2026-12-01〜02）で確立した手順。1本あたり、コンフリクトが素直なら 10〜20 分。
+同梱・OTA 配信用の Misskey frontend variant を 1 本追加または再構築する手順。1 本あたり、コンフリクトが素直なら 10〜20 分。
 
 ## 手順
 
@@ -91,13 +91,13 @@ fish script/build-flavor-only.sh <flavor>
 
 ### 4. シェル側の配線
 
-- **シェルのコードは変えない**（Plan 0017 項目 7。variant の追加はデータと素材だけで済ませ、
+- **シェルのコードは変えない**（variant の追加はデータと素材だけで済ませ、
   ライブアップデートで配れる形にする）。`script/variant-rules.json` の `rules` に
   `{ "match": "<version に当てる正規表現>", "variant": "<flavor>" }` を 1 行足す（上から順に評価。
   判別できない fork は行を足さず、`note` か本文に明記する）。起動の仕方が違う fork は `quirks` に印を足す
   （今あるのは `dom-content-loaded`。新しい種類の手当てが要るときだけシェルのコードを変え、それはストア経由になる）
 - `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test`
-- `script/build-all-flavors.sh` の targets に `"<flavor>:<base-ref>"` を追記
+- `script/flavors.json` の `flavors` 配列に `{ "flavor": "<flavor>", "base": "<base-ref>" }`（必要に応じ `nodeVersion` / `notes`）を追記
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認
 - 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）
 
@@ -115,7 +115,7 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 
 - base-* は GitHub の compare リンク用スナップショット
   （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）
-- Plan 0009 の候補表と Progress を更新し、missRirica-client 側（launcher / scripts / Plan / submodule pointer）をコミット
+- `.claude/addf/Progress.md` の日記を更新し、missRirica-client 側（rules / flavors / test / submodule pointer 等）をコミット（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）
 
 ## 注意
 

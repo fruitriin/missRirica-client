@@ -1,4 +1,4 @@
-// リアクション絵文字の画像 URL 解決（Plan 0011）。
+// リアクション絵文字の画像 URL 解決。
 // 通知ペイロードの body.reaction（Unicode 絵文字 or `:name@host:` 形式）から、
 // FCM の通知画像に使える公開 https URL を組み立てる。解決できなければ null（画像なし表示）。
 

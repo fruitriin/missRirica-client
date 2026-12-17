@@ -1,5 +1,5 @@
 /* Misskey 起動後も body 直下に出る要素（システムトースト・OTA 取得中の画面）のスタイル。
-   Riricaメニュー専用の launcher.css は Misskey 起動時に DOM から外す（Plan 0020 Phase 2-B）。
+   Riricaメニュー専用の launcher.css は Misskey 起動時に DOM から外す。
 
    NOTE: 上側セーフエリアは CSS ではなくネイティブ側で解決している
    （ios/App/App/ViewController.swift — WebView を safe area の下から開始し、
@@ -70,7 +70,7 @@
 	opacity: 0.9;
 }
 
-/* 操作のボタン付きのトースト（ライブアップデートの「今すぐ再読み込み」。Plan 0017） */
+/* 操作のボタン付きのトースト（ライブアップデートの「今すぐ再読み込み」） */
 .ririca-system-toast.has-action {
 	pointer-events: auto;
 }

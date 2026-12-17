@@ -221,7 +221,7 @@ function antennaPhrase(a: Record<string, any>, s: NotificationStyle): Phrase {
 /**
  * Misskey の push ペイロードから端末通知のタイトル・本文を組み立てる。
  * 通知（notification）・チャット（newChatMessage）・アンテナ（unreadAntennaNote）を扱い、
- * それ以外は既定文言にする。style（Plan 0011 項目6）の玉突き対応表はどの種類でも同じ:
+ * それ以外は既定文言にする。style の玉突き対応表はどの種類でも同じ:
  * - title='user': タイトル=whoPhrase、本文は detail='full' のときだけ text
  * - title='server'/'self'/'serverSelf'/'app': タイトル=サーバー名など、whoPhrase が本文側へ移る。
  *   detail='full' で「whoPhrase: text」、'name' で whoPhrase、'none' で定型文のみ

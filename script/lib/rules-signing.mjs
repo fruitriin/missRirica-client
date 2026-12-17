@@ -1,4 +1,4 @@
-// variant の判定の規則の署名（Plan 0019）。ota-publish.mjs が署名し、build-shell.mjs が公開鍵をシェル向けの形にする。
+// variant の判定の規則の署名。ota-publish.mjs が署名し、build-shell.mjs が公開鍵をシェル向けの形にする。
 // 確かめる側はシェルの src/shell/rules-signature.js（WebCrypto の RSASSA-PKCS1-v1_5 / SHA-256）
 import { createPublicKey, sign } from 'node:crypto';
 

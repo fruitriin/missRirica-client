@@ -110,6 +110,6 @@ fastlane や Xcode のメジャーアップデートで無効になりうる（�
 - ios/App/fastlane/Fastfile（実装の正）
 - [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md) — `npm run sync` が必要な理由
   （CapApp-SPM の tools version）と iOS ビルドの前提
-- .claude/addf/plans/0007-fastlane-testflight.md
+- .claude/addf/plans/done/0007-fastlane-testflight.md
 - `.claude/skills/asc/SKILL.md` — App Store Connect の状態を asc で確かめる
 - 出典（移植した節）: wasurenainder の `.claude/addf/knowhow/testflight-first-upload-checklist.md`

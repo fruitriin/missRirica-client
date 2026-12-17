@@ -9,7 +9,7 @@ description: >-
 
 # frontend variant の追加・再構築（Antigravity 版）
 
-原本: `.claude/skills/add-frontend-variant/SKILL.md`（Plan 0020 の `script/flavors.json` 移行・`--sourcemaps` オプトイン化と Antigravity 運用向けに最新化・特化）。
+原本: `.claude/skills/add-frontend-variant/SKILL.md`（`script/flavors.json`・`--sourcemaps` オプトイン化と Antigravity 運用向けに最新化・特化）。
 
 1 本あたり、コンフリクトが素直なら 10〜20 分。
 
@@ -88,7 +88,7 @@ fish script/build-flavor-only.sh <flavor>
 
 ### 4. シェル側の配線（データと設定のみ）
 
-- **シェルのコードは変えない**（Plan 0017 項目 7。OTA で配れる形を維持する）。
+- **シェルのコードは変えない**（variant の追加はデータと素材だけで済ませ、OTA で配れる形を維持する）。
 - `script/variant-rules.json` の `rules` に `{ "match": "<version に当てる正規表現>", "variant": "<flavor>" }` を 1 行足す
   （上から順に評価。判別不能な fork は足さず `note` に明記。起動 quirks が必要なら `quirks` に印を足す）。
 - `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test` と `npm run lint` を通す。
@@ -114,7 +114,7 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 
 - `base-*` は GitHub の compare リンク用スナップショット
   （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）。
-- Plan 0009 の候補表と `.claude/addf/Progress.md` を更新し、`missRirica-client` 側の変更をコミットする。
+- `.claude/addf/Progress.md` の日記を更新し、`missRirica-client` 側の変更をコミットする（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）。
 - 利用者への配布はオーナー了承の上で `node script/ota-publish.mjs`（`CLAUDE.repo.md` の「ライブアップデート」参照）。
 
 ## 既存の variant を最新に作り直す（全部まとめて）

@@ -1,7 +1,7 @@
 ---
 title: WebPush→FCM 中継（Cloudflare Workers）の実装知見
 created: 2026-12-01
-last_verified: 2026-12-01
+last_verified: 2026-12-18
 depends_on:
   - file: relay/
   - package: "web-push 3.6.7（Misskey が使う送信側）"
@@ -89,11 +89,29 @@ Plan 0003 で実装した push 中継（`relay/`）で得た知見。
   - 将来: PR misskey-dev/misskey#18123（write:push-subscriptions）マージ後は
     MiAuth 経路でも購読可能になる見込み（ウォッチ）
 
+### アカウント別の通知フィルタ・絵文字解決・文面スタイル（`relay/src/{filter,emoji,style,fcm}.ts`）
+
+- **配送時フィルタ**: FCM の notification ペイロードは OS が直接表示するため、クライアント側ではなく relay の配送時に判定する。
+  - 設定の正は relay の KV（`Subscription.filters` / `style`）。変更は `PATCH /subscriptions/:id`（削除と同じ `X-Delete-Token` で認証）。
+  - `enabled: false` または `types` 外の通知種別は **Misskey へは成功応答を返しつつ FCM 送信をスキップ**する（Misskey 側の購読を壊さず、再オンで即復帰できる）。`readAllNotifications` 等の通知以外のイベントはフィルタ対象外。
+- **リアクション絵文字とアバター画像**:
+  - カスタム絵文字（`:name@.:` / `:name@host:`）は `{instanceUrl}/api/emoji?name=<name>` で URL を解決して KV に 1 日キャッシュ、Unicode 絵文字は twemoji PNG URL を組み立てる（失敗時は画像なしで続行）。
+  - 相手ユーザーのいる通知は `body.user.avatarUrl` を使い、Android は FCM `notification.image`、iOS は NotificationService 拡張（添付画像 + `INSendMessageIntent` による通信通知アバター表示）で反映する。
+- **文面スタイル（3 軸の玉突き対応表）**:
+  - `style.title`（`'user'` / `'server'` / `'self'` / `'serverSelf'` / `'app'`）× `style.detail`（`'full'` / `'name'` / `'none'`）× `style.stripName`（表示名・リアクションから `:code:` を除去）で組み立てる（既定: `{ title: 'user', detail: 'full', stripName: false }`）。
+  - `self` は「自分の名前 [サーバー名]」、`serverSelf` は「[サーバー名] 自分の名前」。`preferShortName: true` なら `/api/meta` の `shortName` を優先する。
+
+  | `title` \ `detail` | `full` | `name` | `none` |
+  |---|---|---|---|
+  | `user`（タイトル = whoPhrase） | 本文 = noteText | 本文 = 空 | 本文 = 空 |
+  | `server` / `self` / `serverSelf`（タイトル = サーバー名 / 自分+サーバー） | 本文 = whoPhrase + noteText | 本文 = whoPhrase | 本文 = 「新しい通知」 |
+  | `app`（タイトル = MissRirica） | 本文 = whoPhrase + noteText | 本文 = whoPhrase | 本文 = 「新しい通知があります」 |
+
 ## プロジェクトへの適用
 
 - 中継の URL・デプロイ・secret 投入手順は `relay/wrangler.jsonc` と CLAUDE.repo.md 参照
-- iOS 配送を解禁するとき: APNs Auth Key を Firebase に登録 → GoogleService-Info.plist 配置 →
-  launcher.js の `getPlatform() !== 'android'` ガードを外す
+- iOS・Android とも本番配送稼働中（iOS は APNs Auth Key を Firebase 登録済み + NotificationService 拡張で画像・アバター対応）
+- 文面変更時の確認は `cd relay && npm run preview:notify` の通知文面シミュレータを使う
 
 ## 注意点・制約
 

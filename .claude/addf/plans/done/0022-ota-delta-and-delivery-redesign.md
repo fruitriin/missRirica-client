@@ -2,6 +2,8 @@
 
 ## 実装状況: 項目 1・2 実装完了、項目 3 は現状維持でクローズ、項目 4 は検証オプトイン準備済み（2026-12-09。残: Opus レビュー・fork 30 本への展開＆OTA 配信はオーナーの次回 variant 再構築と合わせる）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: fork の安定したチャンク名（STABLE_CHUNKS）の全 variant への展開は Plan 0023 に引き継ぎ
+
 owner_feedback: 済
 feedback_ask: （決定済み: 項目 1 OK、項目 2 OK〔他 variant 使用言語の事前取得あり〕、項目 3 は共通領域 1 コピーのため現状維持）
 feedback_since: 2026-12-09
@@ -14,7 +16,7 @@ feedback_since: 2026-12-09
 
 ## 関連 Plan
 
-- [Plan 0023: ririca の機能ブランチをまとめ直す](0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
+- [Plan 0023: ririca の機能ブランチをまとめ直す](../0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
 - [Plan 0020: 非 Misskey コード全体の最適化](0020-codebase-optimization.md) — 同じ時期の最適化。CDN・KV・ファイルの除外はそちら。この Plan は Plan 0020 の Phase 1-A（scripts/・sf2 の除外）と Phase 3（CDN）のあとに進めると効果を測りやすい
 - [Plan 0017: ライブアップデートの自前運用](0017-self-hosted-live-update.md) — 更新サーバーと端末の取得の仕組み
 - [Plan 0019: 同梱に無い fork を初回ログインで取る](0019-first-login-fork-via-ota.md) — 取得中の「準備・取得 NN%」の表示（項目2 で使う）

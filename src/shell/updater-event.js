@@ -1,4 +1,4 @@
-// @capgo/capacitor-updater 9.x のイベントの読み取り（Plan 0019）。
+// @capgo/capacitor-updater 9.x のイベントの読み取り。
 // 9.0.0 から、プラグインはすべてのイベントを 'updaterEvent' 1 本で { type, data } として送る（iOS・Android とも）。
 // 'download' などの個別のイベント名で addListener しても何も届かない
 

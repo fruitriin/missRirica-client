@@ -7,7 +7,7 @@
 
 ## 関連
 
-- [Plan 0013](0013-sentry-error-monitoring.md) — Sentry 導入。項目 4 がソースマップ
+- [Plan 0013](done/0013-sentry-error-monitoring.md) — Sentry 導入。項目 4 がソースマップ
 - 済み（2026-12-03、本 Plan の前段）:
   - 全イベントへのタグ付け（variant・variant_version・server_host・server_version）
   - プロジェクトのスタックトレースのルール `stack.abs_path:**/sentry.js -app -group`

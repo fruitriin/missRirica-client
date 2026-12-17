@@ -18,7 +18,7 @@ Google Play Console に入力する。計画は [Plan 0016](../.claude/addf/plan
 | `tracking/campaigns.md` | 配布するリンク（キャンペーン）の一覧と、計測用のパラメータ |
 | `tracking/metrics.csv` | 週ごとの数字（表示回数・ページ閲覧・ダウンロード・転換率） |
 
-素撮り（加工前のアプリ画面）は `../store/screenshots/` にある。撮り方は Plan 0014 と Plan 0016 を参照する。
+素撮り（加工前のアプリ画面）は `../store/screenshots/` にある。撮り方は Plan 0016 を参照する。
 
 ## スクリーンショットの考え方
 

@@ -17,7 +17,7 @@
 
 # ==== 引数: --base <ref> --flavor <name> =========================
 # 省略時は従来どおり base=upstream/develop・ブランチ名 ririca-main。
-# flavor 指定時は ririca-main-<flavor> を生成する（Plan 0009）
+# flavor 指定時は ririca-main-<flavor> を生成する
 set -g BASE upstream/develop
 set -g FLAVOR ""
 set -l i 1

@@ -1,4 +1,4 @@
-// MissRirica の更新サーバー（Plan 0017。Cloudflare Workers + R2 + KV）。
+// MissRirica の更新サーバー（Cloudflare Workers + R2 + KV）。
 // @capgo/capacitor-updater 9 を手動モードで使い、シェルが自分で問い合わせる。
 //
 // 公開 API（シェルが呼ぶ。CORS は * — 中身は誰に見られても困らない公開物）:

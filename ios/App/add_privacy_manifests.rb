@@ -1,5 +1,5 @@
 # 各ターゲット（App / ShareExtension / NotificationService）に PrivacyInfo.xcprivacy を
-# リソースとして登録する（リリース準備 Plan 0014）。実行: cd ios/App && bundle exec ruby add_privacy_manifests.rb
+# リソースとして登録する。実行: cd ios/App && bundle exec ruby add_privacy_manifests.rb
 # 冪等: 既に登録済みのターゲットは何もしない。
 require 'xcodeproj'
 

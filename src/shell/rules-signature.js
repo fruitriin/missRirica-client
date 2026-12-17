@@ -1,5 +1,5 @@
 /* global TextEncoder */
-// variant の判定の規則（variantRules）の署名を確かめる（Plan 0019）。
+// variant の判定の規則（variantRules）の署名を確かめる。
 // 更新サーバーの /check の応答には署名が無いので、規則だけは ota-publish.mjs が OTA の署名鍵で署名して catalog.signedRules に載せる。
 // シェルは同梱の公開鍵（ririca-assets.json の rulesPublicKey。capacitor.config.json の publicKey を SPKI にしたもの）で確かめ、
 // 通ったときだけ同梱より新しい規則として使う。規則で選べるのは署名済みの版に入っている variant だけなので、

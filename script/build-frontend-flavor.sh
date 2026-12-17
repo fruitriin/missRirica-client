@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# 1 flavor 分の frontend を統合 → ビルド → frontends/<flavor>/ へ退避する（Plan 0009）。
+# 1 flavor 分の frontend を統合 → ビルド → frontends/<flavor>/ へ退避する。
 # 使い方: fish script/build-frontend-flavor.sh <flavor> <base-ref>
 #   例:   fish script/build-frontend-flavor.sh mistems mistems/mistems-main
 #         fish script/build-frontend-flavor.sh 2026.11.1 2026.11.1

@@ -51,7 +51,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   ほかの variant は OTA の版にだけ入れ、使う端末が取りに行く（下の「ライブアップデート」の「同梱を絞る」）。
   **素の `npx cap sync` を使わない**（tools version 修正が当たらず SPM 解決が壊れる）
 - `npm run build` — build:frontend + build:shell の合成
-- frontend variant（Plan 0009）: `fish script/build-all-flavors.sh` が upstream 月次タグ /
+- frontend variant: `fish script/build-all-flavors.sh` が upstream 月次タグ /
   io / mistems の各 flavor を統合（cherry-pick 方式）→ ビルド → `frontends/<flavor>/` へ退避する
   （対象の定義は同スクリプト内。済みの flavor はスキップ）。build:shell は frontends/ の全
   flavor を `www/vite/<flavor>/` に展開し、同梱言語を ja-JP / ja-KS / en-US に間引き、
@@ -67,8 +67,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   ローカル開発ホスト以外は拒否する — dev 専用）。固定テストユーザー（pushtest01）の確保 →
   パスワードログイン → sw/register / unregister までをプロセス内で完結させ、
   **ログインで得たトークンを出力しない**（固定パスワード自体は公開された dev 専用値）。
-  `--show <endpoint>` でサーバー側の購読残存確認もできる（Plan 0008。
-  エージェントは signin まわりの検証にこのスクリプトを使い、トークンを直接扱わないこと）
+  `--show <endpoint>` でサーバー側の購読残存確認もできる
+  （エージェントは signin まわりの検証にこのスクリプトを使い、トークンを直接扱わないこと）
 - シェルの見た目調整など web 側だけの反復は **webview-dev-mode スキル**を使う
   （`node script/dev-server.mjs 4780` + capacitor.config.json の `server.url`。
   ネイティブ再ビルド不要になる。リリース前の解除は fastlane がガードする）
@@ -98,7 +98,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - アセット再生成: `assets/logo.png`（1024px。`assets/icon.png` と同一で、ツールが読むのは logo.png）を
   差し替えて `npx @capacitor/assets generate --iconBackgroundColor '#1f2d23' --splashBackgroundColor '#1f2d23' --splashBackgroundColorDark '#16211a'`
   （2026-12-01 時点 @capacitor/assets 3.x。出力先は ios の Assets.xcassets と android の res。実行後に `npm run sync`）
-- Sentry（組織 `riins-workspace-cp` / プロジェクト `missririca`、Plan 0013）:
+- Sentry（組織 `riins-workspace-cp` / プロジェクト `missririca`）:
   - MCP: `.mcp.json` にホスト型 `https://mcp.sentry.dev/mcp/riins-workspace-cp/missririca`
     （このプロジェクトに限定）を登録してある。認証は OAuth で、**オーナーが Claude Code の
     `/mcp` から sentry を選んでブラウザでログインする**（トークンはファイルに書かない）。
@@ -110,7 +110,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
     （トークンなし）から読む。認証は**オーナーが `npx sentry auth login`（OAuth デバイスフロー）
     で行い**、資格情報は `~/.config/sentry/cli.db` に保存される。CI では環境変数
     `SENTRY_AUTH_TOKEN`（組織トークン `sntrys_...`）で渡す。`.sentryclirc` にトークンを書かない
-  - variant のソースマップ（Plan 0013 項目 4。スタックが `packages/frontend/src/...` の行で読める）:
+  - variant のソースマップ（スタックが `packages/frontend/src/...` の行で読める）:
     1. variant のビルド（`build-frontend-flavor.sh` / `build-flavor-only.sh`）が
        `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 69bda8c18a。
        このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
@@ -169,7 +169,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 
-## TestFlight 配布（fastlane — Plan 0007）
+## TestFlight 配布（fastlane）
 
 - 場所: `ios/App/`（Gemfile と `fastlane/`）。Ruby は mise の ruby + bundler を使い、
   gem はリポジトリ内 `ios/App/vendor/` に閉じる（`.bundle/config` は git 管理外のため、
@@ -178,13 +178,13 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   `fastlane/.env.example` を `.env` にコピーして App Store Connect API キー
   （key id / issuer id / .p8 パス）を記入する。`.env` と `.p8` はコミット禁止（.gitignore / .claudeignore 対象）
 - 実行: `npm run build` 済みの状態で `cd ios/App && bundle exec fastlane ios beta`
-  - **ShareExtension（Plan 0012 Phase B）**: ポータル登録（App Group
+  - **ShareExtension**: ポータル登録（App Group
     `group.space.riinswork.missririca` と App ID `space.riinswork.missririca.share`、
     両 App ID への Group 割当）とレーンの拡張署名（sigh 2本 + provisioningProfiles
     マッピング）は 2026-12-02 に対応済みで、**toggle_share_extension.rb による一時除外は
     不要になった**（スクリプト自体は切り分け用に残置。off のままの pbxproj /
     App.entitlements はコミットしない、は従来どおり）
-  - **NotificationService（通知サービス拡張、Plan 0011 項目5）**: Bundle ID
+  - **NotificationService（通知サービス拡張）**: Bundle ID
     `space.riinswork.missririca.nse`。レーンは拡張用プロファイルも sigh で取り、export に
     マッピングする。本体は通信通知の権限（`com.apple.developer.usernotifications.communication`）と
     Info.plist の `NSUserActivityTypes: INSendMessageIntent` を持つ。ターゲットは
@@ -193,22 +193,20 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   - **リリース前チェック**: `capacitor.config.json` に開発用の `server` ブロック
     （webview-dev-mode スキル参照）が残っていないこと。残っているとレーンが
     `ensure_no_dev_server_url` ガードで中断する（解除手順もスキルに記載）
-  - レーンの処理順: www/ の存在チェック → server.url ガード → ASC 認証と TestFlight 最新ビルド番号 +1 の採番 →
-    `npm run sync` → sigh で App Store 用プロファイル取得 → Release を Archive し、
+  - レーンの処理順: www/ の存在チェック → server.url ガード → 本番 OTA 鍵ガード → ASC 認証と TestFlight 最新ビルド番号 +1 の採番 →
+    `npm run sync:store:ios` → sigh で App Store 用プロファイル取得 → Release を Archive し、
     キーチェーンの Apple Distribution 証明書 + sigh のプロファイルで export（match 不使用。
     クラウド署名は API キーにアクセス権が無く使わない）→
     ipa の aps-environment が production かを検証 → TestFlight へアップロード
   - アップロード後の処理完了は待たない。配布状況は App Store Connect で確認する
   - 前提: キーチェーンに有効なチーム 4Z474DZ677 の「Apple Distribution」の証明書があること
-  - 実績: 2026-12-01 にビルド 2.0.0 (1) のアップロードまで通過（経路は実証済み。
-    2回目実行のビルド番号インクリメントは未検証）
-- バージョン: MARKETING_VERSION は 2.0.0（既存ストアアプリのアップデートのため、公開済みの
+- バージョン: MARKETING_VERSION は `package.json` の `version` と合わせる（2.0.x。既存ストアアプリのアップデートのため、公開済みの
   1.5.x より大きい版が必要）。ビルド番号（CURRENT_PROJECT_VERSION）はレーンが xcargs 経由で
   自動採番するので手で上げない
 - 暗号化申告: Info.plist に `ITSAppUsesNonExemptEncryption = NO` を設定済み（根拠は「標準の
   HTTPS/TLS のみで独自暗号の実装なし」。ATS の平文例外は localhost 系の開発用に限る）
 
-## URL スキーマ（Plan 0012 Phase A）
+## URL スキーマ
 
 - `missririca://share?text=<本文>&url=<URL>&title=<題>&account=<entryId>` — 投稿画面を開く。
   text / url / title は Misskey 本家の `/share` ページへそのまま渡す（本文に連結表示される）。
@@ -218,7 +216,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   ACTION_VIEW に変換して Capacitor の appUrlOpen / launchUrl に乗せる
 - シミュレータでの手動テスト: `xcrun simctl openurl booted 'missririca://share?text=hello'`、
   Android は `adb shell am start -a android.intent.action.VIEW -d 'missririca://share?text=hello'`
-- iOS の共有シート掲載（Share Extension）は Phase B（未実装。Plan 0012 参照）
+- iOS の共有シート掲載（Share Extension）は実装済み（テキスト・URL・画像・動画共有に対応。App Group 経由で本体へ受け渡し）
 - `missririca://notification?id=&ririca_sub=&ririca_account=&ririca_open=&payload=` — 通知のタップ（2026-12-04）。
   Android の MainActivity が FCM の通知タップの intent をこの形に変換する（iOS は FirebaseMessaging の
   notificationActionPerformed で同じ data を受ける）。シェルは受け取ったアカウント（購読 id → 台帳 id →
@@ -227,7 +225,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   シミュレータでは `xcrun simctl push <UDID> space.riinswork.missririca <payload.json>`（最上位に
   `payload`・`ririca_*`・`gcm.message_id`）を送ってバナーをタップする
 
-## 実機での診断（Web インスペクタなしで原因を探る。Plan 0013）
+## 実機での診断（Web インスペクタなしで原因を探る）
 
 - **3 本指で 800ms 長押し**: 診断の表示を出す。今のパス、画面中央の最前面の要素、body 末尾の要素、
   直近の JS エラーと unhandledrejection（8 件）、入力イベントの記録（touch / pointer / click の直近 24 件）。
@@ -255,14 +253,14 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   違い、上書きインストールできない（INSTALL_FAILED_UPDATE_INCOMPATIBLE）。入れ替えには
   アンインストールが必要で、アプリ内のデータ（アカウント台帳など）は消える
 - Play 本提出には targetSdk 36 以上が必要（2026-08-31 以降の要件）。2026-12-03 に Capacitor 9
-  （targetSdk/compileSdk 37・minSdk 26・AGP 9・Gradle 9.8.2）へ更新して満たした（Plan 0014）。
+  （targetSdk/compileSdk 37・minSdk 26・AGP 9・Gradle 9.8.2）へ更新して満たした。
   Capacitor 9 の注意: iOS は SwiftUI 起動（App.swift が WebView の位置と帯 ThemeBand を持つ。UIKit の
   制約では配置できない）、Android は SystemBars の insetsHandling を disable にして MainActivity で
   セーフエリアを処理、`npx cap migrate` の Gradle wrapper 更新は JAVA_HOME が無いと失敗するので手で
   `./gradlew wrapper --gradle-version <版>`。リリース版は R8（コード圧縮）が既定で有効。versionCode は 20000 から 2.0 系を開始
 - APK 実測: 12 variant 同梱で約 125MB（www 380MB が圧縮でこのサイズ）。2.0.4 からは 3 variant だけを同梱する（www 984MB → 182MB、2026-12-07）
 
-## ライブアップデート（Plan 0017。@capgo/capacitor-updater 9.0.1 の自前運用）
+## ライブアップデート（@capgo/capacitor-updater 9.0.1 の自前運用）
 
 ネイティブのコードが変わらない更新（シェルの JS・CSS・画像、frontend variant の追加・更新）は、ストアを通さずに配る。
 更新サーバーは `updater/`（Cloudflare Workers + R2 + KV。push 中継とは別の Worker）、配信は `script/ota-publish.mjs`。
@@ -280,8 +278,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Sentry の release は `missririca@<版名>`（ririca-assets.json の shellVersion が版名になる）
 - **鍵**: `node script/ota-keygen.mjs <リポジトリの外のディレクトリ> --key-id <名前>` で作る（秘密鍵・AES の鍵はコミットしない。
   本番の鍵は 1Password などに保管）。公開鍵は capacitor.config.json の `plugins.CapacitorUpdater.publicKey`。
-  本番の鍵の指紋（keygen が表示する）は `script/ota-release-keys.json` に足す。
-  **今入っているのは開発用の鍵**で、本番の鍵に差し替えるまで本番の更新は受け付けない（Plan 0017「最初のリリースでまとめてやること」）
+  本番の鍵の指紋（keygen が表示する）は `script/ota-release-keys.json` に登録し、本番用の公開鍵を設定済みで稼働中
 - **鍵のガード**: fastlane のレーン（`ensure_release_ota_public_key`）は、capacitor.config.json の publicKey の指紋が
   `script/ota-release-keys.json` に無ければ止まる（**開発用の鍵のままでは TestFlight に上げられない**）。
   `ota-publish.mjs` は鍵のディレクトリの公開鍵と capacitor.config.json の publicKey が違えば止まり、`--remote` では
@@ -332,7 +329,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 端末の動き: 起動時と前面に戻ったときに確認（応答を得てから 1 時間は確かめない）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
   取得した版はアプリが裏に回ったときに切り替わる（Misskey の画面では「今すぐ再読み込み」も出す）。
   端末が使う variant（台帳のアカウント・30 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
-- **同梱に無い fork を初回ログインで選ぶ**（Plan 0019）: variant の判定の規則は、`ota-publish.mjs` が OTA の署名鍵で署名して
+- **同梱に無い fork を初回ログインで選ぶ**: variant の判定の規則は、`ota-publish.mjs` が OTA の署名鍵で署名して
   catalog の `signedRules`（`{ keyId, body, sig }`。RSASSA-PKCS1-v1_5 / SHA-256）に載せる。シェルは ririca-assets.json の
   `rulesPublicKey`（build-shell が capacitor.config.json の publicKey を SPKI にしたもの）で確かめ、通ったときだけ今の版より新しい規則として使う
   （`src/shell/rules-signature.js`。確かめられなければ今の版の規則）。Riricaメニューを出したときと、ログインの判定の前（最大 5 秒待つ）に

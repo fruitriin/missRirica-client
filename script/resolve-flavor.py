@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Plan 0009: 旧タグベースへの ririca/* cherry-pick で出る既知コンフリクトを
+# 旧タグベースへの ririca/* cherry-pick で出る既知コンフリクトを
 # パターン解決する補助。misskey/ 内で、コンフリクト状態のときに呼ぶ。
 # 使い方: python3 ../script/resolve-flavor.py <store-compliance|token-signin>
 import re

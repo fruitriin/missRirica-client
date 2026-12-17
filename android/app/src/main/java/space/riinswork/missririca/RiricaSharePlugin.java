@@ -25,7 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * MainActivity が共有インテントから退避したペイロードをシェル（JS）へ渡す
- * ローカルプラグイン（Plan 0012 Phase B）。iOS 版は App/RiricaSharePlugin.swift。
+ * ローカルプラグイン。iOS 版は App/RiricaSharePlugin.swift。
  * 形式: SharedPreferences("ririca-share") の "pendingShare" に JSON
  *   { text?, url?, title?, images?: [ファイル名] }、実体は filesDir/share-inbox/。
  */

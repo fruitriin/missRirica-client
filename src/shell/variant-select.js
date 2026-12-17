@@ -1,4 +1,4 @@
-// frontend variant の選び方（Plan 0009・Plan 0017 項目 7）。
+// frontend variant の選び方。
 // 判定の表（どの版の文字列にどの variant を当てるか）はコードに持たず、ririca-assets.json の
 // variantRules（元は script/variant-rules.json）から受け取る。fork を足すときは表に行を足すだけで済む。
 // launcher.js と、node のテスト（test/shell/）の両方から読む

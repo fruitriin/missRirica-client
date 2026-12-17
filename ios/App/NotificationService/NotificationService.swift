@@ -5,7 +5,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 
-/// 通知サービス拡張（Plan 0011 項目5 / Plan 0020 Phase 1-C 最適化）。
+/// 通知サービス拡張。
 /// relay（FCM）が APNs ペイロードの最上位に載せる ririca_* キーを読んで、通知を次の2点で組み直す:
 /// 1. ririca_image（リアクション絵文字・アバター）を添付画像にする
 /// 2. ririca_sender_*（送り主の名前・アバター）で通信通知（Communication Notification）にし、

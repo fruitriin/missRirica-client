@@ -1,6 +1,6 @@
 #!/usr/bin/env fish
 # 統合済みの ririca-main-<flavor> ブランチをビルドして frontends/<flavor>/ へ退避する
-# （統合はやり直さない — 手動解決したブランチ向け。Plan 0009）。
+# （統合はやり直さない — 手動解決したブランチ向け）。
 # 使い方: fish script/build-flavor-only.sh <flavor> [<flavor>...]
 
 set -l root (pwd)

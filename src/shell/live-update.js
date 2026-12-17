@@ -1,4 +1,4 @@
-// ライブアップデート（Plan 0017）。@capgo/capacitor-updater 9 を手動モードで使い、
+// ライブアップデート。@capgo/capacitor-updater 9 を手動モードで使い、
 // 更新サーバー（updater/。ririca-assets.json の updater.url）に自分で問い合わせる。
 //
 // 流れ:
@@ -65,8 +65,8 @@ const CHANNEL_KEY = 'ririca:otaChannel'; // 'beta' にすると beta の版も�
 const PENDING_RESET_KEY = 'ririca:otaPendingReset'; // 取り下げで戻す先が無いとき、裏に回ったら同梱へ戻す
 const FAILED_KEY = 'ririca:otaFailed'; // 起動に失敗して前の版へ戻された版 [{ version, count, at }]（期限まで取り直さない。2.0.3 までは版名の配列）
 const STORE_KEY = 'ririca:storeLatest'; // { platform, version, url } … 最後の /check の store（無ければ消す）
-const CATALOG_AT_KEY = 'ririca:otaCatalogAt'; // 最後に /check の応答を得た時刻（ms。catalog の新しさの目安。Plan 0019）
-const RULES_KEY = 'ririca:otaVerifiedRules'; // { version, rules } … 署名を確かめた最新の判定の規則（Plan 0019）
+const CATALOG_AT_KEY = 'ririca:otaCatalogAt'; // 最後に /check の応答を得た時刻（ms。catalog の新しさの目安）
+const RULES_KEY = 'ririca:otaVerifiedRules'; // { version, rules } … 署名を確かめた最新の判定の規則
 const DOWNLOADS_KEY = 'ririca:otaDownloads'; // [{ version, variants, id, at }] … 取得の記録（取得済みの版の中身の variant を知るため。2.0.4）
 const OTA_LOG_KEY = 'ririca:otaLog'; // 直近 30 件の OTA の記録（パンくずの控え。前のページの分も報告に付けるため。2.0.4）
 const REPORTED_KEY = 'ririca:otaReported'; // { '<段階>|<版>|<分類>': 送った時刻 } … 同じ失敗を 24 時間に 1 回だけ送る（2.0.4）
@@ -93,7 +93,7 @@ function writeJson(key, value) {
 let deps = null; // { assets, toast, isMisskeyScreen, loadAccounts, onStoreInfo, otaBreadcrumb, otaFailure }
 let checking = null;
 let checkCall = null; // 問い合わせ中の /check（同時に 2 本出さない）
-// OTA の取得（download）を 1 本ずつに並べる（起動時の裏での更新と、起動を止めての variant の取得が重ならないように。Plan 0019）
+// OTA の取得（download）を 1 本ずつに並べる（起動時の裏での更新と、起動を止めての variant の取得が重ならないように）
 let downloadQueue = Promise.resolve();
 // 取得の順番待ち・取得中の数と、取得中の版名。0 でない間は片付けで何も消さない（Android の delete() は同じ版名の取得を取り消すため。2026-12-10）
 let downloadsInFlight = 0;
@@ -365,7 +365,7 @@ export function serverCatalog() {
 }
 
 /**
- * /check の catalog.signedRules の署名を確かめ、通れば保存する（Plan 0019）。確かめられなければ前に保存したものを残す
+ * /check の catalog.signedRules の署名を確かめ、通れば保存する。確かめられなければ前に保存したものを残す
  * （署名の無い版・crypto.subtle の無い環境では、同梱の規則のまま動く）
  */
 async function saveVerifiedRules(version, signed) {
@@ -379,7 +379,7 @@ async function saveVerifiedRules(version, signed) {
 }
 
 /**
- * variant の判定に使う規則。署名を確かめた最新の規則があればそれ、無ければ同梱（今の版）の規則（Plan 0019）。
+ * variant の判定に使う規則。署名を確かめた最新の規則があればそれ、無ければ同梱（今の版）の規則。
  * 署名済みの規則は今の版より新しい版のものなので、ストア版を出したあとに足した fork も、その版を取る前に見分けられる
  */
 export function variantRules() {
@@ -504,7 +504,7 @@ export async function storeUpdate() {
 /** 版を取得する（シェル＋variants）。成功したら BundleInfo を返す */
 /**
  * 版を取得する（/manifest → download()）。取得は 1 本ずつ（withDownloadLock）。
- * onProgress には { phase: 'prepare' } → { phase: 'download', percent, linear } を渡す（取得中の表示用。Plan 0019）。
+ * onProgress には { phase: 'prepare' } → { phase: 'download', percent, linear } を渡す（取得中の表示用）。
  * manifest を受け取った時点で { phase: 'download', percent: 0, bytes, files, linear } を 1 回渡す。
  * linear は percent を線形の割合として読めるか（ota-state.js の progressIsLinear・downloadStageOf）
  */
@@ -919,7 +919,7 @@ export async function fetchMissingVariant(name, onProgress) {
 }
 
 /**
- * 手元にない言語データを、その言語を足した版を裏で取得する（Plan 0022 項目 2。2026-12-10 から起動を待たせない）。
+ * 手元にない言語データを、その言語を足した版を裏で取得する（起動を待たせない）。
  * 呼ぶ側は代わりの言語で開く。戻り値と進み具合は fetchMissingVariant と同じ
  * @returns {Promise<{ ok: true, bundle: object } | { ok: false }>}
  */

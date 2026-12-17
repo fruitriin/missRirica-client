@@ -2,6 +2,8 @@
 
 ## 実装状況: 大部分実装済み（2026-12-02）— Sentry プロジェクト作成（riins-workspace-cp / missririca、Capacitor、エラー監視のみ、IP を保存しない設定オン）、シェルへの @sentry/capacitor 4.6.0 組み込み（オプトイン・既定オフ・スクラブ）、バージョン不一致の警告送信まで実装し、Web と iOS 実機からの受信を確認。残: 3本指診断のドキュメント化、レーンの release 作成（任意）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: なし（ソースマップと 3 本指の診断の文書化は済み。スタックの見せ方の残りは Plan 0015）
+
 ### 2026-12-02 の実装メモ
 - SDK は `src/shell-sentry/entry.js` を build-shell が esbuild で `www/sentry.js` にまとめ、
   launcher.js が「エラー報告」オンのときだけ動的 import する（オフなら読み込みもしない）

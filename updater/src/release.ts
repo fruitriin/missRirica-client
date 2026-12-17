@@ -155,7 +155,7 @@ export function selectVariants(release: Release, requested: unknown): string[] {
 }
 
 /**
- * /manifest で連結する断片を決める（Plan 0022 項目 2）。
+ * /manifest で連結する断片を決める。
  * - requestedLangs が未指定・空のときは従来の全言語入り断片を返す（2.0.2・2.0.3 シェルとの後方互換）
  * - requestedLangs が指定され、variant に langParts があるときは共通断片＋要求言語だけを返す
  *   （要求言語が 1 つも一致しないときは ja-JP → en-US → 先頭言語にフォールバックし、0 言語を防ぐ）

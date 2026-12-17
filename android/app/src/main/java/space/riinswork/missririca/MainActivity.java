@@ -65,7 +65,7 @@ public class MainActivity extends BridgeActivity {
 			getWindow().setNavigationBarColor(Color.TRANSPARENT);
 		}
 		applySafeAreaInsets();
-		// アプリ版または Capgo OTA バンドル切替時に WebView の HTTP キャッシュだけを掃除する（Plan 0022 項目 1）
+		// アプリ版または Capgo OTA バンドル切替時に WebView の HTTP キャッシュだけを掃除する
 		purgeWebCacheIfEpochChanged(bridge != null ? bridge.getWebView() : null);
 		// SystemBars は load 時に端末のテーマで塗る処理をメインスレッドへ post する。その後に塗る
 		getWindow().getDecorView().post(() -> applyThemeColor(themeColor));
@@ -88,7 +88,7 @@ public class MainActivity extends BridgeActivity {
 
 	/**
 	 * アプリ版または Capgo OTA バンドルのパスが変わったときに、WebView の HTTP キャッシュ（RAM・ディスク）
-	 * だけを掃除する（Plan 0022 項目 1）。localStorage / IndexedDB / Cookie は消さない。
+	 * だけを掃除する。localStorage / IndexedDB / Cookie は消さない。
 	 */
 	private void purgeWebCacheIfEpochChanged(WebView webView) {
 		if (webView == null) return;
@@ -216,7 +216,7 @@ public class MainActivity extends BridgeActivity {
 
 	/**
 	 * 共有シート（ACTION_SEND / ACTION_SEND_MULTIPLE）を missririca://share の
-	 * ACTION_VIEW に変換する（Plan 0012 / Plan 0020 Phase 1-C: ファイルコピーをバックグラウンド化して ANR 防止）。
+	 * ACTION_VIEW に変換する（ファイルコピーをバックグラウンド化して ANR 防止）。
 	 * テキストのみの共有はその場で同期変換し、画像・動画を含む共有はバックグラウンドスレッドで
 	 * filesDir/share-inbox/ へ退避したあとに missririca://share の ACTION_VIEW を渡す。
 	 */

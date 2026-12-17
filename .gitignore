@@ -8,7 +8,7 @@ dist/
 # シェルの組み立て成果物（script/build-shell.mjs が www/ を生成する）
 www/
 
-# fastlane（Plan 0007）— 機密と生成物はコミットしない
+# fastlane — 機密と生成物はコミットしない
 ios/App/fastlane/.env*
 !ios/App/fastlane/.env.example
 ios/App/fastlane/report.xml
@@ -43,11 +43,11 @@ CLAUDE.local.md
 .claude/addf/dashboard/
 # --- /ADDF Framework ---
 frontends/
-# Sentry に上げる variant のソースマップ（build-shell が生成。アプリには同梱しない。Plan 0013 項目 4）
+# Sentry に上げる variant のソースマップ（build-shell が生成。アプリには同梱しない）
 sourcemaps/
 android/key.properties
 frontends.bak/
-# ライブアップデートの配信の作業場所（script/ota-publish.mjs。組んだ www と署名の覚え。Plan 0017）
+# ライブアップデートの配信の作業場所（script/ota-publish.mjs。組んだ www と署名の覚え）
 .ota/
 
 # Playwright MCP の作業ログ・スクリーンショット（検証用。コミットしない）

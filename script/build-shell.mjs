@@ -1,4 +1,4 @@
-// www/（Capacitor の webDir）を組み立てる（Plan 0009: マルチ frontend variant 対応）。
+// www/（Capacitor の webDir）を組み立てる（マルチ frontend variant 対応）。
 // 前提: frontends/<flavor>/{_frontend_vite_, meta.json} が script/build-all-flavors.sh で
 //       1 つ以上生成済みであること。
 // 手順:
@@ -30,7 +30,7 @@ const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
 const frontendsDir = join(repoRoot, 'frontends');
 
-// 引数（すべて省略可。ライブアップデートの配信 script/ota-publish.mjs が使う。Plan 0017）:
+// 引数（すべて省略可。ライブアップデートの配信 script/ota-publish.mjs が使う）:
 //   --out <dir>              組み立て先（既定 www/）
 //   --variants <a,b,...>     入れる variant を絞る（既定は frontends/ の全部。環境変数 RIRICA_BUNDLE_VARIANTS でも指定できる。
 //                            ストアの版に入れる variant を減らすときに使う）
@@ -63,7 +63,7 @@ const storeVariants = storeBundle
 const onlyVariants = (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
 const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://ririca.riinswork.space';
-// Sentry に上げるソースマップの置き場（Plan 0013 項目 4。www には入れない。git 管理外）
+// Sentry に上げるソースマップの置き場（www には入れない。git 管理外）
 const sourcemapsDir = cli['sourcemaps-dir'] != null
 	? resolve(cli['sourcemaps-dir'])
 	: hasCustomOut
@@ -191,7 +191,7 @@ for (const name of flavorNames) {
 }
 
 const shellVersion = cli['shell-version'] ?? JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
-// variant の判定の表（Plan 0017 項目 7）。シェルのコードではなくデータとして ririca-assets.json に載せる
+// variant の判定の表。シェルのコードではなくデータとして ririca-assets.json に載せる
 const variantRules = JSON.parse(readFileSync(join(repoRoot, 'script', 'variant-rules.json'), 'utf-8'));
 
 const noMacJunk = (src) => !isMacJunkName(basename(src));
@@ -251,7 +251,7 @@ cpSync(shellSrc, wwwDir, {
 // チェンジログ（Riricaメニューの「システムメッセージ」タブで見せる。src/shell/changelog.js）
 writeFileSync(join(wwwDir, 'changelog.json'), JSON.stringify(parseChangelog(readFileSync(join(repoRoot, 'CHANGELOG.md'), 'utf-8'))));
 
-// Sentry の SDK（Plan 0013）: launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
+// Sentry の SDK: launcher.js はエラー報告がオンのときだけ /sentry.js を動的 import する
 await esbuild.build({
 	entryPoints: [join(repoRoot, 'src', 'shell-sentry', 'entry.js')],
 	outfile: join(wwwDir, 'sentry.js'),
@@ -265,7 +265,7 @@ await esbuild.build({
 	logLevel: 'warning',
 });
 
-// シェル本体（launcher.js と配下のモジュール群）を esbuild で 1 本にまとめて圧縮する（Plan 0020 Phase 2-B）。
+// シェル本体（launcher.js と配下のモジュール群）を esbuild で 1 本にまとめて圧縮する。
 // 27 本の HTTP モジュール取得を 1 本にし、live-update.js 経由の store-update.js 二重評価も根本解消する。
 // keepNames: true により Sentry の SHELL_FETCH_FN_RE（nativeFetch / originalFetch / nativeGetJson）とスタック可読性を保つ
 await esbuild.build({
@@ -614,7 +614,7 @@ const defaultFlavor = (typeof pinnedDefault === 'string' && flavorNames.includes
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	shellVersion,
-	// 更新サーバー（Plan 0017）。シェルはここに問い合わせる
+	// 更新サーバー。シェルはここに問い合わせる
 	updater: { url: UPDATER_URL },
 	default: defaultFlavor,
 	// 版の規則（match）の後ろに、リポジトリの規則（repository・version。match を持たない行）を足す。
@@ -623,7 +623,7 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 		...variantRules.rules.map(({ match, variant }) => ({ match, variant })),
 		...(variantRules.repositoryRules ?? []).map(({ repository, version, variant, first }) => ({ repository, ...(version != null ? { version } : {}), variant, ...(first === true ? { first } : {}) })),
 	],
-	// /check で届く新しい規則の署名を確かめる公開鍵（Plan 0019。OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
+	// /check で届く新しい規則の署名を確かめる公開鍵（OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
 	...(rulesPublicKey != null ? { rulesPublicKey } : {}),
 	variants,
 }, null, '\t'));

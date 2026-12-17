@@ -34,9 +34,9 @@ end
 # 前の flavor の成果物を消してから組む（vite は emptyOutDir: false のため）
 rm -rf built/_frontend_vite_ built/_sourcemaps_
 
-# Plan 0022 項目 4（検証用オプトイン）: RIRICA_FRONTEND_ONLY_BUILD=1 で backend を省いた frontend のみビルドを試せる。
+# 検証用オプトイン: RIRICA_FRONTEND_ONLY_BUILD=1 で backend を省いた frontend のみビルドを試せる。
 # 全 31 本での成果物一致が確認できるまでは既定で従来の `pnpm build` を使う
-# FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す（Plan 0013 項目 4）
+# FRONTEND_SOURCEMAP=hidden: Sentry 用のマップも出す
 set -l build_ok 0
 if test "$RIRICA_FRONTEND_ONLY_BUILD" = "1"
     env $node_env FRONTEND_SOURCEMAP=hidden pnpm build-pre; and env $node_env FRONTEND_SOURCEMAP=hidden pnpm --filter ./packages/frontend... build; and set build_ok 1

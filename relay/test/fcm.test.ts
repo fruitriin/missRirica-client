@@ -32,7 +32,7 @@ describe('buildNotification', () => {
 	});
 });
 
-describe('buildNotification + style（Plan 0011 項目6 の玉突き対応表）', () => {
+describe('buildNotification + style（玉突き対応表）', () => {
 	const mention = wrap({ type: 'mention', user: { name: 'リン:cat_can::neko@host:', username: 'riin' }, note: { text: 'こんにちは' } });
 
 	it('title=user + detail=name は本文を出さない', () => {

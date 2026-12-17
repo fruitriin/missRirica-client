@@ -1,4 +1,4 @@
-// ライブアップデート（Plan 0017）の配信と運用。更新サーバーは updater/（Cloudflare Workers + R2 + KV）。
+// ライブアップデートの配信と運用。更新サーバーは updater/（Cloudflare Workers + R2 + KV）。
 //
 // 使い方（共通: --local は wrangler dev の http://localhost:8787、--remote は本番、--server <URL> で任意。
 //         管理 API のトークンは環境変数 OTA_ADMIN_TOKEN、無ければ ~/.keystores/missririca-ota/admin-token を読む）
@@ -435,7 +435,7 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		catalog: {
 			default: assets.default,
 			variantRules: assets.variantRules,
-			// 規則の署名（Plan 0019）。/check の応答は署名されないので、シェルはこの署名が通ったときだけ同梱より新しい規則として使う
+			// 規則の署名。/check の応答は署名されないので、シェルはこの署名が通ったときだけ同梱より新しい規則として使う
 			...(keys.privateKey == null ? {} : { signedRules: signRules(assets.variantRules, keys.privateKey, keys.keyId) }),
 			variants: Object.fromEntries(variantNames.map((name) => [name, assets.variants[name].version])),
 		},

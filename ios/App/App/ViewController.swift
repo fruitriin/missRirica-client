@@ -76,7 +76,7 @@ class ViewController: CAPBridgeViewController {
 	}
 
 	/// アプリ版または Capgo OTA バンドルのパスが変わったときに、WKWebView の HTTP キャッシュ（メモリ・ディスク）だけを掃除する。
-	/// Plan 0022 項目 1（安定チャンク名）で同一 URL の中身が更新された際に古い JS が残るのを防ぐ。
+	/// 安定チャンク名で同一 URL の中身が更新された際に古い JS が残るのを防ぐ。
 	/// localStorage / IndexedDB / Cookie は消さない。
 	private func purgeWebCacheIfEpochChanged(reloadAfterPurge: Bool) {
 		let epoch = currentCacheEpoch()

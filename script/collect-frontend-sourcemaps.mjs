@@ -1,4 +1,4 @@
-// variant のビルド直後に、Sentry に上げるソースマップを取り出す（Plan 0013 項目 4）。
+// variant のビルド直後に、Sentry に上げるソースマップを取り出す。
 // 使い方（build-frontend-flavor.sh / build-flavor-only.sh が pnpm build の直後に呼ぶ）:
 //   misskey/packages/frontend/node_modules/.bin/tsx script/collect-frontend-sourcemaps.mjs <misskeyDir> <outDir>
 // 前提: FRONTEND_SOURCEMAP=hidden でビルドしてあること（fork ririca/standalone-frontend の vite 設定。

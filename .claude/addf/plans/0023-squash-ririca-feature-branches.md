@@ -11,8 +11,8 @@ feedback_since: 2026-12-18
 
 ## 関連 Plan
 
-- [Plan 0009: マルチ frontend 同梱](0009-multi-frontend-variants.md) — variant の統合（cherry-pick 方式）とビルドの仕組みの元
-- [Plan 0022: OTA の差分を小さくする](0022-ota-delta-and-delivery-redesign.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
+- [Plan 0009: マルチ frontend 同梱](done/0009-multi-frontend-variants.md) — variant の統合（cherry-pick 方式）とビルドの仕組みの元
+- [Plan 0022: OTA の差分を小さくする](done/0022-ota-delta-and-delivery-redesign.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
 
 ## 目的
 

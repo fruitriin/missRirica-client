@@ -3,7 +3,7 @@ title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest �
 created: 2026-12-04
 last_verified: 2026-12-16
 depends_on:
-  - file: .claude/addf/plans/0017-self-hosted-live-update.md
+  - file: .claude/addf/plans/done/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
   - file: updater/src/index.ts
   - file: script/ota-publish.mjs
@@ -145,6 +145,6 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - 試験用のエミュレータを選ぶときは `adb emu avd name` で AVD 名を確かめる（ほかのプロジェクトの AVD が動いていることがある）
 
 ## 参照
-- [Plan 0017](../plans/0017-self-hosted-live-update.md) の「スパイクの結果（2026-12-04）」と「本実装（2026-12-04）」
+- [Plan 0017](../plans/done/0017-self-hosted-live-update.md) の「スパイクの結果（2026-12-04）」と「本実装（2026-12-04）」
 - 運用の手順は CLAUDE.repo.md の「ライブアップデート」、Capgo への提案の下書きは docs/upstream/capgo-disk-check.md
 - [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md)（sync と SPM の扱い）

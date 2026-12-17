@@ -1,4 +1,4 @@
-// build-shell.mjs・ota-publish.mjs・stub-vendor-emoji-assets.mjs が共有する同梱判定（Plan 0020 Phase 1-A）。
+// build-shell.mjs・ota-publish.mjs・stub-vendor-emoji-assets.mjs が共有する同梱判定。
 // 副作用のない純粋関数だけを置き、node --test で確かめる（test/script/shell-bundle-rules.test.mjs）
 
 /** macOS のメタデータ・不要ファイル（AppleDouble `._*`・`.DS_Store`）か */

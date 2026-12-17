@@ -1,5 +1,5 @@
 {
-	// MissRirica push 中継（Plan 0003）。デプロイ: relay/ で `npm run deploy`
+	// MissRirica push 中継。デプロイ: relay/ で `npm run deploy`
 	// FCM の鍵は `wrangler secret put FCM_SERVICE_ACCOUNT`（service account の JSON を貼る）
 	"name": "missririca-push-relay",
 	"main": "src/index.ts",

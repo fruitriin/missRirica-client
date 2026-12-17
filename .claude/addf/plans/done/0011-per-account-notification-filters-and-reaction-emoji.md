@@ -2,6 +2,8 @@
 
 ## 実装状況: ほぼ完了（2026-12-02）— relay（フィルタ・PATCH・文面スタイル・絵文字/添付画像）、シェル UI、iOS NSE（添付画像 + 通信通知で送り主のアバターをアイコン位置に表示）を実装し、relay はデプロイ済み、iOS 実機（本番 misskey.systems）で確認。TestFlight ビルド 14 に収録。残: ビルド 14 での実機確認、Android 実機での通知画像確認（Q5 は NSE を含める形で決着）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: Android 実機での通知画像の確認は**行き先未定**
+
 > 出典: オーナー指示（2026-12-01、「アカウントごとの通知の有効無効、どの通知を受信するかを
 > 制御したい」「リアクションされたときに通知としてそのリアクションを通知のアイコンまたは
 > 添付画像として採用したい」）
@@ -10,7 +12,7 @@
 
 - [Plan 0003](0003-push-notification-design.md) — WebPush→FCM 中継の設計（relay/ の成立経緯）
 - [Plan 0008](0008-native-session-login.md) — ネイティブセッションログインと push 購読の配線
-- [Plan 0010](0010-variant-telemetry-and-update-tickets.md) — relay への相乗り変更がある場合は干渉に注意
+- [Plan 0010](../0010-variant-telemetry-and-update-tickets.md) — relay への相乗り変更がある場合は干渉に注意
 
 ## 目的
 

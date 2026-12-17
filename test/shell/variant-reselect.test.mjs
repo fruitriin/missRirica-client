@@ -19,7 +19,7 @@ test('自動で選んだアカウントは、選び直した variant に変え�
 	assert.equal(entries[0].frontendVariant, '2026.11.1');
 });
 
-test('variant がまだ無いエントリー（Plan 0009 より前の台帳）にも入れる', () => {
+test('variant がまだ無い旧エントリーにも入れる', () => {
 	const out = reselectAutoVariants([entry('a1', A)], A, 'mistems');
 	assert.deepEqual(out, [{ id: 'a1', instanceUrl: A, frontendVariant: 'mistems' }]);
 });

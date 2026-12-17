@@ -2,14 +2,16 @@
 
 ## 実装状況: 大部分実装済み（2026-12-02）— upstream 月次タグ・io・mistems・tempura・taiyme・anatawa12 の 12 variant を統合（cherry-pick + rerere）・ビルド・同梱し、/api/meta からの自動判定で起動する。残: 実サーバーでの起動確認（io と mistems 以外）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: なし（手動の選択 UI は実装済み。実サーバーでの起動は Sentry の版の不一致の監視で確かめ続けている）
+
 > 出典: オーナー指示（2026-12-01、「misskey-dev/misskey の主要バージョンと misskey-io/misskey と
 > MISTEMS latest を同梱してバージョン切り替える仕組みについて計画して」）
 
 ## 関連 Plan・ドキュメント
 
-- [Plan 0023: ririca の機能ブランチをまとめ直す](0023-squash-ririca-feature-branches.md) — 統合の衝突を減らすため `ririca/*` を機能ごとにまとめ直す
-- [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) — U1〜U3 の機能ブランチが切り替えの前提（全ベースへ rebase して維持する）
-- [docs/branch-history.md](../../../docs/branch-history.md) — 1.x の教訓（fork 差分の維持コストが本質的リスク）
+- [Plan 0023: ririca の機能ブランチをまとめ直す](../0023-squash-ririca-feature-branches.md) — 統合の衝突を減らすため `ririca/*` を機能ごとにまとめ直す
+- [docs/ririca-diff-spec.md](../../../../docs/ririca-diff-spec.md) — U1〜U3 の機能ブランチが切り替えの前提（全ベースへ rebase して維持する）
+- [docs/branch-history.md](../../../../docs/branch-history.md) — 1.x の教訓（fork 差分の維持コストが本質的リスク）
 - [Plan 0002](0002-phase1-foundation.md) — 統合スクリプトと standalone 配信の土台
 - [Plan 0008](0008-native-session-login.md) — 並行作業。frontend 内ログインは全 variant で動く必要がある（完成後に variant 検証マトリクスへ組み込む）
 
@@ -151,7 +153,7 @@
    - バージョン不一致（系統は合うが同梱に同版が無い）→ **同じ variant 系統の一番近い版**へ
    - fork 不一致（未知の fork・判定不能）→ **misskey-dev（upstream）系**へ
 4. 推奨が外れたケースの**報告が自動で溜まる仕組み**と、それに基づく**同梱バージョンの
-   更新・追加チケットの自動起票**は、[Plan 0010](0010-variant-telemetry-and-update-tickets.md) として別計画化する
+   更新・追加チケットの自動起票**は、[Plan 0010](../0010-variant-telemetry-and-update-tickets.md) として別計画化する
 
 ## 完了条件
 

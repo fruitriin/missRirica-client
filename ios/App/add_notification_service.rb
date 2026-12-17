@@ -1,5 +1,5 @@
 # 通知サービス拡張（NotificationService）ターゲットを App.xcodeproj に追加する一回きりの
-# セットアップスクリプト（Plan 0011 項目5）。実行: cd ios/App && bundle exec ruby add_notification_service.rb
+# セットアップスクリプト。実行: cd ios/App && bundle exec ruby add_notification_service.rb
 # 冪等: 既に NotificationService ターゲットがあれば何もしない。
 require 'xcodeproj'
 

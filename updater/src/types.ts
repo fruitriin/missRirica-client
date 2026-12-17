@@ -1,4 +1,4 @@
-// 更新サーバー（Plan 0017）の型。保存の形は README ではなくここを正とする。
+// 更新サーバーの型。保存の形は README ではなくここを正とする。
 //
 // R2（BUCKET）
 //   files/<keyId>/<sha256>  … 配るファイル本体。sha256 は平文の sha256（hex）。keyId が 'plain' 以外なら
@@ -53,7 +53,7 @@ export interface PartRef {
 export interface VariantRef extends PartRef {
 	/** variant の frontend の版（ririca-assets.json の variants[name].version） */
 	version: string;
-	/** 言語に依存しない共通ファイルの断片（Plan 0022 項目 2。未設定の旧版は part のみで配信する） */
+	/** 言語に依存しない共通ファイルの断片（未設定の旧版は part のみで配信する） */
 	commonPart?: PartRef;
 	/** 言語ディレクトリごとの断片（キーは ja-JP / en-US / ja-KS 等） */
 	langParts?: Record<string, PartRef>;
@@ -65,7 +65,7 @@ export interface Catalog {
 	variants: Record<string, string>;
 	/** variant の判定の表（ririca-assets.json の variantRules。中身はシェルが解釈する） */
 	variantRules?: unknown;
-	/** 署名済みの variantRules（Plan 0019。ota-publish.mjs が署名して載せる） */
+	/** 署名済みの variantRules（ota-publish.mjs が署名して載せる） */
 	signedRules?: unknown;
 }
 

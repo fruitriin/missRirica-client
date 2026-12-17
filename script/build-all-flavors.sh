@@ -1,5 +1,5 @@
 #!/usr/bin/env fish
-# Plan 0009 の全 flavor を順にビルドする。コンフリクト等で失敗した flavor は
+# script/flavors.json の全 flavor を順にビルドする。コンフリクト等で失敗した flavor は
 # スキップして続行し、最後に結果を一覧する。
 # 使い方: fish script/build-all-flavors.sh
 # 対象の定義と各 flavor の個別事情（Node 版・手直しコミット等）は script/flavors.json で管理する。

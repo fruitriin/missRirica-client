@@ -1,7 +1,7 @@
-# Plan 0007: TestFlight アップロードレーン
+# TestFlight アップロードレーン
 #
 # 前提: リポジトリルートで `npm run build` 済み（www/ が組み立て済み）であること。
-# fastlane は frontend のフルビルドを呼ばない（役割分担 — Plan 0007 項目3）。
+# fastlane は frontend のフルビルドを呼ばない（役割分担）。
 # 機密は fastlane/.env に置く（書式は .env.example。fastlane が自動で読み込む）。
 
 require "digest"
@@ -51,7 +51,6 @@ platform :ios do
     # 既存 API キーにアクセス権が無く、キーは作成後に権限を追加できないため使わない。
     # 代わりにキーチェーンの Apple Distribution 証明書を前提に、App Store 用
     # プロビジョニングプロファイルを sigh（readonly）で取得して export に手動マッピングする
-    #（Plan 0007 項目1 の代替案。初回実行 2026-12-01 の失敗から切替）
     get_provisioning_profile(
       api_key: api_key,
       app_identifier: app_identifier,
@@ -59,8 +58,7 @@ platform :ios do
     )
     app_profile_name = lane_context[SharedValues::SIGH_NAME]
 
-    # ShareExtension（Plan 0012 Phase B）: 拡張の Bundle ID にも App Store 用
-    # プロファイルを取得する（App ID と App Group はポータル登録済み 2026-12-02）。
+    # ShareExtension: 拡張の Bundle ID にも App Store 用プロファイルを取得する
     # これにより toggle_share_extension.rb での一時除外は不要になった
     ext_identifier = "#{app_identifier}.share"
     get_provisioning_profile(
@@ -70,7 +68,7 @@ platform :ios do
     )
     ext_profile_name = lane_context[SharedValues::SIGH_NAME]
 
-    # 通知サービス拡張（Plan 0011 項目5。通知画像と、送り主のアバターをアイコン位置に出す通信通知）
+    # 通知サービス拡張（通知画像と、送り主のアバターをアイコン位置に出す通信通知）
     nse_identifier = "#{app_identifier}.nse"
     get_provisioning_profile(
       api_key: api_key,
@@ -79,7 +77,7 @@ platform :ios do
     )
     nse_profile_name = lane_context[SharedValues::SIGH_NAME]
 
-    # archive 段階の自動署名更新用の認証（match は使わない — Plan 0007 項目1）。
+    # archive 段階の自動署名更新用の認証（match は使わない）。
     # gym は xcargs を exportArchive にもそのまま引き渡すため、export_xcargs に同じ認証を
     # 入れると引数が二重になり xcodebuild が拒否する（初回実行 2026-12-01 で実証）
     auth_args = [
@@ -117,7 +115,7 @@ platform :ios do
 
     upload_to_testflight(
       api_key: api_key,
-      # 処理完了を待たない（Plan 0007 項目3。完了は App Store Connect で確認する）
+      # 処理完了を待たない（完了は App Store Connect で確認する）
       skip_waiting_for_build_processing: true,
     )
     UI.success("TestFlight にアップロードしました（ビルド番号 #{build_number}）")
@@ -148,7 +146,7 @@ platform :ios do
     )
   end
 
-  # ライブアップデート（Plan 0017）: capacitor.config.json の publicKey が本番の鍵であること。
+  # ライブアップデート: capacitor.config.json の publicKey が本番の鍵であること。
   # 開発用の鍵のまま出すと、本番の更新サーバーが配る版をすべて署名の検証で拒む（更新が届かないアプリになる）。
   # 本番の鍵の指紋は script/ota-release-keys.json に載せる（script/ota-keygen.mjs が表示する。計算は script/lib/ota-keys.mjs と同じ）
   def ensure_release_ota_public_key
@@ -186,8 +184,8 @@ platform :ios do
   end
 
   # App Store 向けエクスポートで aps-environment が development → production に
-  # 書き換わっていることを、ipa の実エンタイトルメントで確認する（Plan 0003/0007 の確認事項。
-  # App/App.entitlements は development のままでよく、切替は Xcode のエクスポートが行う）
+  # 書き換わっていることを、ipa の実エンタイトルメントで確認する。
+  # （App/App.entitlements は development のままでよく、切替は Xcode のエクスポートが行う）
   def verify_aps_environment
     ipa = lane_context[SharedValues::IPA_OUTPUT_PATH]
     UI.user_error!("ipa が見つかりません（build_app の後に呼ぶこと）") if ipa.nil? || !File.exist?(ipa)

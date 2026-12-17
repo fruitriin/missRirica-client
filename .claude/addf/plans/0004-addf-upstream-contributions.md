@@ -9,7 +9,7 @@ owner_feedback: 不要
 
 ## 関連 Plan
 
-- [Plan 0001: Phase 0 — クロスオリジン接続の検証スパイク](0001-phase0-cross-origin-spike.md) — 検出の起点（同 Plan の品質ゲートで発見）
+- [Plan 0001: Phase 0 — クロスオリジン接続の検証スパイク](done/0001-phase0-cross-origin-spike.md) — 検出の起点（同 Plan の品質ゲートで発見）
 
 ## 目的
 

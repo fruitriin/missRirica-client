@@ -3,7 +3,7 @@ import AVFoundation
 import Capacitor
 
 /// Share Extension が App Group に置いた共有ペイロードをシェル（JS）へ渡す
-/// ローカルプラグイン（Plan 0012 Phase B）。
+/// ローカルプラグイン。
 /// - 書き込み側: ShareExtension/ShareViewController.swift
 /// - 読み出し側: src/shell/launcher.js の collectNativeShare()
 /// 形式: UserDefaults(suite) の "pendingShare" に JSON

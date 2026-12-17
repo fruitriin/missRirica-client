@@ -1,5 +1,5 @@
 {
-	"$comment": "Plan 0009 のビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
+	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{

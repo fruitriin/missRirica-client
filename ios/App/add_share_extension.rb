@@ -1,5 +1,5 @@
-# ShareExtension ターゲットを App.xcodeproj に追加する一回きりのセットアップスクリプト
-# （Plan 0012 Phase B）。実行: cd ios/App && bundle exec ruby add_share_extension.rb
+# ShareExtension ターゲットを App.xcodeproj に追加する一回きりのセットアップスクリプト。
+# 実行: cd ios/App && bundle exec ruby add_share_extension.rb
 # 冪等: 既に ShareExtension ターゲットがあれば何もしない。
 require 'xcodeproj'
 

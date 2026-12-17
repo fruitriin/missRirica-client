@@ -136,7 +136,7 @@ v1.5 での該当差分（**2.0 ではこの方式を採らない**）:
 | `scripts/theme.ts` | applyTheme 末尾で iOS StatusBar のスタイル連動 |
 | `pages/timeline.vue` | カメラ権限リクエスト |
 
-2.0 での実装結果（Phase 3 / Plan 0003、2026-12-01）:
+2.0 での実装結果（2026-12-01）:
 **push は fork 差分ゼロで実装完了**（`ririca/push-hooks` は不要と確定）。
 - 購読はシェルが Misskey API（`sw/register` / `sw/unregister`）を直接呼ぶ
 - 中継は Cloudflare Workers（`relay/`。WebPush の aes128gcm を復号し FCM HTTP v1 へ配送、
@@ -217,4 +217,4 @@ v1.5 での該当差分（各々独立・小規模、残りは `ririca/mobile-ui
      サブドメイン）が必要
    `crypto.subtle` 等の個別 API の挙動は網羅しておらず、露見したら U3（ログイン導線）以降で扱う
 
-検証手順の再現物（配信サーバー・Playwright スクリプト）は Plan 0001 の検証記録を参照。
+検証手順の詳細は `.claude/addf/knowhow/misskey-standalone-frontend.md` を参照。

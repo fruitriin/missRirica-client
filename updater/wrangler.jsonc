@@ -1,5 +1,5 @@
 {
-	// MissRirica の更新サーバー（Plan 0017）。デプロイ: updater/ で `npm run deploy`
+	// MissRirica の更新サーバー。デプロイ: updater/ で `npm run deploy`
 	// 初回だけ（オーナーの確認のうえで）:
 	//   wrangler r2 bucket create missririca-updater
 	//   wrangler kv namespace create UPDATER   → 出力の id を下の kv_namespaces に書く
@@ -9,7 +9,7 @@
 	"main": "src/index.ts",
 	"compatibility_date": "2026-11-01",
 	// 注: limits.cpu_ms は Workers Paid プラン専用のため Free プラン互換で指定しない（現行の既定上限で稼働中）
-	// カスタムドメイン移行（Plan 0020 Phase 3。既存 *.workers.dev も併設して無停止移行）:
+	// カスタムドメイン構成（既存 *.workers.dev も併設して無停止移行）:
 	//   - API: ririca.riinswork.space（/check, /manifest, /files/*, /admin/*, /capgo/*, /health）
 	//   - 暗号化ファイル配信: ririca-cdn.riinswork.space（R2 カスタムドメイン・Worker 起動 0 回）。新しい版の download_url はここだけ。
 	//     ゾーン riinswork.space の Cache Rule（http_request_cache_settings）で /files/* をエッジに 1 年キャッシュし、

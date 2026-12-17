@@ -74,9 +74,9 @@ interface Subscription {
 	deleteToken: string;
 	createdAt: string;
 	confirmed?: boolean;
-	/** 通知フィルタ（Plan 0011）。なし = 全部通す（既存購読との後方互換） */
+	/** 通知フィルタ。なし = 全部通す（既存購読との後方互換） */
 	filters?: NotificationFilters;
-	/** 通知文面のスタイル（Plan 0011 項目6）。なし = 既定（相手の名前 + 本文） */
+	/** 通知文面のスタイル。なし = 既定（相手の名前 + 本文） */
 	style?: NotificationStyle;
 }
 
@@ -164,7 +164,7 @@ export default {
 			});
 		}
 
-		// 通知フィルタの変更（Plan 0011）。認証は削除と同じ X-Delete-Token（購読作成者のみが知る）
+		// 通知フィルタの変更。認証は削除と同じ X-Delete-Token（購読作成者のみが知る）
 		if (request.method === 'PATCH' && parts.length === 2 && parts[0] === 'subscriptions') {
 			const id = parts[1];
 			if (!UUID_RE.test(id)) return json(404, { error: 'not found' });

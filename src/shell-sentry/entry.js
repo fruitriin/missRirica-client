@@ -1,5 +1,4 @@
-// Sentry の SDK（Plan 0013）。シェルはバンドラを使わないので、build-shell が
-// このファイルだけを esbuild で www/sentry.js（ES モジュール）にまとめる。
+// Sentry の SDK。build-shell がこのファイルだけを esbuild で www/sentry.js（ES モジュール）にまとめる。
 // launcher.js は「エラー報告を送る」がオンのときだけ動的 import する（オフなら読み込みもしない）。
 import * as Sentry from '@sentry/capacitor';
 import * as SentryBrowser from '@sentry/browser';
@@ -174,7 +173,7 @@ function beforeBreadcrumb(breadcrumb) {
 }
 
 /**
- * スタックのファイル名を OS によらず app:///<パス> にそろえる（Plan 0013 項目 4 / Plan 0015 項目 1）。
+ * スタックのファイル名を OS によらず app:///<パス> にそろえる。
  * 実行時の URL は iOS が capacitor://localhost/…、Android が https://localhost/…、
  * Web 開発が http://localhost:4780/… と違う。ソースマップは
  * app:///vite/<flavor>/<lang>/<hash>.js の URL で上げてあるので（script/upload-sourcemaps.mjs）、
@@ -281,7 +280,7 @@ export function setRiricaTags(tags) {
 }
 
 /**
- * サーバーと同梱 frontend のバージョン不一致を警告として送る（Plan 0010 の収集部分の代わり）。
+ * サーバーと同梱 frontend のバージョン不一致を警告として送る。
  * サーバーのバージョンごとに 1 つの issue にまとめ、issue 一覧を「同梱が足りない版の一覧」にする
  */
 export function reportVersionMismatch({ serverVersion, host, variant, variantVersion }) {

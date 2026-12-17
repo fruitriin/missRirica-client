@@ -3,7 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// 共有シートから受けたテキスト / URL / 画像を App Group に置き、本体アプリを
-/// missririca://share で開く（Plan 0012 Phase B / Plan 0020 Phase 1-C 最適化）。
+/// missririca://share で開く。
 /// 本体側の読み出しは App/RiricaSharePlugin.swift（consumePendingShare）。
 ///
 /// 送り先アカウントはシート内で選ぶ（オーナー要望 2026-12-02: 「シートの中で送り先を

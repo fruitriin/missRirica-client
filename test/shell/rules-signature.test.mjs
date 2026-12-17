@@ -1,4 +1,4 @@
-// variant の判定の規則の署名（Plan 0019）。ota-publish が node:crypto で署名し、シェルが WebCrypto で確かめる組み合わせを試す。実行: npm test
+// variant の判定の規則の署名。ota-publish が node:crypto で署名し、シェルが WebCrypto で確かめる組み合わせを試す。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

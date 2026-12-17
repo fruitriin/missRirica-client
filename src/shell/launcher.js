@@ -110,13 +110,13 @@ const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificatio
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
 // variant の画面の描画先の要素 id。CherryPick 系（kokonect-link/cherrypick・hataskey）は #cherrypick_app に描く（2026-12-17）
 const APP_MOUNT_IDS = ['misskey_app', 'cherrypick_app'];
-const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（Plan 0013。2026-12-04 に既定オンへ変更）
+const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（既定オン）
 const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
 const STORE_NOTICE_DISMISSED_KEY = 'ririca:storeNoticeDismissed'; // ストアの更新のお知らせを「閉じる」で閉じた版
 const STORE_NOTICE_SHOWN_KEY = 'ririca:storeNoticeShown'; // 同じ起動のあいだに出した版（sessionStorage。再起動で消える）
 
-// エラー報告（Plan 0013）。オフにしていなければ SDK（/sentry.js）を読み込んで初期化する。
+// エラー報告。オフにしていなければ SDK（/sentry.js）を読み込んで初期化する。
 // 既定はオン（2026-12-04 オーナー判断。オプトインでは報告がほぼ届かず、同梱の更新に必要な
 // バージョン不一致すら把握できなかった）。キーが無い＝一度も触っていない、なのでオンとして扱う
 // frontend も同じ window で動くので、全 variant の JS エラーもここで拾える
@@ -199,7 +199,7 @@ async function userAgentHeader() {
 function shellPost(options) {
 	return postJson(options, { capacitor: window.Capacitor, fetch: (...args) => window.fetch(...args), userAgentHeader });
 }
-// ライブアップデート（Plan 0017）。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
+// ライブアップデート。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
 let showingMisskey = false; // ログイン中の Misskey の画面を表示している
 assetsPromise.then((assets) => startLiveUpdate({
 	assets,
@@ -273,7 +273,7 @@ if (localStorage.getItem(ERROR_REPORTING_KEY) !== 'off' && localStorage.getItem(
 }
 // 新規ユーザー登録の案内先（Misskey のサーバー一覧。外部サイト）
 const SIGNUP_GUIDE_URL = 'https://servers.misskey.ink/';
-// push 中継（Plan 0003。relay/ 参照）
+// push 中継（relay/ 参照）
 const RELAY_URL = 'https://ririca.riinswork.space';
 // 「アカウント付きでブートした」ことの印。次のロードで account が消えていたら
 // アプリ内でのサインアウト（またはトークン失効による自動サインアウト）とみなす
@@ -331,7 +331,7 @@ function showError(message, anchorEl) {
 async function ensurePushSubscription(entry) {
 	try {
 		// sw/register は secure: true（ネイティブセッショントークン限定、GHSA-7pxq-6xx9-xpgm）。
-		// MiAuth トークンでは恒久的に通らず、403 を検出済みのエントリも再試行しない（Plan 0008）
+		// MiAuth トークンでは恒久的に通らず、403 を検出済みのエントリも再試行しない
 		if (entry.tokenKind === 'miauth' || entry.pushUnavailable) return;
 		if (entry.push == null) {
 			await subscribePush(entry);
@@ -629,13 +629,13 @@ function showSystemToast(body, options = {}) {
 	};
 }
 
-// ---- frontend variant（Plan 0009） --------------------------------------------
+// ---- frontend variant --------------------------------------------------------
 
 // インスタンスの version 文字列から推奨 variant を決める。判定の表はコードに持たず、
-// ririca-assets.json の variantRules（元は script/variant-rules.json）を使う（Plan 0017 項目 7）
-// 更新サーバーが知っている variant（最後の /check の結果）も候補に入れる。手元に無い variant は起動時に取得する
-// （Plan 0017 項目 8）。判定の表（正規表現）は、/check で届いた署名付きの規則を確かめられればそれを、
-// 無ければ今の版の ririca-assets.json のものを使う（Plan 0019。/check の応答そのものは署名されていない）
+// ririca-assets.json の variantRules（元は script/variant-rules.json）を使う。
+// 更新サーバーが知っている variant（最後の /check の結果）も候補に入れ、手元に無い variant は起動時に取得する。
+// 判定の表（正規表現）は、/check で届いた署名付きの規則を確かめられればそれを、
+// 無ければ今の版の ririca-assets.json のものを使う（/check の応答そのものは署名されていない）
 function effectiveVariantRules(assets) {
 	return variantRules() ?? assets?.variantRules;
 }
@@ -729,7 +729,7 @@ function startBackgroundFetch(key, labels, run) {
 const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
 
 /**
- * 起動先の言語データがこのバンドルにあるか確かめる（Plan 0022 項目 2）。
+ * 起動先の言語データがこのバンドルにあるか確かめる。
  * - 使う言語を記録し、他 variant を取得するときもあらかじめ一緒に取れるようにする
  * - 手元に無ければ、代わりの言語（ja-KS なら ja-JP など。pickFallbackLang）ですぐ開き、その言語を足した版を裏で取得する
  *   （進み具合は System Message。取得し終えたら「今すぐ切り替える」。2026-12-10 から起動を待たせない）
@@ -810,7 +810,7 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 
 // 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
 async function detectVariant(instanceUrl, assets) {
-	// 初回ログインでも同梱に無い fork を選べるよう、OTA カタログ更新（最大 5 秒）と /api/meta を並列に待つ（Plan 0019 / 0020）
+	// 初回ログインでも同梱に無い fork を選べるよう、OTA カタログ更新（最大 5 秒）と /api/meta を並列に待つ
 	const metaPromise = shellPost({
 		url: `${instanceUrl}/api/meta`, body: { detail: false }, timeoutMs: 10_000, label: 'サーバー情報の取得（/api/meta）',
 	}).catch(() => null);
@@ -1521,8 +1521,8 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 			location.reload();
 		}),
 	);
-	// ライブアップデートの版で開けなかったときは、アプリに同梱の版へ戻す手段も出す（Plan 0017。
-	// notifyAppReady は variant の画面が描かれてから呼ぶので、描かれないまま 20 秒たてば前の版へ戻るが、
+	// ライブアップデートの版で開けなかったときは、アプリに同梱の版へ戻す手段も出す。
+	// （notifyAppReady は variant の画面が描かれてから呼ぶので、描かれないまま 20 秒たてば前の版へ戻るが、
 	// 前の版が無い・前の版でも開けないときの逃げ道）
 	bundleInfo().then((bundle) => {
 		if (bundle.kind !== 'ota') return;
@@ -1537,7 +1537,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 	try {
 		const assets = await assetsPromise;
 		// variant 解決: 台帳の指定 → 既定（アセットの default）。手元のバンドルに無ければ
-		// 近いものですぐ開き、裏で取得する（Plan 0017 項目 8。2026-12-10 から起動を待たせない）
+		// 近いものですぐ開き、裏で取得する（起動を待たせない）
 		const variantName = await resolveBootVariant(assets, preferredVariant || null, null, instanceUrl);
 		if (variantName == null) return;
 		const variant = assets.variants[variantName];
@@ -1553,7 +1553,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// 控えた instance（1 時間以内なら画面は /api/meta を取り直さずこれを使う）からも、サーバーの設定したトラッキングを外す（tracker-block.js）
 		sanitizeCachedInstance(localStorage);
 
-		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック。Plan 0022 項目 2）
+		// 接続先プロファイルの言語がこのバンドルに揃っているか確かめる（無ければ OTA 取得 or 手元言語へフォールバック）
 		const bootLang = await ensureBootLang(instanceUrl, variantName, variant);
 		if (bootLang == null) return; // 言語データを足した版で読み直している
 
@@ -1714,7 +1714,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					'--- 直近のエラー ---',
 					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
 				].join('\n'));
-				// ライブアップデートの版で不具合が起きたときの逃げ道（Plan 0017）
+				// ライブアップデートの版で不具合が起きたときの逃げ道
 				if (bundle.kind === 'ota' && window.confirm(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`)) {
 					resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
 				}
@@ -1794,8 +1794,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			return nativeFetch(input, init);
 		};
 
-		// ログイン済み状態からランチャへ戻る暫定導線: 2本指で 800ms 長押し。
-		// 恒久的な UI（アカウントメニュー内の導線等）は Plan 0005 の要オーナー確認事項。
+		// ログイン済み状態から Riricaメニューへ戻るジェスチャー導線: 2本指で 800ms 長押し。
 		// アプリ側のハンドラが stopPropagation してもバブリングに依存しないよう capture で拾い、
 		// 指の微小なブレ（30px まで）は touchmove でもキャンセルしない
 		let longPressTimer = null;
@@ -1942,7 +1941,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		launcherEl.remove();
 		document.getElementById('ririca-launcher-css')?.remove();
 		showingMisskey = account != null;
-		// variant の画面が描かれたら、この版（ライブアップデートの版）を「成功」にする（Plan 0017）
+		// variant の画面が描かれたら、この版（ライブアップデートの版）を「成功」にする
 		confirmWhenMounted();
 
 		// 起動したクライアントのバージョンをシステムトーストで知らせる（ログイン時のみ）。
@@ -2031,7 +2030,7 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 
 // ---- ランチャ UI ----------------------------------------------------------
 
-// ---- アカウント別の通知設定（Plan 0011） ------------------------------------
+// ---- アカウント別の通知設定 --------------------------------------------------
 // 設定の正は relay 側（PATCH /subscriptions/:id）。entry.notifyFilters は表示用のコピー。
 // 区分は relay の filter.ts と同じ7区分
 
@@ -2303,7 +2302,7 @@ function compareVariantNames(a, b) {
 }
 
 /**
- * サーバーごとの動作バージョン（frontend variant）の手動選択（Plan 0009 項目4）。
+ * サーバーごとの動作バージョン（frontend variant）の手動選択。
  * 既定は「自動」（/api/meta の版から判定）。taiyme のように版から見分けられない fork や、
  * 自動判定が合わないときに手で選ぶ。選んだ値はそのサーバーの全アカウントに保存し、
  * frontendVariantManual が付いている間は自動判定で上書きしない。
@@ -2327,7 +2326,7 @@ function buildVariantPicker(instanceUrl, entries) {
 	autoOption.textContent = `自動${entries[0]?.frontendVariant && manual == null ? `（${entries[0].frontendVariant}）` : ''}`;
 	select.appendChild(autoOption);
 	assetsPromise.then((assets) => {
-		// 更新サーバーが知っている variant も並べる（手元に無ければ次に開くときに取得する。Plan 0017 項目 8）
+		// 更新サーバーが知っている variant も並べる（手元に無ければ次に開くときに取得する）
 		const versions = { ...(serverCatalog()?.variants ?? {}) };
 		for (const [name, v] of Object.entries(assets.variants ?? {})) versions[name] = v.version;
 		const names = Object.keys(versions).sort(compareVariantNames);
@@ -2361,7 +2360,7 @@ function buildVariantPicker(instanceUrl, entries) {
 	return wrap;
 }
 
-/** エラーの自動収集のオン/オフ（Plan 0013）。既定オンで、オフにした端末は Sentry へ送らない */
+/** エラーの自動収集のオン/オフ。既定オンで、オフにした端末は Sentry へ送らない */
 function buildErrorReportingPanel() {
 	const details = document.createElement('details');
 	details.className = 'notify-default error-reporting';
@@ -2570,7 +2569,7 @@ function buildNotifyPanel(entry) {
 	advanced.appendChild(summary);
 	advanced.appendChild(typesWrap);
 
-	// 文面スタイル（Plan 0011 項目6）: タイトルの主役 / 内容の詳しさ / 名前の絵文字除去。
+	// 文面スタイル: タイトルの主役 / 内容の詳しさ / 名前の絵文字除去。
 	// 正は relay 側（PATCH の style）。既定（全アカウント共通）に従うか、このアカウントだけ
 	// 個別に設定するかを選べる（オーナー要望: アカウントが多いと個別に付けて回りたくない）
 	const styleHead = document.createElement('p');
@@ -3582,10 +3581,10 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	}
 	const entry = toEntry(instanceUrl, { ...me, token });
 	entry.tokenKind = tokenKind;
-	// 接続先の版から frontend variant を自動推奨して記録する（Plan 0009。失敗時は未設定 = 既定）
+	// 接続先の版から frontend variant を自動推奨して記録する（失敗時は未設定 = 既定）
 	try {
 		const assets = await assetsPromise;
-		// 同じサーバーで動作バージョンを手で選んでいれば、それを引き継ぐ（Plan 0009 項目4）
+		// 同じサーバーで動作バージョンを手で選んでいれば、それを引き継ぐ
 		const manual = loadAccounts().find((a) => a.instanceUrl === instanceUrl && a.frontendVariantManual === true);
 		if (manual?.frontendVariant != null && (assets.variants[manual.frontendVariant] != null || serverCatalog()?.variants?.[manual.frontendVariant] != null)) {
 			entry.frontendVariant = manual.frontendVariant;
@@ -3619,7 +3618,7 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 	await ensurePushSubscription(entry);
 }
 
-// ---- パスワードログイン（Plan 0008） ----------------------------------------
+// ---- パスワードログイン ------------------------------------------------------
 // sw/register（secure: true）を通すにはネイティブセッショントークンが要る。
 // signin-flow は応答の CORS が自オリジン固定（SigninApiService）でブラウザ fetch では
 // 読めないため、ネイティブ HTTP（CapacitorHttp — CORS の外側で動く）で呼ぶ
@@ -3882,7 +3881,7 @@ async function handleSubmit(event) {
 
 		if (token === '') {
 			// フォームの既定 submit（サーバー欄での Enter 等）はプライマリの
-			// パスワードログインに流す（Plan 0008 項目3: パスワードが主、トークンは手動の従）。
+			// パスワードログインに流す（パスワードが主、トークンは手動の従）。
 			// URL の検証は handlePasswordSignin 側で行い、エラーもそちらのボタン脇に出す
 			connectButton.disabled = false;
 			await handlePasswordSignin();
@@ -3899,7 +3898,7 @@ async function handleSubmit(event) {
 	}
 }
 
-// Riricaメニューの下に今のバンドルの版を出す。押すと更新を確かめる（Plan 0017）
+// Riricaメニューの下に今のバンドルの版を出す。押すと更新を確かめる
 const bundleVersionEl = document.getElementById('launcher-bundle');
 async function renderBundleVersion() {
 	if (bundleVersionEl == null) return;
@@ -3924,7 +3923,7 @@ async function renderBundleVersion() {
 
 // options.failed: 起動に失敗して戻ってきたとき。この版を「成功」にしない（ライブアップデートの版なら約 10 秒で前の版へ戻る）
 function showLauncher(options = {}) {
-	// ログインの前に、OTA で取れる variant の一覧と最新の判定の規則を取っておく（取得はしない。Plan 0019）
+	// ログインの前に、OTA で取れる variant の一覧と最新の判定の規則を取っておく（取得はしない）
 	assetsPromise.then(() => refreshCatalog()).catch(() => {});
 	renderAccountList();
 	updateLauncherTabs();
@@ -4011,7 +4010,7 @@ if (signedOutInApp) {
 	localStorage.removeItem(EXPECT_ACCOUNT_KEY);
 }
 
-// ---- 共有の受け取り（Plan 0012 Phase A） ------------------------------------
+// ---- 共有の受け取り ----------------------------------------------------------
 // missririca://share?text=&url=&title=&account= を、スキーマ起動（iOS/Android）と
 // Android 共有シート（MainActivity が同スキーマに変換）から受け、選んだアカウントの
 // frontend を `/share?...`（本家の share ページ）で boot して投稿フォームに着地させる
@@ -4515,7 +4514,7 @@ function startShell() {
 		}
 	} else if (activeEntry != null) {
 		if (activeEntry.frontendVariant == null) {
-			// variant 導入（Plan 0009）前にログインした台帳エントリは、初回ブート時に
+			// frontendVariant 未設定の旧台帳エントリは、初回ブート時に
 			// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
 			(async () => {
 				try {

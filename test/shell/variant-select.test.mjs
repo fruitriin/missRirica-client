@@ -1,5 +1,4 @@
-// variant の判定を表（script/variant-rules.json）に移しても、結果が前の実装と変わらないことを確かめる
-// （Plan 0017 項目 7）。実行: npm test
+// variant の判定を表（script/variant-rules.json）に移しても、期待どおりに判定されることを確かめる。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

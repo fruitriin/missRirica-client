@@ -133,4 +133,4 @@ asc release stage --app 1659214999 --version <VER> --build-id <ID> --metadata-di
 
 - `.claude/addf/knowhow/fastlane-testflight-ios-distribution.md`
 - `.claude/addf/knowhow/macos-shell-pitfalls.md`
-- `CLAUDE.repo.md`「TestFlight 配布（fastlane — Plan 0007）」
+- `CLAUDE.repo.md`「TestFlight 配布（fastlane）」

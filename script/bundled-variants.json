@@ -1,5 +1,5 @@
 {
-	"$comment": "ストアのビルド（App Store・Google Play）に同梱する frontend variant（2026-12-07、2.0.4 から）。ほかの variant はライブアップデート（OTA）の版にだけ入れ、使う端末が初回ログイン・起動のときに取りに行く（Plan 0019）。build-shell の --store がこの一覧で絞る（npm run sync:store / build:shell:store）。2026.11.1 は既定の版（本家の最新）で、手元に無い variant を取れないときの代わりにも使うので外さない。mistems は審査用アカウント（misskey.systems）が使うので外さない。OTA（ota-publish.mjs）は今までどおり全 variant を配る",
+	"$comment": "ストアのビルド（App Store・Google Play）に同梱する frontend variant（2.0.4 から）。ほかの variant はライブアップデート（OTA）の版にだけ入れ、使う端末が初回ログイン・起動のときに取りに行く。build-shell の --store がこの一覧で絞る（npm run sync:store / build:shell:store）。2026.11.1 は既定の版（本家の最新）で、手元に無い variant を取れないときの代わりにも使うので外さない。mistems は審査用アカウント（misskey.systems）が使うので外さない。OTA（ota-publish.mjs）は今までどおり全 variant を配る",
 	"default": "2026.11.1",
 	"$defaultComment": "ririca-assets.json と OTA の catalog の default（既定の variant。visitor・版が読めないとき・取れないときの代わりに使い、OTA の端末はこれを必ず取得する）。省略時は build-shell が本家系の最新を選ぶ。本家の新しい月次の variant（2026.12.0 など）を足しても既定は動かさず、上げるかはオーナーが判断する（2026-12-13）。既定はストアのビルドにも入れるので variants に含めること",
 	"variants": [

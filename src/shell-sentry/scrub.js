@@ -1,4 +1,4 @@
-// Sentry に送る前に、URL のクエリ・トークンなど利用者に結び付く値を伏せる（Plan 0013）。
+// Sentry に送る前に、URL のクエリ・トークンなど利用者に結び付く値を伏せる。
 // entry.js の beforeSend / beforeBreadcrumb から使う。Sentry の SDK に依存しない部分だけを置き、
 // node --test で確かめる（test/shell/sentry-scrub.test.mjs）
 

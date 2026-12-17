@@ -17,7 +17,7 @@ misskey4ririca（standalone リポジトリ）
 ├── ririca/standalone-frontend
 ├── ririca/store-compliance
 ├── ririca/token-signin
-├── ririca/native-hooks               （予定: U5。push-hooks は不要と確定 — Plan 0003）
+├── ririca/native-hooks               （予定: U5。push はシェル直接購読＋Workers 中継のため fork 差分不要と確定）
 ├── ririca/mobile-ui                  （予定: U6）
 └── ririca-main                       ← 統合スクリプトで misskey/develop から再生成（使い捨て）
 
@@ -71,8 +71,8 @@ missRirica-client（このリポジトリ）
 | 0 | 検証スパイク: メタ注入+2行パッチでクロスオリジンログインが通るか（CORS/WS/認証） | **完了（Go 判定）** |
 | 1 | 土台: 機能ブランチ・統合スクリプト・Capacitor シェル | **完了**（ログイン→TL・WS まで実証） |
 | 2 | コア: ストア規約対応・ログイン導線・マルチアカウント | **完了** |
-| 3 | ネイティブ統合: push（Workers 中継 + FCM + iOS NSE）・共有シート（画像/動画圧縮）・マルチ variant（31 系統） | **完了**（iOS/Android とも実機確認済み） |
-| 4 | ライブアップデート・Sentry 監視・コード全体最適化（Plan 0013/0017/0019/0020） | **実装済み**（OTA 本番稼働、Plan 0020 全 Phase 実装済み） |
+| 3 | ネイティブ統合: push（Workers 中継 + FCM + iOS NSE）・共有シート（画像/動画圧縮）・マルチ variant | **完了**（iOS/Android とも実機確認済み） |
+| 4 | ライブアップデート・Sentry 監視・コード全体最適化 | **完了**（OTA・Sentry・Workers カスタムドメイン本番稼働中） |
 | 5 | リリース: GitHub Actions CI・ストア配布（2.0.x） | **進行中**（TestFlight / Play 配布中、CI 導入済み） |
 
 ## Donation（寄付）

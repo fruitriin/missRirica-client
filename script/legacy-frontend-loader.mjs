@@ -12,7 +12,7 @@
 //   - <言語>/locale.json: built/_frontend_dist_/locales/<言語>.<版>.json（build-shell が同梱する言語に間引く）
 //   - legacy-assets/tabler-icons/: アイコンフォントの CSS と woff2
 // 本文中の '/vite/' は build-shell が '/vite/<flavor>/' に書き換えるので、ここでは '/vite/' のまま書く。
-// シェルのコードは変えない（variant の追加はデータと素材だけで済ませる。Plan 0017 項目 7）。
+// シェルのコードは変えない（variant の追加はデータと素材だけで済ませる）。
 //
 // もう 1 つの形（2026-12-07、square〔yuriha-chan/misskey〕）: frontend が loader/boot.js を持つのに、
 // locale inliner を使わず（package.json の build が素の vite build）、翻訳をバックエンドの

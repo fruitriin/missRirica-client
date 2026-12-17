@@ -1,6 +1,6 @@
 #!/usr/bin/env fish
 # variant ビルド直後の共通手順: Sentry 用のソースマップを misskey/built/_sourcemaps_ に取り出し、
-# built/_frontend_vite_ からは .map を消す（Plan 0013 項目 4）。
+# built/_frontend_vite_ からは .map を消す。
 # build-frontend-flavor.sh / build-flavor-only.sh が pnpm build の直後に呼ぶ。
 # マップが作れなくてもビルドは失敗させない（マップは任意の付属物）。
 # 使い方: fish script/collect-sourcemaps-step.fish <flavor>（missRirica-client のルートで実行）

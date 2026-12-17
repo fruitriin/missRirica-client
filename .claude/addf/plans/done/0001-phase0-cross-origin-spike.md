@@ -2,12 +2,14 @@
 
 ## 実装状況: 完了（判定: **Go**。実装方針の確定のみオーナー判断待ち → Questions.md）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: なし（Q1 は回答済み: fork の機能ブランチとして保持）
+
 > 出典: オーナー指示（2026-07-17、MissRirica 2.0 リブート計画の Phase 0）
 
 ## 関連 Plan
 
 - [Plan 0002: Phase 1 — 土台の構築](0002-phase1-foundation.md) — 本 Plan の検証結果が前提
-- [Plan 0004: ADDF 本体へのコントリビューション2件](0004-addf-upstream-contributions.md) — 本 Plan の品質ゲートで検出された主題外の発見を切り出したもの
+- [Plan 0004: ADDF 本体へのコントリビューション2件](../0004-addf-upstream-contributions.md) — 本 Plan の品質ゲートで検出された主題外の発見を切り出したもの
 
 ## 目的
 
@@ -19,7 +21,7 @@ MissRirica 2.0 の成立条件である「本家 frontend を origin ≠ イン�
 本家 misskey/develop の frontend は `<meta property="instance_url">` から `host`/`url` を
 導出するが、`apiUrl`/`wsOrigin` は `window.location.origin` 固定
 （`packages/frontend-shared/js/config.ts:14-15`）。配信元と異なるインスタンスへの
-接続は想定されていない。詳細は [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) の U1。
+接続は想定されていない。詳細は [docs/ririca-diff-spec.md](../../../../docs/ririca-diff-spec.md) の U1。
 
 ## 変更内容（項目・フェーズ）
 
@@ -77,7 +79,7 @@ docs/ririca-diff-spec.md に反映する。
 
 `instance_url` メタ注入 + config.ts の2行パッチだけで、別オリジン配信の frontend から
 トークンログイン → ホームタイムライン表示 → ストリーミングのリアルタイム反映まで全て動作した。
-詳細な結果一覧は [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) 末尾の
+詳細な結果一覧は [docs/ririca-diff-spec.md](../../../../docs/ririca-diff-spec.md) 末尾の
 「検証事項（Phase 0）— 検証結果」を参照。
 
 ### 検証環境の構成

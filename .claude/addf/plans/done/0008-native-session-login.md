@@ -2,6 +2,8 @@
 
 ## 実装状況: 完了（2026-12-01。実機で通知受信まで実証）
 
+> **2026-12-18 に `done/` へ移動**（本番稼働済み）。残りの扱い: なし（項目 3 の UI の並びは Riricaメニューの改善で決着）
+
 TestFlight ビルド 2.0.0 (5) でオーナーがパスワードログイン（misskey.systems）→ 実機で
 通知受信を確認（21:53:46 に misskey.systems からの WebPush が中継へ到達し FCM 転送 Ok —
 中継ライブログの一次記録あり）。残課題は項目3 の UI 並び（オーナー方針確認 → 対応するなら
@@ -39,7 +41,7 @@ feedback_since: 2026-12-01
 - [Plan 0003: push 通知設計](0003-push-notification-design.md) — WebPush→FCM 中継（relay/）。
   本 Plan は中継の手前「購読登録が 403 で成立しない」問題を解く
 - [Plan 0007: fastlane / TestFlight](0007-fastlane-testflight.md) — 実機検証の配布経路（完了）
-- knowhow [webpush-fcm-relay.md](../knowhow/webpush-fcm-relay.md)「sw/register は 2023-12 以降
+- knowhow [webpush-fcm-relay.md](../../knowhow/webpush-fcm-relay.md)「sw/register は 2023-12 以降
   サードパーティトークンで呼べない」— 本 Plan の背景調査の全記録
 
 ## 目的

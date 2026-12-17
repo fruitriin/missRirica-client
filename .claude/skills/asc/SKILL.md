@@ -18,7 +18,7 @@ description: App Store Connect CLI（asc）で MissRirica の App Store Connect 
 | 拡張 | `space.riinswork.missririca.share`（共有シート）/ `space.riinswork.missririca.nse`（通知サービス） |
 | App Group | `group.space.riinswork.missririca` |
 | Team ID | `4Z474DZ677` |
-| 2.0 の版 | MARKETING_VERSION `2.0.0`（配信中の 1.x より大きい版。ビルド番号は fastlane が採番する） |
+| 2.0 の版 | `package.json` の `version` / Xcode `MARKETING_VERSION`（ビルド番号は fastlane が採番する） |
 
 ## 認証
 
@@ -154,4 +154,4 @@ asc release stage --app 1659214999 --version 2.0.0 --build-id <ID> --metadata-di
   knowhow `testflight-first-upload-checklist.md`（MissRirica 向けに書き直し、asc 5.17.0 の `--help` で
   コマンドを確かめた）
 - `.claude/addf/knowhow/fastlane-testflight-ios-distribution.md` — fastlane 側の知見
-- CLAUDE.repo.md「TestFlight 配布（fastlane — Plan 0007）」
+- CLAUDE.repo.md「TestFlight 配布（fastlane）」

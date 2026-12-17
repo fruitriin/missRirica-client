@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-	MissRirica 本体のプライバシーマニフェスト（リリース準備 Plan 0014）。
+	MissRirica 本体のプライバシーマニフェスト。
 	- トラッキングはしない
 	- 集めるデータ: クラッシュ・エラーの診断（Sentry。利用者がオンにしたときだけ。利用者とは結び付けない）と、
 	  通知の配送に使う端末の識別子（FCM のトークン。通知の中継サーバーに保存する）、

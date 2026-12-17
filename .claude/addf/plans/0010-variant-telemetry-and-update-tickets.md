@@ -8,8 +8,8 @@
 
 ## 関連 Plan
 
-- [Plan 0009](0009-multi-frontend-variants.md) — 前提。variant 自動推奨とフォールバック規則（近い版へ / 未知 fork は upstream へ）はあちらで実装される
-- [Plan 0003](0003-push-notification-design.md) — 中継（Cloudflare Workers + KV）。本計画の収集エンドポイントは同じ Worker に相乗りする想定
+- [Plan 0009](done/0009-multi-frontend-variants.md) — 前提。variant 自動推奨とフォールバック規則（近い版へ / 未知 fork は upstream へ）はあちらで実装される
+- [Plan 0003](done/0003-push-notification-design.md) — 中継（Cloudflare Workers + KV）。本計画の収集エンドポイントは同じ Worker に相乗りする想定
 
 ## 目的
 

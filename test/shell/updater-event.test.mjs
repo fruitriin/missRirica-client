@@ -1,4 +1,4 @@
-// プラグイン 9.x の updaterEvent から取得の進み具合を読む（Plan 0019）。実行: npm test
+// プラグイン 9.x の updaterEvent から取得の進み具合を読む。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { downloadPercentOf } from '../../src/shell/updater-event.js';

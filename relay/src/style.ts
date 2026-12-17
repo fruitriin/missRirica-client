@@ -1,7 +1,7 @@
-// Plan 0011 項目6: 通知文面の組み立てスタイル。
-// タイトルの主役（user/server/self/app）× 本文の詳しさ（full/name/none）×
+// 通知文面の組み立てスタイル。
+// タイトルの主役（user/server/self/serverSelf/app）× 本文の詳しさ（full/name/none）×
 // 名前のカスタム絵文字除去（stripName）の3軸で、玉突きの対応表に従って組み立てる。
-// 対応表の正は Plan 0011 の項目6。
+// 対応表の詳細は .claude/addf/knowhow/webpush-fcm-relay.md を参照。
 
 export interface NotificationStyle {
 	/**

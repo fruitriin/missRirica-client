@@ -1,6 +1,6 @@
 # ストア提出の下書き（MissRirica 2.0）
 
-Plan 0014 の作業用。App Store Connect と Google Play Console に入力する内容の下書きをまとめる。
+App Store Connect と Google Play Console に入力する内容の下書きをまとめる。
 入力はオーナーが行う（ストア側の操作は公開・申告にあたるため）。事実関係はコードと
 プライバシーポリシー（`src/shell/privacy.html` / https://riinswork.space/missRirica/privacy ）に合わせている。
 

@@ -205,7 +205,7 @@ describe('/manifest', () => {
 		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.1' })).status).toBe(404);
 		expect((await call(env, 'POST', '/manifest', { ...DEVICE, version: '2.0.1+ota.20261204.9' })).status).toBe(404);
 	});
-	it('言語別断片（Plan 0022 項目 2）: langs 指定で必要言語だけ返し、未指定では従来の全ファイルを返す', async () => {
+	it('言語別断片: langs 指定で必要言語だけ返し、未指定では従来の全ファイルを返す', async () => {
 		const { env, adminToken } = fakeEnv();
 		const shell = partText([entry('index.html', '<html>'), entry('launcher.js', 'log')]);
 		const vCommon = partText([entry('vite/2026.11.1/loader/boot.js', 'boot')]);

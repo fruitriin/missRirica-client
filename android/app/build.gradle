@@ -7,7 +7,7 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
-// リリース署名（Plan 0012/配布）: 鍵は ~/.keystores/missririca-upload.jks（リポジトリ外）、
+// リリース署名: 鍵は ~/.keystores/missririca-upload.jks（リポジトリ外）、
 // 資格情報は android/key.properties（gitignore 対象）。無ければ未署名のまま組める
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')

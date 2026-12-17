@@ -1,7 +1,7 @@
-// variant のソースマップを Sentry に上げる（Plan 0013 項目 4）。
+// variant のソースマップを Sentry に上げる。
 // 使い方: node script/upload-sourcemaps.mjs [--release <名前>] [--sourcemaps-dir <dir>] [--concurrency <n>] [--store] [--optional] [--dry-run] [<flavor>...]
 //   --release         リリース名（既定 missririca@<package.json の version>）。ライブアップデートの版では
-//                     missririca@<版名>（script/ota-publish.mjs が渡す。Plan 0017）
+//                     missririca@<版名>（script/ota-publish.mjs が渡す）
 //   --sourcemaps-dir  ソースマップのディレクトリ（既定 sourcemaps/）
 //   --concurrency     並列アップロード数（既定 4）
 //   --store           ストアのビルドの同梱分（script/bundled-variants.json の variant）を上げる（npm run sourcemaps:store）。

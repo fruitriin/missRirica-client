@@ -150,7 +150,7 @@ dev 環境は、シミュレータ内アプリの検証先としてそのまま�
 
 ## 参照
 
-- [Plan 0001 検証記録](../plans/0001-phase0-cross-origin-spike.md)
+- [Plan 0001 検証記録](../plans/done/0001-phase0-cross-origin-spike.md)
 - [docs/ririca-diff-spec.md](../../../docs/ririca-diff-spec.md) の「検証事項(Phase 0)— 検証結果」
 - misskey ソース: `packages/backend/src/server/web/HtmlTemplateService.ts`、
   `packages/backend/src/server/web/views/base.tsx`、`packages/frontend/src/accounts.ts`

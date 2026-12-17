@@ -1,6 +1,6 @@
-# ShareExtension ターゲットの一時的な除外/復元（Plan 0012 Phase B）。
-# App Group / 拡張 Bundle ID のポータル登録が済むまで、TestFlight アーカイブ時は
-# off にして App 単体構成に戻す（配布レーンは拡張署名に未対応のため）。
+# ShareExtension ターゲットの一時的な除外/復元（切り分け用）。
+# ポータル登録・fastlane の拡張署名対応済みのため通常の TestFlight 配布では不要。
+# off のままの pbxproj / App.entitlements はコミットしないこと。
 # 使い方: cd ios/App && bundle exec ruby toggle_share_extension.rb off|on
 require 'xcodeproj'
 
