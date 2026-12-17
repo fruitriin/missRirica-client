@@ -7,8 +7,11 @@ import {
 	decideUpdateNotice,
 	formatOtaVersion,
 	isOtaVersion,
+	isNewShellRevision,
 	isShellChange,
+	nextShellNoticeMark,
 	parseOtaVersion,
+	parseShellNoticeMark,
 	shellChangelogKey,
 	shellDisplayVersion,
 	shellRevOf,
@@ -76,4 +79,26 @@ test('取得した版の切り替えの案内: n が同じなら出さない', (
 	assert.equal(isShellChange('2.0.5+ota.20261217.3', '2.0.5+ota.1.0'), true);
 	assert.equal(isShellChange('2.0.5+ota.20261216.3', '2.0.5+ota.20261217.3'), true);
 	assert.equal(isShellChange(null, '2.0.6+ota.1.1'), true);
+});
+
+test('案内した最大の n の印: 同じストアの版で n が印より大きいときだけ案内する（レビュー L3・L4）', () => {
+	assert.equal(isNewShellRevision(null, '2.0.6+ota.1.0'), true);
+	assert.equal(isNewShellRevision(null, '2.0.6+ota.0.3'), false);
+	assert.equal(isNewShellRevision(null, '2.0.6'), false);
+	assert.equal(isNewShellRevision({ native: '2.0.6', n: 3 }, '2.0.5+ota.20261217.3'), true);
+	let mark = nextShellNoticeMark(null, '2.0.6+ota.3.0');
+	assert.deepEqual(mark, { native: '2.0.6', n: 3 });
+	// ロールバックで 2 に戻ってから 3 にまた来ても案内しない
+	mark = nextShellNoticeMark(mark, '2.0.6+ota.2.1');
+	assert.deepEqual(mark, { native: '2.0.6', n: 3 });
+	assert.equal(isNewShellRevision(mark, '2.0.6+ota.3.1'), false);
+	assert.equal(isNewShellRevision(mark, '2.0.6+ota.4.0'), true);
+	// ストアの版が変わったら数え直す
+	assert.equal(isNewShellRevision(mark, '2.0.7+ota.1.0'), true);
+	assert.deepEqual(nextShellNoticeMark(mark, '2.0.7+ota.1.0'), { native: '2.0.7', n: 1 });
+	// 古い形・同梱は印を変えない
+	assert.deepEqual(nextShellNoticeMark(mark, '2.0.6+ota.20261217.3'), mark);
+	assert.deepEqual(parseShellNoticeMark(JSON.stringify(mark)), mark);
+	assert.equal(parseShellNoticeMark('{'), null);
+	assert.equal(parseShellNoticeMark('{"native":"2.0.6","n":-1}'), null);
 });

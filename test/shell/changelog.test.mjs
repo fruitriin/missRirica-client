@@ -61,6 +61,10 @@ test('版から項目を探し、画面の見出しは端末のストアの版�
 
 test('新しい形の見出し（アプリ 2.0.6+ota.<n>）: m の付いた版名でも n の項目に当たり、n = 0 はストアの版の項目に当たる（Plan 0024）', () => {
 	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1 / 2.0.5+ota.4'), ['2.0.6+ota.1', '2.0.5+ota.4']);
+	// 文の終わりのピリオドなどが続いても n まで読む。m まで書いた版名は n の見出しとして読まない（レビュー L7）
+	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1.'), ['2.0.6+ota.1']);
+	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1、2.0.5+ota.4。'), ['2.0.6+ota.1', '2.0.5+ota.4']);
+	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1.3'), ['2.0.6']);
 	// 「/ .N」の補いは古い形だけ
 	assert.deepEqual(versionsInHeading('アプリ 2.0.6+ota.1 / .2'), ['2.0.6+ota.1']);
 	const entries = parseChangelog('## d\n### アプリ 2.0.6+ota.2\n- b\n### アプリ 2.0.6+ota.1 / 2.0.5+ota.4\n- a\n### ストア 2.0.6\n- s\n');

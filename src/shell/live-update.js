@@ -19,9 +19,9 @@
 // 版の情報やタイミングの記録はすべて ririca: 接頭辞の localStorage に置く（サーバー別プロファイルの対象外）
 
 import { parseStoreInfo, storeUpdateFor } from './store-update.js';
-import { decideUpdateNotice, isShellChange, shellDisplayVersion } from './ota-version.js';
+import { decideUpdateNotice, isNewShellRevision, isShellChange, nextShellNoticeMark, parseShellNoticeMark, shellDisplayVersion } from './ota-version.js';
 import { recordSystemMessage } from './system-messages.js';
-import { normalizeVariantEntries, variantChangesBetween, variantUpdateMessage } from './variant-changelog.js';
+import { latestVariantChangeVersion, normalizeVariantEntries, variantChangesBetween, variantUpdateMessage } from './variant-changelog.js';
 import { verifySignedRules } from './rules-signature.js';
 import { downloadPercentOf } from './updater-event.js';
 import {
@@ -62,6 +62,20 @@ const LAST_CHECK_KEY = 'ririca:otaLastCheck';
 const CATALOG_KEY = 'ririca:otaCatalog'; // { version, native, catalog } … 最後の /check の結果
 const ANNOUNCED_KEY = 'ririca:otaAnnounced'; // 「新しい版を用意しました」を出した版名
 const APPLIED_KEY = 'ririca:otaApplied'; // 案内を済ませた版名（同梱で起動したときはストアの版。Plan 0024 から。2.0.5 までは同梱で消していた）
+// 「アプリを更新しました」「新しい版を用意しました」を出した最大の n（{ native, n }。ota-version.js の parseShellNoticeMark）。
+// ロールバック・取り下げ・同梱に戻ったあとで、同じ n の案内を繰り返さない（Plan 0024 レビュー L3・L4）
+const SHELL_APPLIED_MARK_KEY = 'ririca:otaShellApplied';
+const SHELL_ANNOUNCED_MARK_KEY = 'ririca:otaShellAnnounced';
+
+function readMark(key) {
+	return parseShellNoticeMark(localStorage.getItem(key));
+}
+
+function writeMark(key, version) {
+	const next = nextShellNoticeMark(readMark(key), version);
+	if (next == null) return;
+	try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* 覚えられなくても続ける */ }
+}
 const BUNDLES_KEY = 'ririca:otaBundles'; // { current, previous } … 残す版の id
 const VARIANT_USAGE_KEY = 'ririca:variantLastUsed'; // { [variant]: 最後に使った時刻(ms) }
 const CHANNEL_KEY = 'ririca:otaChannel'; // 'beta' にすると beta の版も受け取る（開発・試験用）
@@ -889,7 +903,14 @@ async function announce(bundle) {
 		trail('announce skipped', { version: bundle.version, reason: 'variants-only' });
 		return;
 	}
+	// 同じ n の版をもう知らせた（または適用して案内した）なら繰り返さない
+	if (!isNewShellRevision(readMark(SHELL_ANNOUNCED_MARK_KEY), bundle.version) || !isNewShellRevision(readMark(SHELL_APPLIED_MARK_KEY), bundle.version)) {
+		localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+		trail('announce skipped', { version: bundle.version, reason: 'already-announced' });
+		return;
+	}
 	localStorage.setItem(ANNOUNCED_KEY, bundle.version);
+	writeMark(SHELL_ANNOUNCED_MARK_KEY, bundle.version);
 	deps.toast('新しい版を用意しました。再読み込みすると反映されます', {
 		actionLabel: '今すぐ再読み込み',
 		duration: 20_000,
@@ -1009,11 +1030,14 @@ export function noticeApplied(current) {
 	if (typeof version !== 'string' || version === '') return;
 	const previous = localStorage.getItem(APPLIED_KEY);
 	if (previous === version) return;
-	const notice = decideUpdateNotice(previous, version);
+	let notice = decideUpdateNotice(previous, version);
 	try { localStorage.setItem(APPLIED_KEY, version); } catch { /* 覚えられなければ次の起動でもう一度判定する */ }
 	if (current.kind !== 'ota') return;
+	// ロールバック・取り下げ・同梱に戻ったあとで、すでに案内した n の版にまた来たときは知らせない
+	if (notice === 'shell' && !isNewShellRevision(readMark(SHELL_APPLIED_MARK_KEY), version)) notice = 'none';
 	trail('applied', { version, notice });
 	if (notice === 'shell') {
+		writeMark(SHELL_APPLIED_MARK_KEY, version);
 		// next() の版はアプリが裏に回ったときに読み直されるので、この起動は画面に出ていないことが多い。
 		// 前面に出てから知らせる
 		whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${shellDisplayVersion(version)}）`, { version }), 1200));
@@ -1026,9 +1050,11 @@ async function recordVariantUpdate(previous, version) {
 	const res = await fetch('/changelog-variants.json');
 	if (!res.ok) return;
 	const entries = normalizeVariantEntries(await res.json());
-	const { variants } = variantChangesBetween(entries, previous, version);
-	const body = variantUpdateMessage(variants, usedVariants());
-	if (body != null) recordSystemMessage(localStorage, body, { version, log: 'variants' });
+	const between = variantChangesBetween(entries, previous, version);
+	const used = usedVariants();
+	const body = variantUpdateMessage(between.variants, used);
+	// 控えの版は、今の版ではなく更新ログで当たった項目の版（「›」とバッジがその項目に当たるように）
+	if (body != null) recordSystemMessage(localStorage, body, { version: latestVariantChangeVersion(between, used) ?? version, log: 'variants' });
 }
 
 /**

@@ -5,7 +5,7 @@
 // 文言は docs/design.md に従い、variant を「フォーク」「バージョン」と呼ぶ（「画面」とは呼ばない）
 
 import { forkServerLabel } from './ota-progress-view.js';
-import { parseOtaVersion } from './ota-version.js';
+import { compareOtaVersions, parseOtaVersion } from './ota-version.js';
 
 /** 「misskey.io 用のフォーク」「本家 Misskey のバージョン 2026.12.0」 */
 export function variantLabel(variantName) {
@@ -60,12 +60,31 @@ export function variantChangesBetween(entries, previous, current) {
 	const prevN = prev.form === 'store' ? 0 : prev.form === 'rev' ? prev.n : null;
 	const prevM = prev.form === 'store' ? 0 : prev.form === 'rev' ? prev.m : null;
 	if (prevN !== cur.n || prevM == null || prevM >= cur.m) return empty;
-	const hit = (Array.isArray(entries) ? entries : []).filter((e) => e.versions.some((v) => {
+	const inRange = (v) => {
 		const p = parseOtaVersion(v);
 		return p?.form === 'rev' && p.native === cur.native && p.n === cur.n && p.m > prevM && p.m <= cur.m;
-	}));
+	};
+	const hit = (Array.isArray(entries) ? entries : []).filter((e) => e.versions.some(inRange));
 	const variants = [...new Set(hit.flatMap((e) => e.changes.map((c) => c?.variant)).filter((v) => typeof v === 'string'))].sort();
-	return { entries: hit, variants };
+	// 項目ごとに、範囲に入った版名のうち最新のもの（控えの「›」とバッジに使う。L6）
+	const versions = hit.map((e) => e.versions.filter(inRange).sort(compareOtaVersions).at(-1));
+	return { entries: hit, variants, versions };
+}
+
+/**
+ * フォーク・バージョンの控えに持たせる版名: 当たった項目のうち、この端末が使う variant を含むものの最新の版名
+ * （今の版の項目が無くても〔m が飛んだ・使う variant が変わらなかった版〕、「›」とバッジが更新ログの項目に当たるように。Plan 0024 レビュー L6）
+ * @param {{ entries: object[], versions: string[] }} between variantChangesBetween の結果
+ * @param {string[]} usedVariants この端末が使う variant
+ */
+export function latestVariantChangeVersion(between, usedVariants) {
+	const used = new Set(usedVariants ?? []);
+	const candidates = (between?.entries ?? [])
+		.map((entry, i) => ({ entry, version: between.versions?.[i] }))
+		.filter(({ entry, version }) => typeof version === 'string' && entry.changes.some((c) => used.has(c?.variant)))
+		.map(({ version }) => version)
+		.sort(compareOtaVersions);
+	return candidates.at(-1) ?? null;
 }
 
 /**

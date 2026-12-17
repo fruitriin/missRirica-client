@@ -136,3 +136,35 @@ export function isShellChange(fromVersion, toVersion) {
 	if (from.form === 'store') return to.n !== 0;
 	return true;
 }
+
+/**
+ * 「案内した最大の n」の印（Plan 0024 レビュー L3・L4）。形は { native, n }（ストアの版が変わったら数え直す）。
+ * ロールバック・取り下げ・同梱に戻ったあとで同じ n の版にまた来ても、案内を繰り返さないために使う
+ */
+export function parseShellNoticeMark(raw) {
+	try {
+		const mark = typeof raw === 'string' ? JSON.parse(raw) : raw;
+		if (mark != null && typeof mark.native === 'string' && Number.isInteger(mark.n) && mark.n >= 0) return { native: mark.native, n: mark.n };
+	} catch { /* 壊れた印は無いものとして扱う */ }
+	return null;
+}
+
+/**
+ * その版のシェルの更新を、印より先のものとして案内してよいか。新しい形は n が印の n（同じストアの版のとき）より大きいときだけ。
+ * 古い形はこれまでどおり（版名の一致だけで判断する）。同梱の版（ストアの版）は案内しない
+ */
+export function isNewShellRevision(mark, version) {
+	const parsed = parseOtaVersion(version);
+	if (parsed == null || parsed.form === 'store') return false;
+	if (parsed.form === 'date') return true;
+	if (parsed.n === 0) return false;
+	return mark == null || mark.native !== parsed.native || parsed.n > mark.n;
+}
+
+/** 案内したあとの印。新しい形の版だけを覚え、同じストアの版なら大きいほうの n を残す */
+export function nextShellNoticeMark(mark, version) {
+	const parsed = parseOtaVersion(version);
+	if (parsed?.form !== 'rev') return mark ?? null;
+	if (mark != null && mark.native === parsed.native && mark.n >= parsed.n) return mark;
+	return { native: parsed.native, n: parsed.n };
+}

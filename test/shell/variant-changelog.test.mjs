@@ -11,6 +11,7 @@ import {
 import {
 	describeVariantChange,
 	findVariantChangelogEntry,
+	latestVariantChangeVersion,
 	normalizeVariantEntries,
 	variantChangesBetween,
 	variantUpdateMessage,
@@ -84,4 +85,18 @@ test('控えに残す文は、この端末が使うフォーク・バージョ�
 	assert.equal(variantUpdateMessage(['io', 'mistems'], ['2026.11.1']), null);
 	assert.equal(variantUpdateMessage(['io', 'mistems'], ['io']), 'misskey.io 用のフォークを更新しました');
 	assert.equal(variantUpdateMessage(['2026.12.0', 'io', 'mistems'], ['io', 'mistems', '2026.12.0']), '本家 Misskey のバージョン 2026.12.0・misskey.io 用のフォーク ほか 1 件を更新しました');
+});
+
+test('控えの版は、使う variant が当たった項目のうち最新の版名（m が飛んでも「›」が当たる。レビュー L6）', () => {
+	const entries = normalizeVariantEntries([
+		{ date: 'd3', versions: ['2.0.6+ota.1.4'], changes: [{ variant: 'mistems', change: 'rebuilt' }] },
+		{ date: 'd2', versions: ['2.0.5+ota.2.2', '2.0.6+ota.1.3'], changes: [{ variant: 'io', change: 'rebuilt' }] },
+		{ date: 'd1', versions: ['2.0.6+ota.1.2'], changes: [{ variant: 'io', change: 'rebuilt' }] },
+	]);
+	const between = variantChangesBetween(entries, '2.0.6+ota.1.1', '2.0.6+ota.1.5');
+	assert.deepEqual(between.versions, ['2.0.6+ota.1.4', '2.0.6+ota.1.3', '2.0.6+ota.1.2']);
+	assert.equal(latestVariantChangeVersion(between, ['io']), '2.0.6+ota.1.3');
+	assert.equal(findVariantChangelogEntry(entries, latestVariantChangeVersion(between, ['io']))?.date, 'd2');
+	assert.equal(latestVariantChangeVersion(between, ['mistems', 'io']), '2.0.6+ota.1.4');
+	assert.equal(latestVariantChangeVersion(between, ['juice']), null);
 });

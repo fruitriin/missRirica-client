@@ -209,3 +209,29 @@ test('Plan 0024: n が変わった版で起動したら「アプリを更新し�
 		globalThis.window.setTimeout = origSetTimeout;
 	}
 });
+
+test('Plan 0024 レビュー L3: ロールバック・同梱に戻ったあとで、案内済みの n の「アプリを更新しました」を繰り返さない', async () => {
+	const origSetTimeout = globalThis.window.setTimeout;
+	globalThis.window.setTimeout = (fn) => { fn(); return 0; };
+	try {
+		toasts.length = 0;
+		variantLog = [];
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.3.0' });
+		assert.equal(toasts.length, 1);
+		// 3 が取り下げられて 2 に戻る → 案内しない
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.2.1' });
+		// 同梱に戻ってから 3 をまた取る → 案内しない
+		lu.noticeApplied({ kind: 'builtin', version: '2.0.6' });
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.3.1' });
+		assert.equal(toasts.length, 1);
+		// 新しい n なら案内する
+		lu.noticeApplied({ kind: 'ota', version: '2.0.6+ota.4.0' });
+		assert.deepEqual(toasts.at(-1), ['アプリを更新しました（2.0.6（更新 4））', '2.0.6+ota.4.0']);
+		// ストアの版が変わったら数え直す
+		lu.noticeApplied({ kind: 'builtin', version: '2.0.7' });
+		lu.noticeApplied({ kind: 'ota', version: '2.0.7+ota.1.0' });
+		assert.equal(toasts.length, 3);
+	} finally {
+		globalThis.window.setTimeout = origSetTimeout;
+	}
+});
