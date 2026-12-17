@@ -22,8 +22,8 @@ android {
         applicationId "space.riinswork.missririca"
         minSdkVersion rootProject.ext.minSdkVersion
         // Play の 1.x 公開版より大きい値から 2.0 系を開始する
-        versionCode 20007
-        versionName "2.0.4"
+        versionCode 20008
+        versionName "2.0.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
     androidResources {
