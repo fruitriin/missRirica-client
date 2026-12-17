@@ -1356,3 +1356,14 @@ Plan 0024（版名 ota.<n>.<m>、確認 1〜3 は推奨案 (a)(b)(a)、新しい
 2.0.6（iOS・Android。Android は 2.0.4/20007 から 2.0.6/20008）: 版の更新・CHANGELOG「OTA の採番が変わりました」・store/listing の文面 →
 sync:store で同梱のシェルの指紋を記録 → `--native 2.0.6 --promote` → TestFlight・AAB → hold → 審査の提出はオーナー確認。
 **気になっていること**: 0023 の作り直しで全 variant のハッシュが変わるので、2.0.6 向け OTA は数百 MB になる
+
+##### 2026-12-18 深夜 — 0023〜0025 の実装が揃い、2.0.6 のストアのビルドの手前
+**やったこと**: Plan 0024 実装（60d4ba5340〜7f2e931fb5、レビュー対応 a5885d9043・3d065d0403、文書 ccc2782553）。updater をデプロイ（Version 2055ab14、オーナーの許可で実行。/check は前後で同じ）。
+Plan 0023 完了（a1558da132。ririca/standalone-frontend 1af08029d2・token-signin 0bdd1c05fb、backup/ririca-*-20261218、41 variant 作り直し・ririca-main-* force push、frontends.bak/20261218-pre-0023）。
+版 2.0.6（Android 20008）とチェンジログ・ストアの文面（5acaa19a91）。シミュレータ確認（iPhone 17 Pro Max）で 0024・0025 の 1〜5 が期待どおり（.playwright-mcp/p0024-sim-*・p0025-sim-*）。3 本指の診断は未確認（ツールが 2 本指まで）。
+いま: フォークのサーバー名の表 FORK_SERVERS を variant-rules.json へ移すサブエージェントが稼働中（新しいフォークの追加で n が上がらないように）。
+**次の自分へ**: 表の移動を確かめる → `npm run sync:store`（store-shell-hashes.json が記録される。クリーンな作業ツリーで）→ 記録をコミット →
+`node script/ota-publish.mjs publish --remote --native 2.0.6 --dry-run`（ota.0.1 のはず）→ 本番 publish --promote --sentry → fastlane ios beta（sync:store:ios が再記録。同じ指紋なら差分なし）→
+Android: sync:store:android → bundleRelease・assembleRelease → hold（ios:<ビルド>・android:20008）→ 審査の提出はオーナー確認。
+ios/App/App/ は検証用（テスト鍵・httpsOnly false）のままなので、必ず sync:store で作り直してから組む。
+**気になっていること**: 手元の misskey4ririca-wt-standalone・wt-token-signin の ririca/* は旧履歴（push しない）。2.0 は未 push
