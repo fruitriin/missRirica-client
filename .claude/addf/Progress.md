@@ -1318,3 +1318,6 @@ type4ny は履歴に Cloudflare のトークンを含むコミットがあり Gi
 **追記（12-17 昼・3）**: CherryPick の考察（読むだけ、scratchpad/cherrypick/）。構造は本家 2025.10 前後とほぼ同じで、違いは名前（cherrypick-js・#cherrypick_app・cherrypick_meta）。ririca/* 25 コミットの cherry-pick は CherryPick 4.17.0 で 10 止まり・21 hunk（本家 2025.10.2 でも 9・16）。misskey-js の新規 import は standalone-share.ts の型 1 行だけ。
 シェル側: 版 4.17.0 は ^\d{4} の判定に当たらず本家の最新に落ちる、isOldMiauthServer が 4.x を古い Misskey とみなす、描画の検知が #misskey_app 固定（12 秒の予備判定に頼る）。
 おすすめ: (c) 規則で 4.1x を 2025.12.2 に寄せる（OTA）→ (a) yodangang を ydg-4.17-prod から variant に。hataskey は 2026.11.1 で開けているので急がない（作るならタグ hata-14.0）。オーナーの判断待ち
+**追記（12-17 夕）**: オーナー「CherryPick 用の variant を作れるならそうしたい」。cherrypick（yodangang ydg-4.17-prod、ririca-main-cherrypick 5d7bf38c77、規則 ^4.1x と repositoryRules）と hataskey（タグ hata-14.0、ririca-main-hataskey 90ef117179、-hata.N）を作成。40 variant。
+シェル: 規則を版の形によらず当てる・年月で読めない版は basedMisskeyVersion で近い版・isOldMiauthServer は basedMisskeyVersion で判定・描画の検知に #cherrypick_app（2.0 0844509e1b・a584659949、ota 5fef8a014e・beb8bbda09）。レビュー Critical/High なし。
+懸念（オーナー判断）: 本家系の variant はサーバーの googleAnalyticsMeasurementId があると GA を読み込む（analytics.ts の initAnalytics、fork のテレメトリ止めの対象外）。OTA はオーナーの了承待ち
