@@ -1367,3 +1367,14 @@ Plan 0023 完了（a1558da132。ririca/standalone-frontend 1af08029d2・token-si
 Android: sync:store:android → bundleRelease・assembleRelease → hold（ios:<ビルド>・android:20008）→ 審査の提出はオーナー確認。
 ios/App/App/ は検証用（テスト鍵・httpsOnly false）のままなので、必ず sync:store で作り直してから組む。
 **気になっていること**: 手元の misskey4ririca-wt-standalone・wt-token-signin の ririca/* は旧履歴（push しない）。2.0 は未 push
+
+##### 2026-12-18 昼 — 2.0.6 を両ストアの審査に提出
+**やったこと**: sync:store（同梱の指紋 5cf0138f…、store-shell-hashes.json をコミット）→ OTA `2.0.6+ota.0.1`（全 41 variant、33,331 件・341MB、production、ソースマップ 41 本）→
+TestFlight 31・AAB/APK 20008 → hold（ios:31・android:20008）→ 2.0 を push（e6f432c65a）。オーナー「審査提出まで進めて良い」で、App Store 2.0.6（版 f4411743…、手動リリース、ビルド 31、
+validate blocking 0、submission f8cd9fbf… WAITING_FOR_REVIEW）、Play 製品版 20008 (2.0.6) 完全公開を審査に送信（管理対象の公開オン）、FAD に 20008 を既存テスター 2 名へ。
+調査（読むだけ）: shrimpia のノート（アップデートで独自機能が消えることがある）→ recommendVariant はフォーク > 本家で正しい。原因は resolveBootVariant の代わりの選択が手元の variant だけで判定し、
+ストアの更新で同梱の 3 本に戻ると本家の最新で開くこと（取り終えて切り替わるまで）。直し方の案 A（取り終えるまで待つ／自動で切り替え／同梱を増やす／最新ではなく近い本家）・
+B（taiyme・anatawa12・type4ny の repositoryRules の version を月に固定しない）・C（版の形が変わったときの保険の repositoryRules）・D（catalog が無いときに選び直さない）。
+**次の自分へ**: iOS のデッキの調査の報告を待つ → オーナーに方針をもらう。承認後: unhold ios:31・android:20008 → 公開 → 完全公開後 `config --store ios:2.0.6`・`android:2.0.6` →
+古い版への最後の OTA（Plan 0025 項目 3）。scratchpad の fad-testers.txt（テスターのメールアドレス）と aab206/ の削除は権限で止められた（オーナーに頼む）。
+**気になっていること**: hold 中の 2.0.6 の TestFlight 端末は catalog が返らないので同梱に無いフォークを取れない（公開で unhold すれば直る）
