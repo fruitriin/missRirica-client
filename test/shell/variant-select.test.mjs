@@ -11,16 +11,22 @@ const table = JSON.parse(readFileSync(new URL('../../script/variant-rules.json',
 const ALL = ['2026.10.1', '2026.11.1', '2026.3.2', '2026.5.4', '2026.6.0', '2026.7.0', '2026.9.1',
 	'anatawa12', 'io', 'mistems', 'taiyme', 'tempura'];
 
-// 表に移す前の launcher.js の recommendVariant（2.0 の ec3dfbf460 時点）をそのまま写したもの。比べるためだけに置く
+// 表に移す前の launcher.js の recommendVariant（2.0 の ec3dfbf460 時点）を写したもの。比べるためだけに置く。
+// 規則に当たった fork が選べないときの行き先だけは、2026-12-18 に「本家の最新」から「サーバーの版に近い本家の版」へ直したので合わせてある
 function legacyRecommendVariant(versionString, variants) {
 	const names = Object.keys(variants);
 	const upstream = names.filter((n) => /^\d{4}\./.test(n)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 	const latestUpstream = upstream.at(-1) ?? null;
 	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
-	if (versionString.includes('MISTEMS')) return names.includes('mistems') ? 'mistems' : latestUpstream;
-	if (/-(io|mhq)[.\d-]/.test(versionString) || /-(io|mhq)$/.test(versionString)) return names.includes('io') ? 'io' : latestUpstream;
-	if (versionString.includes('-tempura')) return names.includes('tempura') ? 'tempura' : latestUpstream;
-	if (versionString.includes('-vrtl')) return names.includes('anatawa12') ? 'anatawa12' : latestUpstream;
+	const forkOrNearest = (fork) => (names.includes(fork) ? fork : nearestOf(versionString, upstream, latestUpstream));
+	if (versionString.includes('MISTEMS')) return forkOrNearest('mistems');
+	if (/-(io|mhq)[.\d-]/.test(versionString) || /-(io|mhq)$/.test(versionString)) return forkOrNearest('io');
+	if (versionString.includes('-tempura')) return forkOrNearest('tempura');
+	if (versionString.includes('-vrtl')) return forkOrNearest('anatawa12');
+	return nearestOf(versionString, upstream, latestUpstream);
+}
+
+function nearestOf(versionString, upstream, latestUpstream) {
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	const target = parse(versionString);
 	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
@@ -58,6 +64,7 @@ const subsets = [
 	['2026.11.1', 'mistems'],
 	['2026.11.1'],
 	['2026.3.2', '2026.7.0', 'io'],
+	['2026.3.2', '2026.11.1', 'mistems'],
 	['mistems', 'tempura'],
 	[],
 ];
@@ -101,7 +108,7 @@ test('近い版が同点なら古い方を選ぶ', () => {
 
 test('やみすきー（yami.ski）の版で yami を選ぶ', () => {
 	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, [...ALL, 'yami']), 'yami');
-	// 同梱に無ければ本家の最新へ倒す
+	// 同梱に無ければサーバーの版に近い本家の版
 	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, ALL), '2026.11.1');
 });
 
@@ -109,8 +116,9 @@ test('シュリンピア（mk.shrimpia.network）の版で shrimpia を選ぶ', 
 	const names = [...ALL, 'yami', 'shrimpia'];
 	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, names), 'shrimpia');
 	assert.equal(recommendVariant('2026.7.0-sh.1', table.rules, names), 'shrimpia');
-	// 同梱に無ければ本家の最新へ倒す
+	// 同梱に無ければサーバーの版に近い本家の版
 	assert.equal(recommendVariant('2026.11.1.sh-1', table.rules, ALL), '2026.11.1');
+	assert.equal(recommendVariant('2026.7.0-sh.1', table.rules, ALL), '2026.7.0');
 	// 本家の版や他の fork の版は巻き込まない
 	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
 	assert.equal(recommendVariant('2026.11.1-yami-1.9.41', table.rules, names), 'yami');
@@ -120,8 +128,8 @@ test('Maniakey Homes（maniakey.homes）の版で maniakey を選ぶ', () => {
 	const names = [...ALL, 'yami', 'shrimpia', 'maniakey'];
 	assert.equal(recommendVariant('2026.9.1-MA', table.rules, names), 'maniakey');
 	assert.equal(recommendVariant('2026.10.0-MA.1', table.rules, names), 'maniakey');
-	// 同梱に無ければ本家の最新へ倒す
-	assert.equal(recommendVariant('2026.9.1-MA', table.rules, ALL), '2026.11.1');
+	// 同梱に無ければサーバーの版に近い本家の版（2026-12-18 までは本家の最新の 2026.11.1）
+	assert.equal(recommendVariant('2026.9.1-MA', table.rules, ALL), '2026.9.1');
 	// 本家の版や他の fork の版は巻き込まない
 	assert.equal(recommendVariant('2026.9.1', table.rules, names), '2026.9.1');
 	assert.equal(recommendVariant('2026.11.1-MAIN', table.rules, names), '2026.11.1');
@@ -157,8 +165,9 @@ test('2026-12-06 に足した fork 10 本と io の新しい版の文字列を�
 test('表に行を足すだけで新しい fork を選べる', () => {
 	const rules = [...table.rules, { match: '-newfork', variant: 'newfork' }];
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, [...ALL, 'newfork']), 'newfork');
-	// 同梱に無ければ本家の最新へ倒す
+	// 同梱に無ければサーバーの版に近い本家の版
 	assert.equal(recommendVariant('2026.11.1-newfork.1', rules, ALL), '2026.11.1');
+	assert.equal(recommendVariant('2026.5.0-newfork.1', rules, ALL), '2026.5.4');
 });
 
 test('壊れた行は飛ばす', () => {
@@ -205,8 +214,8 @@ test('2026-12-07 に足した fork 5 本（inokashiraskey・haibala・square・m
 	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
 	assert.equal(recommendVariant('2026.11.1-hanami.29936+2b22843f33', table.rules, names), 'hanami');
 	assert.equal(recommendVariant('2026.11.1.md-2.3', table.rules, names), 'design');
-	// 同梱に無ければ本家の最新へ倒す
-	assert.equal(recommendVariant('2025-9.0-Fix0', table.rules, ALL), '2026.11.1');
+	// 同梱に無ければサーバーの版に近い本家の版（2026-12-18 までは本家の最新の 2026.11.1）
+	assert.equal(recommendVariant('2025-9.0-Fix0', table.rules, ALL), '2026.3.2');
 });
 
 test('「年-月.パッチ」の形の版も近い版の判定で年.月.パッチとして読む', () => {
@@ -249,7 +258,9 @@ test('2026-12-07: 版で見分けられない fork を repositoryUrl で選ぶ�
 test('2026-12-07: リポジトリの規則は版の条件に合うときだけ当て、版の規則を先に見る', () => {
 	// taiyme の古い版（2024.10.1-taiyme.3）に 2026.3.2 の taiyme を当てない
 	assert.equal(recommendVariant('2024.10.1-taiyme.3', shipped, ALL, TAIYME_REPO), '2026.3.2');
-	assert.equal(recommendVariant('2026.11.1', shipped, ALL, TAIYME_REPO), '2026.11.1');
+	assert.equal(recommendVariant('2026.2.0', shipped, ALL, TAIYME_REPO), '2026.3.2');
+	// 2026.3 より新しい taiyme には当てる（2026-12-18 まで 2026.3 系だけに当てていた。B）
+	assert.equal(recommendVariant('2026.11.1', shipped, ALL, TAIYME_REPO), 'taiyme');
 	// 版の規則が当たれば、repositoryUrl が何でも版の規則が勝つ（MISTEMS がリポジトリを taiyme と書いていても mistems）
 	assert.equal(recommendVariant('2026.12.0-alpha.2-MISTEMS.125', shipped, ALL, TAIYME_REPO), 'mistems');
 	// 選べる variant に無ければ次へ進む（本家の最新ではなく近い本家の版）
@@ -288,8 +299,8 @@ test('2026-12-10: もげすきー（digitalsp/misskey-for-moge）の版の文字
 	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', table.rules, names), 'mogestudio');
 	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', shipped, names, 'https://github.com/digitalsp/misskey-for-moge'), 'mogestudio');
 	assert.equal(recommendVariant('2026.11.1-mogestudio-v1.0.7', table.rules, names), 'mogestudio');
-	// 同梱に無ければ本家の最新へ倒す（以前は近い版の 2026.10.1 で開いていた）
-	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', table.rules, ALL), '2026.11.1');
+	// 同梱に無ければサーバーの版に近い本家の版（2026-12-10〜12-18 は本家の最新の 2026.11.1 だった）
+	assert.equal(recommendVariant('2026.10.0-mogestudio-v1.0.6', table.rules, ALL), '2026.10.1');
 	// 本家の版は巻き込まない
 	assert.equal(recommendVariant('2026.10.0', table.rules, names), '2026.10.1');
 	// variant の版（-ririca.N を外したもの）とサーバーの版が同じなら不一致にしない
@@ -342,8 +353,9 @@ test('2026-12-14: azkey（azuki774/azkey）の版の文字列で azkey を選ぶ
 	assert.equal(recommendVariant('2026.12.0-azk.1', table.rules, names), 'azkey');
 	assert.equal(recommendVariant('2026.12.0-azk.1', shipped, names, 'https://github.com/azuki774/azkey'), 'azkey');
 	assert.equal(recommendVariant('2027.1.0-azk.2', table.rules, names), 'azkey');
-	// 同梱に無ければ本家の最新へ倒す
+	// 同梱に無ければサーバーの版に近い本家の版
 	assert.equal(recommendVariant('2026.12.0-azk.1', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.12.0-azk.1', table.rules, ['2026.3.2', '2026.11.1', '2026.12.0', 'io', 'mistems']), '2026.12.0');
 	// 本家の版は巻き込まない
 	assert.equal(recommendVariant('2026.12.0', table.rules, names), '2026.12.0');
 	assert.equal(sameServerVersion('2026.12.0-azk.1', '2026.12.0-azk.1'), true);
@@ -357,8 +369,9 @@ test('2026-12-16: すしすきー（mendakon/sushiski）の「+sushi.」の版�
 	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', table.rules, names), 'sushi');
 	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', shipped, names, 'https://github.com/mendakon/sushiski'), 'sushi');
 	assert.equal(recommendVariant('2026.12.0+sushi.1.2.0', table.rules, names), 'sushi');
-	// 同梱に無ければ本家の最新へ倒す
+	// 同梱に無ければサーバーの版に近い本家の版（本家 2026.12.0 があっても、2026.11.0 に近い 2026.11.1）
 	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.0+sushi.1.1.2', table.rules, ['2026.11.1', '2026.12.0', 'io', 'mistems']), '2026.11.1');
 	// 本家の版・ハッシュ付きの本家の版は巻き込まない
 	assert.equal(recommendVariant('2026.11.0', table.rules, names), '2026.11.1');
 	assert.equal(recommendVariant('2026.12.4+05cb07', table.rules, names), '2026.12.0');
@@ -380,8 +393,9 @@ test('2026-12-16: ナーラ公苑内放牧地（t1nyb0x/misskey の nala）の�
 	assert.equal(recommendVariant('2026.12.0-nala.1', table.rules, names), 'nala');
 	assert.equal(recommendVariant('2026.12.0-nala.1', shipped, names, 'https://github.com/t1nyb0x/misskey'), 'nala');
 	assert.equal(recommendVariant('2027.1.0-nala.2', table.rules, names), 'nala');
-	// 同梱に無ければ本家の最新へ倒す（以前は本家 2026.12.0 で開いていた端末は、OTA で nala を取る）
+	// 同梱に無ければサーバーの版に近い本家の版（その間に OTA で nala を取る）
 	assert.equal(recommendVariant('2026.12.0-nala.1', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.12.0-nala.1', table.rules, ['2026.11.1', '2026.12.0', 'io', 'mistems']), '2026.12.0');
 	assert.equal(recommendVariant('2026.12.0', table.rules, names), '2026.12.0');
 	assert.equal(sameServerVersion('2026.12.0-nala.1', '2026.12.0-nala.1'), true);
 	assert.equal(sameServerVersion('2026.12.0-nala.2', '2026.12.0-nala.1'), false);
@@ -394,8 +408,9 @@ test('2026-12-17: LIVE THE@TER NET（live-theater.net）の「-ltn.」の版で 
 	assert.equal(recommendVariant('2026.11.1-ltn.29149', table.rules, names), 'ltn');
 	assert.equal(recommendVariant('2026.11.1-ltn.29149', shipped, names, null), 'ltn');
 	assert.equal(recommendVariant('2026.12.0-ltn.30000', table.rules, names), 'ltn');
-	// 同梱に無ければ本家の最新へ倒す（以前は本家 2026.11.1 で開いていた端末は、OTA で ltn を取る）
+	// 同梱に無ければサーバーの版に近い本家の版（その間に OTA で ltn を取る。本家 2026.12.0 があっても 2026.11.1）
 	assert.equal(recommendVariant('2026.11.1-ltn.29149', table.rules, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.1-ltn.29149', table.rules, ['2026.11.1', '2026.12.0', 'io', 'mistems']), '2026.11.1');
 	assert.equal(recommendVariant('2026.11.1', table.rules, names), '2026.11.1');
 	// variant の版は 2026.11.1-ltn.29149-ririca.0（-ririca.N を外して比べる）。サーバーが新しい tarball に上がったら不一致として知らせる
 	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
@@ -462,8 +477,9 @@ test('2026-12-17: CherryPick 本流（4.17.0）は独自の番号の版でも規
 	// 4.14 以前は CherryPick のリポジトリを名乗るときだけ
 	assert.equal(recommendVariant('4.14.2', shipped, names, 'https://github.com/kokonect-link/cherrypick.git', '2024.11.0'), 'cherrypick');
 	assert.notEqual(recommendVariant('4.14.2', shipped, names, null, '2024.11.0'), 'cherrypick');
-	// 同梱にも OTA にも無ければ、版の規則が当たったときの決まりどおり本家系の最新
+	// 同梱にも OTA にも無ければ、basedMisskeyVersion に近い本家の版
 	assert.equal(recommendVariant('4.17.0', shipped, ['2026.11.1', 'io', 'mistems'], CP_REPO, '2025.10.2'), '2026.11.1');
+	assert.equal(recommendVariant('4.17.0', shipped, ['2025.12.2', '2026.11.1', 'io', 'mistems'], CP_REPO, '2025.10.2'), '2025.12.2');
 	assert.equal(recommendVariant('4.17.0', shipped, ['2026.11.1', 'io', 'mistems', 'yodangang'], CP_REPO, '2025.10.2'), '2026.11.1');
 	// variant の版は 4.17.0-ririca.0。サーバーの 4.17.0 と同じ版として扱う
 	assert.equal(variantBaseVersion('4.17.0-ririca.0'), '4.17.0');
@@ -520,8 +536,9 @@ test('2026-12-17: はたすきー（tolehata/hataskey）の「-hata.」の版で
 	const names = [...ALL, '2026.12.0', 'cherrypick', 'hataskey'];
 	assert.equal(recommendVariant('2026.11.0-hata.14.0', table.rules, names), 'hataskey');
 	assert.equal(recommendVariant('2026.11.0-hata.14.0', shipped, names, 'https://github.com/tolehata/hataskey', '2026.11.0'), 'hataskey');
-	// 同梱にも OTA にも無ければ本家系の最新
+	// 同梱にも OTA にも無ければサーバーの版に近い本家の版
 	assert.equal(recommendVariant('2026.11.0-hata.14.0', shipped, ['2026.11.1', 'io', 'mistems']), '2026.11.1');
+	assert.equal(recommendVariant('2026.11.0-hata.14.0', shipped, ['2026.3.2', '2026.11.1', '2026.12.0', 'io', 'mistems']), '2026.11.1');
 	// variant の版は 2026.11.0-hata.14.0-ririca.0
 	assert.equal(variantBaseVersion('2026.11.0-hata.14.0-ririca.0'), '2026.11.0-hata.14.0');
 	assert.equal(sameServerVersion('2026.11.0-hata.14.0', variantBaseVersion('2026.11.0-hata.14.0-ririca.0')), true);
@@ -585,4 +602,131 @@ test('サーバーの名前の表を行にする: 書き間違いはビルドで
 	assert.throws(() => variantLabelRows({ io: '' }));
 	assert.throws(() => variantLabelRows({ io: ' misskey.io' }));
 	assert.throws(() => variantLabelRows({ io: 1 }));
+});
+
+// 2026-12-18 に各サーバーの /api/meta で確かめた version と repositoryUrl
+const SERVERS_20261218 = [
+	['mk.shrimpia.network', '2026.11.1.sh-1', 'https://github.com/shrimpia/misskey', 'shrimpia'],
+	['mk-juice.dev', '2026.12.0-juice+6.0', 'https://github.com/misskey-juice/misskey-juice', 'juice'],
+	['misskey.io', '2026.7.0-io.4a-0cc67fbe1c', 'https://github.com/MisskeyIO/misskey', 'io'],
+	['misskey.systems', '2026.12.0-MISTEMS.127', 'https://github.com/mistems/mistems/tree/mistems-main', 'mistems'],
+	['misskey.vip', '2026.12.0-tempura-2.0.30', 'https://github.com/lqvp/misskey-tempura', 'tempura'],
+	['yami.ski', '2026.11.1-yami-1.9.41', 'https://github.com/yamisskey-dev/yamisskey', 'yami'],
+	['maniakey.homes', '2026.9.1-MA', 'https://github.com/Otaku-Social/maniakey', 'maniakey'],
+	['nijimiss.moe', '2026.7.0-nijimiss.1-3c4e5da419', 'https://github.com/TeamNijimiss/misskey/', 'nijimiss'],
+	['ikaskey.bktsk.com', '2026.10.1-ikaskey', 'https://github.com/sasagar/misskey', 'ikaskey'],
+	['mi.mashiro.site', '2026.11.1-mashiro.9', 'https://github.com/AyumuNekozuki/misskey', 'mashiro'],
+	['misskey.flowers', '2026.11.1-hanami.29942+acea4e8f2c', 'https://github.com/hanamisskey/misskey', 'hanami'],
+	['misskey.yukineko.me', '2026.12.0-kakurega.1.45.1', 'https://github.com/hideki0403/kakurega.app', 'kakurega'],
+	['misskey.niri.la', '2026.11.1-kinel.1', 'https://github.com/niri-la/misskey.niri.la', 'kinel'],
+	['misskey.04.si', '2026.11.1-pie-3.7.3', 'https://github.com/grapeapple0/misskey', 'pie'],
+	['voskey.icalo.net', '2026.11.1-voskey', 'https://github.com/icalo35/voskey', 'voskey'],
+	['misskey.design', '2026.11.1.md-2.3', 'https://github.com/kiyo4act/misskey.design', 'design'],
+	['inokashiraskey.jp', '2026.11.1-inokashiraskey.1', 'https://github.com/huideyeren/misskey', 'inokashiraskey'],
+	['msky.haibala.com', '2025.12.2-haibala', 'https://github.com/haibalaryo/misskey', 'haibala'],
+	['misskey-square.net', '2026.11.1-square.0', 'https://github.com/yuriha-chan/misskey/tree/yuriha-master', 'square'],
+	['mewl.me', '2026.11.1-mewl.4', 'https://gitea.hs-sh.net/misskey/misskey', 'mewl'],
+	['signalskey.signal-st.com', '2025-9.0-Fix0', 'https://github.com/Gingarenpo/Signalsky', 'signalsky'],
+	['msky.crawling-with-love.com', '2026.10.0-mogestudio-v1.0.6', 'https://github.com/digitalsp/misskey-for-moge', 'mogestudio'],
+	['azkey.azuki.blue', '2026.12.0-azk.1', 'https://github.com/azuki774/azkey', 'azkey'],
+	['sushi.ski', '2026.11.0+sushi.1.1.2', 'https://github.com/mendakon/sushiski', 'sushi'],
+	['misskey.t1nyb0x.cloud', '2026.12.0-nala.1', 'https://github.com/t1nyb0x/misskey', 'nala'],
+	['misskey.hatachanoima.net', '2026.11.0-hata.14.0', 'https://github.com/tolehata/hataskey', 'hataskey'],
+];
+// 2026-12-18 の catalog（2.0.5 向けの OTA）にある variant
+const CATALOG_20261218 = ['2025.12.2', '2026.10.1', '2026.11.1', '2026.12.0', '2026.3.2', '2026.5.4', '2026.6.0', '2026.7.0', '2026.9.1',
+	'anatawa12', 'azkey', 'cherrypick', 'design', 'haibala', 'hanami', 'hataskey', 'ikaskey', 'inokashiraskey', 'io', 'juice', 'kakurega',
+	'kinel', 'ltn', 'maniakey', 'mashiro', 'mewl', 'mistems', 'mogestudio', 'nala', 'nijimiss', 'pie', 'shrimpia', 'signalsky', 'square',
+	'sushi', 'taiyme', 'tempura', 'type4ny', 'voskey', 'yami', 'yodangang'];
+const BUNDLED = ['2026.11.1', 'io', 'mistems'];
+
+test('2026-12-18: 規則が指した fork が選べないときは、近い本家の版で開き、その fork の名前を wanted で返す', async () => {
+	const { recommendVariantDetail } = await import('../../src/shell/variant-select.js');
+	// シュリンピア: 同梱 3 本だけ（catalog が無い）なら本家 2026.11.1 で開き、wanted に shrimpia
+	assert.deepEqual(recommendVariantDetail('2026.11.1.sh-1', shipped, BUNDLED, 'https://github.com/shrimpia/misskey'), { variant: '2026.11.1', wanted: 'shrimpia' });
+	// catalog に shrimpia があれば shrimpia を選び、wanted は無い
+	assert.deepEqual(recommendVariantDetail('2026.11.1.sh-1', shipped, CATALOG_20261218, 'https://github.com/shrimpia/misskey'), { variant: 'shrimpia', wanted: null });
+	// 手元に新しい本家（2026.12.0）があっても、サーバーの版に近い 2026.11.1 で開く（以前は本家の最新の 2026.12.0）
+	assert.deepEqual(recommendVariantDetail('2026.11.1.sh-1', shipped, ['2026.11.1', '2026.12.0', 'io', 'mistems']), { variant: '2026.11.1', wanted: 'shrimpia' });
+	// リポジトリの規則だけで見分ける fork（taiyme）も同じ
+	assert.deepEqual(recommendVariantDetail('2026.3.2', shipped, ['2026.3.2', '2026.11.1'], 'https://github.com/taiyme/misskey'), { variant: '2026.3.2', wanted: 'taiyme' });
+	// first の行（yodangang）が選べず、版の規則の cherrypick は選べるなら cherrypick で開き、wanted に yodangang
+	assert.deepEqual(recommendVariantDetail('4.17.0', shipped, ['2025.12.2', 'cherrypick'], 'https://github.com/yodangang-express/cherrypick', '2025.10.2'), { variant: 'cherrypick', wanted: 'yodangang' });
+	// 規則に当たらない本家の版・版の無いサーバーは wanted なし
+	assert.deepEqual(recommendVariantDetail('2026.11.1', shipped, BUNDLED, 'https://github.com/misskey-dev/misskey'), { variant: '2026.11.1', wanted: null });
+	assert.deepEqual(recommendVariantDetail(null, shipped, BUNDLED), { variant: '2026.11.1', wanted: null });
+	// 本家の版が 1 つも無ければ variant は null
+	assert.deepEqual(recommendVariantDetail('2026.11.1.sh-1', shipped, ['io', 'mistems']), { variant: null, wanted: 'shrimpia' });
+	// recommendVariant は variant だけを返す
+	assert.equal(recommendVariant('2026.11.1.sh-1', shipped, BUNDLED, 'https://github.com/shrimpia/misskey'), '2026.11.1');
+});
+
+test('2026-12-18: 版の規則が当たった fork が選べないときは、リポジトリの規則を見ずに近い本家の版（版の規則が勝つ）', async () => {
+	const { recommendVariantDetail } = await import('../../src/shell/variant-select.js');
+	// MISTEMS を名乗りリポジトリを taiyme と書いたサーバーで mistems が無くても、taiyme には落とさない
+	assert.deepEqual(recommendVariantDetail('2026.12.0-alpha.2-MISTEMS.125', shipped, ['2026.11.1', 'taiyme'], 'https://github.com/taiyme/misskey'), { variant: '2026.11.1', wanted: 'mistems' });
+});
+
+test('2026-12-18: 実在のサーバーの版と repositoryUrl で、どれも自分のフォークを選ぶ', () => {
+	for (const [host, version, repositoryUrl, expected] of SERVERS_20261218) {
+		assert.equal(recommendVariant(version, shipped, CATALOG_20261218, repositoryUrl), expected, host);
+		// リポジトリの規則（C）を足しても、版の規則だけの結果と同じ（版の規則が先に当たる）
+		assert.equal(recommendVariant(version, table.rules, CATALOG_20261218), expected, `${host}（版の規則だけ）`);
+	}
+});
+
+test('2026-12-18 B: リポジトリの規則の version は「その月以降」（taiyme・anatawa12・type4ny）', () => {
+	const names = CATALOG_20261218;
+	const TYPE4NY_REPO = 'https://github.com/Type4ny-project/type4ny';
+	// taiyme は 2026.3 以降
+	assert.equal(recommendVariant('2026.3.2', shipped, names, TAIYME_REPO), 'taiyme');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, TAIYME_REPO), 'taiyme');
+	assert.equal(recommendVariant('2027.1.0', shipped, names, TAIYME_REPO), 'taiyme');
+	assert.equal(recommendVariant('2026.2.0', shipped, names, TAIYME_REPO), '2026.3.2');
+	assert.equal(recommendVariant('2025.12.2', shipped, names, TAIYME_REPO), '2025.12.2');
+	assert.equal(recommendVariant('2024.10.1-taiyme.3', shipped, names, TAIYME_REPO), '2025.12.2');
+	// anatawa12（resonite.love）は 2026.11 以降
+	assert.equal(recommendVariant('2026.12.0-resonite-love.17', shipped, names, VRTL_REPO), 'anatawa12');
+	assert.equal(recommendVariant('2027.2.0-resonite-love.20', shipped, names, VRTL_REPO), 'anatawa12');
+	assert.equal(recommendVariant('2026.10.1-resonite-love.10', shipped, names, VRTL_REPO), '2026.10.1');
+	// type4ny は 2026.12 以降（1.x の旧 Type4ny には当てない）
+	assert.equal(recommendVariant('2027.1.0', shipped, names, TYPE4NY_REPO), 'type4ny');
+	assert.equal(recommendVariant('2026.11.1', shipped, names, TYPE4NY_REPO), '2026.11.1');
+	assert.notEqual(recommendVariant('1.3.2-beta.4', shipped, names, TYPE4NY_REPO), 'type4ny');
+	// 月の数字の境目（2026.1 と 2026.10〜12）を取り違えない
+	const rule = table.repositoryRules.find((r) => r.variant === 'taiyme');
+	const re = new RegExp(rule.version);
+	for (const v of ['2026.3.0', '2026.9.9', '2026.10.1', '2026.11.1', '2026.12.0', '2030.1.0', '2026-4.0']) assert.ok(re.test(v), v);
+	for (const v of ['2026.1.0', '2026.2.9', '2025.12.2', '2026.30.0', '4.17.0', '13.14.2']) assert.ok(!re.test(v), v);
+});
+
+test('2026-12-18 C: 版の形が変わっても repositoryUrl で自分のフォークを選ぶ（variant の元の月より古い版には当てない）', () => {
+	const names = CATALOG_20261218;
+	// 版の接尾辞を変えた（または外した）場合
+	assert.equal(recommendVariant('2026.12.0-shrimpia.1', shipped, names, 'https://github.com/shrimpia/misskey'), 'shrimpia');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/shrimpia/misskey'), 'shrimpia');
+	assert.equal(recommendVariant('2026.12.1-juice.7', shipped, names, 'https://github.com/misskey-juice/misskey-juice'), 'juice');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/MisskeyIO/misskey'), 'io');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://gitea.hs-sh.net/misskey/misskey'), 'mewl');
+	assert.equal(recommendVariant('2025.9.0', shipped, names, 'https://github.com/Gingarenpo/Signalsky'), 'signalsky');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/hideki0403/kakurega.app.git'), 'kakurega');
+	// variant の元の月より古い版には当てない（shrimpia の variant は 2026.11.1 から作っている）
+	assert.equal(recommendVariant('2026.10.0', shipped, names, 'https://github.com/shrimpia/misskey'), '2026.10.1');
+	// 似た名前のリポジトリには当てない
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/shrimpia/misskey-fork'), '2026.12.0');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/hideki0403/kakurega-app'), '2026.12.0');
+	// 版の規則が当たれば、リポジトリの規則より版の規則（今までの判定のまま）
+	assert.equal(recommendVariant('2026.12.0-MISTEMS.127', shipped, names, 'https://github.com/shrimpia/misskey'), 'mistems');
+});
+
+test('2026-12-18 C: リポジトリの規則は、版の規則で見分けている fork のうち repositoryUrl を確かめたものだけ（ltn は repositoryUrl が null なので置かない）', () => {
+	const repoVariants = new Set(table.repositoryRules.map((r) => r.variant));
+	for (const [, , , variant] of SERVERS_20261218) assert.ok(repoVariants.has(variant), variant);
+	assert.ok(!repoVariants.has('ltn'));
+	// どのリポジトリの規則も、正規表現として読め、version を持つ（古いシェルは version の無い行をどの版にも当てるため）
+	for (const rule of table.repositoryRules) {
+		assert.doesNotThrow(() => new RegExp(rule.repository, 'i'), rule.variant);
+		assert.equal(typeof rule.version, 'string', rule.variant);
+		assert.doesNotThrow(() => new RegExp(rule.version), rule.variant);
+	}
 });

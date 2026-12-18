@@ -42,7 +42,16 @@ function repositoryRuleHits(rule, repositoryUrl, versionString) {
 }
 
 /**
- * インスタンスの version 文字列（と repositoryUrl）から variant を選ぶ。
+ * インスタンスの version 文字列（と repositoryUrl）から variant を選ぶ。結果は variant の名前だけ（recommendVariantDetail の variant）。
+ * 引数と選び方は recommendVariantDetail を見る
+ * @returns {string | null}
+ */
+export function recommendVariant(versionString, rules, names, repositoryUrl = null, basedMisskeyVersion = null) {
+	return recommendVariantDetail(versionString, rules, names, repositoryUrl, basedMisskeyVersion).variant;
+}
+
+/**
+ * インスタンスの version 文字列（と repositoryUrl）から variant を選び、規則が指したのに選べなかった variant も返す。
  * @param {string | null | undefined} versionString 接続先の /api/meta の version
  * @param {Array<{ match?: string, repository?: string, version?: string, variant: string }> | undefined} rules
  *   判定の表。first: true の repository の行を先に見て、次に match の行（版の規則）を上から見て、
@@ -51,52 +60,75 @@ function repositoryRuleHits(rule, repositoryUrl, versionString) {
  * @param {string | null | undefined} [repositoryUrl] 接続先の /api/meta の repositoryUrl（管理者が設定する値）
  * @param {string | null | undefined} [basedMisskeyVersion] 接続先の /api/meta の basedMisskeyVersion
  *   （CherryPick 系が「元にした本家の版」を載せる。例: version 4.17.0 に対して 2025.10.2）
- * @returns {string | null}
+ * @returns {{ variant: string | null, wanted: string | null }}
+ *   variant: 起動に使う variant。wanted: 規則が指した variant が names に無かったとき、その名前（最初に当たったもの。無ければ null）。
+ *   呼び出し側は wanted を見て、選べる variant の一覧（OTA の catalog）が分かっていないときに選んだ結果を台帳に保存しない（2026-12-18）。
+ *   variant の決め方:
  * - first: true のリポジトリの規則が当たり、その variant が names にあれば、その variant（2026-12-17。
  *   版の文字列が別の variant の版の規則にも当たる fork 用。요단강 익스프레스は CherryPick 本流と同じ 4.17.0 を名乗る）
- * - 版の規則の match が当たれば、その variant（names に無ければ本家系の最新）。match は版の形（年月の版か、
- *   CherryPick の 4.17.0 のような独自の番号か）によらず、version の文字列そのものに当てる
+ * - 版の規則の match が当たれば、その variant。names に無ければ、サーバーの版に近い本家系の版（2026-12-18。以前は本家系の最新で、
+ *   サーバーより新しい本家の画面で開くことがあった）。match は版の形（年月の版か、CherryPick の 4.17.0 のような独自の番号か）によらず、
+ *   version の文字列そのものに当てる
  * - リポジトリの規則が当たり、その variant が names にあれば、その variant（無ければ次へ）
  * - どれにも当たらなければ、本家系から版の月が一番近いもの（同点なら古い方）。version が年月の版でなければ
  *   basedMisskeyVersion で近さを測る（2026-12-17。以前は本家系の最新を選んでいた）
  * - version が無ければ本家系の最新
  */
-export function recommendVariant(versionString, rules, names, repositoryUrl = null, basedMisskeyVersion = null) {
+export function recommendVariantDetail(versionString, rules, names, repositoryUrl = null, basedMisskeyVersion = null) {
 	const upstream = upstreamVariants(names);
 	const latestUpstream = upstream.at(-1) ?? null;
-	if (typeof versionString !== 'string' || versionString === '') return latestUpstream;
+	if (typeof versionString !== 'string' || versionString === '') return { variant: latestUpstream, wanted: null };
 	const table = Array.isArray(rules) ? rules : [];
+	let wanted = null;
+	const nearest = () => ({ variant: nearestUpstream(versionString, basedMisskeyVersion, upstream) ?? latestUpstream, wanted });
 	// 版の文字列が別の variant の版の規則にも当たってしまう fork は、first: true のリポジトリの規則で先に見分ける
 	// （요단강 익스프레스〔yodangang-express/cherrypick〕は CherryPick 本流と同じ 4.17.0 を名乗る。2026-12-17）。
 	// first を知らない古いシェルはこの行を版の規則のあとに見るので、版の規則の variant（CherryPick 本流）で開く
 	for (const rule of table) {
-		if (rule?.first === true && repositoryRuleHits(rule, repositoryUrl, versionString) === true && names.includes(rule.variant)) return rule.variant;
+		if (rule?.first !== true || repositoryRuleHits(rule, repositoryUrl, versionString) !== true) continue;
+		if (names.includes(rule.variant)) return { variant: rule.variant, wanted: null };
+		wanted ??= rule.variant;
 	}
 	for (const rule of table) {
 		const re = ruleRegExp(rule);
-		if (re != null && re.test(versionString)) {
-			return names.includes(rule.variant) ? rule.variant : latestUpstream;
-		}
+		if (re == null || !re.test(versionString)) continue;
+		if (names.includes(rule.variant)) return { variant: rule.variant, wanted };
+		// 版の規則が当たった fork が選べなければ、リポジトリの規則は見ずに近い本家の版で開く（版の規則が勝つ決まりは変えない）
+		wanted ??= rule.variant;
+		return nearest();
 	}
 	// 版の文字列で見分けられない fork（taiyme/misskey は素の本家の版〔例: 2026.3.2〕を名乗る）は、
 	// 管理者が設定した repositoryUrl で見分ける。版の文字列はコードが決める値なので、版の規則を先に見る。
 	// repositoryUrl は本家のままの fork も多い（2026-12 の非公式リストで 68 件）ので、本家の URL からは何も決めない。
+	// 版の規則で見分けている fork にもリポジトリの規則を置いている（2026-12-18。fork が版の形を変えたときの保険）。
 	// 古いシェルは match の無い行を読み飛ばす（ruleRegExp が null）ので、署名付きの規則に混ぜて配っても害がない
 	for (const rule of table) {
-		if (repositoryRuleHits(rule, repositoryUrl, versionString) === true && names.includes(rule.variant)) return rule.variant;
+		if (rule?.first === true || repositoryRuleHits(rule, repositoryUrl, versionString) !== true) continue;
+		if (names.includes(rule.variant)) return { variant: rule.variant, wanted };
+		wanted ??= rule.variant;
 	}
+	return nearest();
+}
+
+/**
+ * 本家系の variant から、サーバーの版に版の月が一番近いもの（同点なら古い方）。読めなければ null
+ * @param {string} versionString サーバーの版
+ * @param {string | null | undefined} basedMisskeyVersion version が年月の版でないときに近さを測る版
+ * @param {string[]} upstream 本家系の variant（upstreamVariants の結果。古い順）
+ */
+function nearestUpstream(versionString, basedMisskeyVersion, upstream) {
 	const parse = (v) => (v.match(/^(\d+)\.(\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	// サーバーの版は「年-月.パッチ」の形（Signalsky の 2025-9.0-Fix0）も年.月.パッチとして読む。
 	// variant の名前（本家のタグ）は常に「年.月.パッチ」なので、こちらの読み方は広げない
 	const parseServer = (v) => (v.match(/^(\d{4})[.-](\d+)\.(\d+)/) ?? []).slice(1, 4).map(Number);
 	let target = parseServer(versionString);
 	if (target.length !== 3 && typeof basedMisskeyVersion === 'string') target = parseServer(basedMisskeyVersion);
-	if (target.length !== 3 || upstream.length === 0) return latestUpstream;
+	if (target.length !== 3 || upstream.length === 0) return null;
 	// 近さは通しの月数（年×12＋月）の差で測る（2026-12-05。以前の「年の差×10000＋月の差×100＋…」は
 	// 年をまたぐと誤り、2024.11.0 や 2025.12.2 に 2026.11.1 を選んでいた）。
 	// 同じ月の版どうしはパッチの差で比べ、それでも同点なら古い方を選ぶ（upstream は古い順なので、先に見た方を残す）
 	const months = (v) => v[0] * 12 + v[1];
-	let best = latestUpstream;
+	let best = null;
 	let bestMonth = Infinity;
 	let bestPatch = Infinity;
 	for (const name of upstream) {
