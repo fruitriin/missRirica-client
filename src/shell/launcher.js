@@ -19,8 +19,9 @@ import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
 import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
-import { hasQuirk, recommendVariant as selectVariantByRules, sameServerVersion, variantLabelsFromRules } from './variant-select.js';
-import { reselectAutoVariants } from './variant-reselect.js';
+import { hasQuirk, recommendVariant as selectVariantByRules, recommendVariantDetail, sameServerVersion, variantLabelsFromRules } from './variant-select.js';
+import { reselectAutoVariants, variantToSave } from './variant-reselect.js';
+import { autoSwitchKey, autoSwitchTried, clearPendingSwitchNotice, markAutoSwitch, savePendingSwitchNotice, snapshotForSwitch, switchBlockers, takePendingSwitchNotice } from './variant-auto-switch.js';
 import { shareHandoff } from './share-dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
@@ -205,6 +206,7 @@ function shellPost(options) {
 }
 // ライブアップデート。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
 let showingMisskey = false; // ログイン中の Misskey の画面を表示している
+let variantScreenShown = false; // Misskey の画面（ログイン中・ログインなしとも）を出し終えた。裏で取ったフォーク・バージョンへ自動で切り替えてよい目安（variant-auto-switch.js）
 assetsPromise.then((assets) => startLiveUpdate({
 	assets,
 	toast: (body, options) => showSystemToast(body, options),
@@ -653,11 +655,15 @@ function effectiveVariantLabels(assets) {
 }
 
 // repositoryUrl（/api/meta の値）は、版の文字列で見分けられない fork（taiyme など）を見分けるのに使う（2026-12-07）。
-// basedMisskeyVersion（/api/meta の値）は、CherryPick 系の独自の版（4.17.0 など）で近い本家の版を選ぶのに使う（2026-12-17）
+// basedMisskeyVersion（/api/meta の値）は、CherryPick 系の独自の版（4.17.0 など）で近い本家の版を選ぶのに使う（2026-12-17）。
+// 戻り値の variant は起動に使う variant、save は台帳に保存してよい variant（2026-12-18。OTA の catalog を得ていないときに、
+// 規則が指したフォークを近い本家の版に書き換えて保存しないため。variant-reselect.js の variantToSave）
 function recommendVariant(versionString, assets, repositoryUrl = null, basedMisskeyVersion = null) {
 	const catalog = serverCatalog();
 	const names = [...new Set([...Object.keys(assets?.variants ?? {}), ...Object.keys(catalog?.variants ?? {})])];
-	return selectVariantByRules(versionString, effectiveVariantRules(assets), names, repositoryUrl, basedMisskeyVersion);
+	const detail = recommendVariantDetail(versionString, effectiveVariantRules(assets), names, repositoryUrl, basedMisskeyVersion);
+	if (detail.wanted != null) console.log(`[variant] ${detail.wanted} は選べる一覧に無いため ${detail.variant} で判定しました（catalog ${catalog != null ? 'あり' : 'なし'}）`);
+	return { variant: detail.variant, save: variantToSave(detail, catalog != null) };
 }
 
 /**
@@ -676,7 +682,7 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion, insta
 	const subject = variantSubject(wanted, hostLabel(instanceUrl), labels);
 	const meanwhile = fallbackScreenPhrase(fallback, labels);
 	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
-		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress));
+		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress), { autoSwitchTo: wanted });
 	} else if (preferredVariant != null) {
 		window.setTimeout(() => showSystemToast(`${subject}を用意できなかったため、代わりに${meanwhile}`), 1500);
 	}
@@ -698,8 +704,10 @@ const backgroundFetches = new Set();
  * @param {string} key 重ねないための名前
  * @param {{ subject: string, fallback: string }} labels
  * @param {(onProgress: (progress: object) => void) => Promise<{ ok: boolean, bundle?: object }>} run
+ * @param {{ autoSwitchTo?: string }} [options] autoSwitchTo: 取り終えたら、入力中の内容を失わないときだけ自動でその variant へ切り替える
+ *   （2026-12-18。variant-auto-switch.js。言語データは今までどおりボタンで待つ）
  */
-function startBackgroundFetch(key, labels, run) {
+function startBackgroundFetch(key, labels, run, options = {}) {
 	if (backgroundFetches.has(key)) return;
 	backgroundFetches.add(key);
 	const message = (stage, percent) => backgroundFetchMessage({ ...labels, stage, percent });
@@ -717,6 +725,7 @@ function startBackgroundFetch(key, labels, run) {
 		.catch(() => ({ ok: false }))
 		.then((result) => {
 			if (result?.ok === true && result.bundle != null) {
+				if (typeof options.autoSwitchTo === 'string' && tryAutoSwitch(result.bundle, options.autoSwitchTo, message('switched'), toast)) return;
 				const body = message('ready');
 				recordSystemMessage(localStorage, body);
 				toast.setBody(body);
@@ -737,6 +746,40 @@ function startBackgroundFetch(key, labels, run) {
 			}
 		})
 		.finally(() => backgroundFetches.delete(key));
+}
+
+/**
+ * 裏で取り終えたフォーク・バージョンへ、利用者の操作を待たずに切り替える（ページの読み直し。2026-12-18）。
+ * 入力中・入力欄に文字がある・ダイアログやメニューが開いている・動画を再生しているとき、Misskey の画面を出す前、
+ * このセッションで同じ切り替えをもう試したときは切り替えずに false を返す（呼び出し側が「今すぐ切り替える」のボタンを出す）。
+ * 切り替えたことは、読み直したあとに System Message で知らせる（bootApp の takePendingSwitchNotice）
+ * @returns {boolean} 切り替えを始めたか
+ */
+function tryAutoSwitch(bundle, variantName, switchedBody, toast) {
+	const key = autoSwitchKey(bundle, variantName);
+	const blockers = switchBlockers({ onMisskeyScreen: variantScreenShown, alreadyTried: autoSwitchTried(sessionStorage, key), ...snapshotForSwitch(document) });
+	if (blockers.length > 0) {
+		console.log(`[variant] ${variantName} へ自動では切り替えません（${blockers.join(', ')}）`);
+		return false;
+	}
+	markAutoSwitch(sessionStorage, key);
+	savePendingSwitchNotice(localStorage, switchedBody, variantName);
+	toast.setBody(switchedBody);
+	toast.setActions([]);
+	switchToBundle(bundle).catch((error) => {
+		clearPendingSwitchNotice(localStorage);
+		toast.setBody(`切り替えられませんでした: ${String(error?.message ?? error)}`);
+		toast.setActions([
+			{
+				label: 'もう一度切り替える',
+				onClick: () => {
+					switchToBundle(bundle).catch((retryError) => showSystemToast(`切り替えられませんでした: ${String(retryError?.message ?? retryError)}`));
+				},
+			},
+			{ label: '閉じる', secondary: true, onClick: () => {} },
+		]);
+	});
+	return true;
 }
 
 const LANG_FETCH_ATTEMPT_KEY = 'ririca:langFetchAttempt';
@@ -821,7 +864,7 @@ function notifyVersionMismatch(instanceUrl, serverVersion, variantName, variantV
 	try { localStorage.setItem(VERSION_MISMATCH_SHOWN_KEY, JSON.stringify(shown)); } catch { /* 保存できなくても続ける */ }
 }
 
-// 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）
+// 接続先の /api/meta から version を引いて推奨 variant を返す（失敗時は null = 既定に任せる）。戻り値は recommendVariant と同じ形
 async function detectVariant(instanceUrl, assets) {
 	// 初回ログインでも同梱に無い fork を選べるよう、OTA カタログ更新（最大 5 秒）と /api/meta を並列に待つ
 	const metaPromise = shellPost({
@@ -832,6 +875,7 @@ async function detectVariant(instanceUrl, assets) {
 		metaPromise,
 	]);
 	if (metaResult == null || metaResult.status < 200 || metaResult.status >= 300) return null;
+	// 戻り値は { variant（起動に使う）, save（台帳に保存してよい。null なら保存せず次の起動で判定し直す） }
 	return recommendVariant(metaResult.json?.version, assets, metaResult.json?.repositoryUrl, metaResult.json?.basedMisskeyVersion);
 }
 
@@ -1954,6 +1998,12 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		launcherEl.remove();
 		document.getElementById('ririca-launcher-css')?.remove();
 		showingMisskey = account != null;
+		variantScreenShown = true;
+		// 裏で取ったフォーク・バージョンへ自動で切り替えて読み直したなら、そう知らせる（variant-auto-switch.js）
+		{
+			const switched = takePendingSwitchNotice(localStorage, variantName);
+			if (switched != null) window.setTimeout(() => showSystemToast(switched), 800);
+		}
 		// variant の画面が描かれたら、この版（ライブアップデートの版）を「成功」にする
 		confirmWhenMounted();
 
@@ -2003,7 +2053,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 				signal: AbortSignal.timeout(10_000),
 			}).then((res) => (res.ok ? res.json() : null)).then((meta) => {
 				if (meta == null) return;
-				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl, meta.basedMisskeyVersion);
+				// 規則が指したフォークを、OTA の catalog を得ていないため選べなかったときは選び直さない（save が null。2026-12-18）
+				const recommended = recommendVariant(meta.version, assets, meta.repositoryUrl, meta.basedMisskeyVersion).save;
 				const reselected = reselectAutoVariants(loadAccounts(), instanceUrl, recommended);
 				if (reselected.length > 0) console.log(`[variant] ${instanceUrl} の動作バージョンを ${recommended} に選び直しました（次の起動から）`);
 				// 次の起動から別の variant で開くなら、今回の版の不一致は知らせない（次の起動で解消する見込み）
@@ -3673,8 +3724,9 @@ async function loginWithToken(instanceUrl, token, tokenKind) {
 			entry.frontendVariant = manual.frontendVariant;
 			entry.frontendVariantManual = true;
 		} else {
+			// 保存してよい variant が無い（規則が指したフォークを catalog を得ずに判定した）ときは未設定のままにし、次の起動で判定し直す
 			const recommended = await detectVariant(instanceUrl, assets);
-			if (recommended != null) entry.frontendVariant = recommended;
+			if (recommended?.save != null) entry.frontendVariant = recommended.save;
 		}
 	} catch { /* 推奨に失敗しても接続は続行する */ }
 	// 再ログインで同じアカウントを上書きする場合、旧購読を引き継ぐ（二重購読を防ぐ）。
@@ -4607,15 +4659,18 @@ function startShell() {
 			// frontendVariant 未設定の旧台帳エントリは、初回ブート時に
 			// 接続先の版から自動判定して保存する（失敗したら既定 variant で起動し次回再試行）
 			(async () => {
+				let bootVariant = null;
 				try {
 					const assets = await assetsPromise;
 					const recommended = await detectVariant(activeEntry.instanceUrl, assets);
-					if (recommended != null) {
-						activeEntry.frontendVariant = recommended;
+					if (recommended?.save != null) {
+						activeEntry.frontendVariant = recommended.save;
 						upsertAccount(activeEntry);
 					}
+					// 保存しないとき（規則が指したフォークを catalog を得ずに判定した）は、近い本家の版で開き、次の起動で判定し直す
+					bootVariant = activeEntry.frontendVariant ?? recommended?.variant;
 				} catch { /* 判定失敗時は既定で起動する */ }
-				bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
+				bootApp(activeEntry.instanceUrl, activeEntry.account, bootVariant ?? activeEntry.frontendVariant);
 			})();
 		} else {
 			bootApp(activeEntry.instanceUrl, activeEntry.account, activeEntry.frontendVariant);
@@ -4626,7 +4681,7 @@ function startShell() {
 			let variant = null;
 			try {
 				const assets = await assetsPromise;
-				variant = await detectVariant(visitorInstance, assets);
+				variant = (await detectVariant(visitorInstance, assets))?.variant ?? null;
 			} catch { /* 既定で起動 */ }
 			bootApp(visitorInstance, null, variant ?? undefined);
 		})();

@@ -78,10 +78,10 @@ export function fallbackLangPhrase(lang) {
 
 /**
  * 裏でダウンロードしている間の System Message の本文。
- * @param {{ subject: string, fallback: string, stage: 'prepare' | 'download' | 'mostly' | 'finish' | 'ready' | 'failed', percent?: number }} options
+ * @param {{ subject: string, fallback: string, stage: 'prepare' | 'download' | 'mostly' | 'finish' | 'ready' | 'switched' | 'failed', percent?: number }} options
  *   subject: 「misskey.example 用のフォーク」「本家 Misskey のバージョン 2026.12.0」「日本語（関西弁）の言語データ」（variantSubject の結果など）、
  *   fallback: ダウンロードが終わるまでの代わり（fallbackScreenPhrase / fallbackLangPhrase の結果）、
- *   stage と percent は ota-state.js の downloadStageOf の結果（ready・failed はダウンロードの終わり）
+ *   stage と percent は ota-state.js の downloadStageOf の結果（ready・failed はダウンロードの終わり、switched は自動で切り替えたあと）
  */
 export function backgroundFetchMessage({ subject, fallback, stage, percent }) {
 	const meanwhile = `代わりに${fallback}`;
@@ -94,6 +94,9 @@ export function backgroundFetchMessage({ subject, fallback, stage, percent }) {
 			return `${subject}のダウンロードを仕上げています。${meanwhile}`;
 		case 'ready':
 			return `${subject}を用意しました。次にアプリを開いたときに切り替わります`;
+		case 'switched':
+			// 自動で切り替えて読み直したあとに出す（variant-auto-switch.js。2026-12-18）
+			return `${subject}に切り替えました`;
 		case 'failed':
 			return `${subject}をダウンロードできませんでした。通信できるところで開き直すと、もう一度ダウンロードします`;
 		default:

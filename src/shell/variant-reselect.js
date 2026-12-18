@@ -27,3 +27,18 @@ export function reselectAutoVariants(entries, instanceUrl, recommended) {
 		.filter((e) => e.frontendVariant !== recommended)
 		.map((e) => ({ ...e, frontendVariant: recommended }));
 }
+
+/**
+ * 判定の結果（variant-select.js の recommendVariantDetail）のうち、台帳に保存してよい variant（2026-12-18）。
+ * 規則が指したフォーク（wanted）が選べる一覧に無く、選べる一覧が同梱だけ（OTA の catalog をまだ得ていない）ときは保存しない（null）。
+ * そのまま保存すると、シュリンピアのサーバーなどで台帳のフォークが本家の版に書き換わり、catalog を得たあとも
+ * フォークを取りに行かなくなる。catalog を得ていて、その中にも無いフォークなら、選んだ本家の版を保存する
+ * @param {{ variant: string | null, wanted: string | null } | null | undefined} detail
+ * @param {boolean} catalogKnown OTA の catalog（最後の /check の結果）を持っているか
+ * @returns {string | null}
+ */
+export function variantToSave(detail, catalogKnown) {
+	if (detail == null || typeof detail.variant !== 'string' || detail.variant === '') return null;
+	if (detail.wanted != null && catalogKnown !== true) return null;
+	return detail.variant;
+}

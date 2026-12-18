@@ -41,3 +41,19 @@ test('選べなかった（取得の失敗・判定できない版）ときは�
 	assert.deepEqual(reselectAutoVariants(entries, A, ''), []);
 	assert.deepEqual(reselectAutoVariants(null, A, 'io'), []);
 });
+
+test('2026-12-18: 規則が指したフォークを catalog を得ずに判定したときは、台帳に保存しない（variantToSave）', async () => {
+	const { variantToSave } = await import('../../src/shell/variant-reselect.js');
+	// シュリンピア: 同梱 3 本だけで判定して本家 2026.11.1 になった。catalog が無ければ保存しない
+	assert.equal(variantToSave({ variant: '2026.11.1', wanted: 'shrimpia' }, false), null);
+	// catalog を得ていて、その中にも無いフォークなら、選んだ本家の版を保存する
+	assert.equal(variantToSave({ variant: '2026.11.1', wanted: 'shrimpia' }, true), '2026.11.1');
+	// 規則が指したフォークを選べたとき・本家の版のサーバーは、catalog の有無によらず保存する
+	assert.equal(variantToSave({ variant: 'shrimpia', wanted: null }, false), 'shrimpia');
+	assert.equal(variantToSave({ variant: '2026.11.1', wanted: null }, false), '2026.11.1');
+	assert.equal(variantToSave({ variant: null, wanted: null }, true), null);
+	assert.equal(variantToSave(null, true), null);
+	// 保存しないときは選び直しも何も変えない（launcher.js は save を reselectAutoVariants に渡す）
+	const entries = [{ id: 's1', instanceUrl: A, frontendVariant: 'shrimpia' }];
+	assert.deepEqual(reselectAutoVariants(entries, A, variantToSave({ variant: '2026.11.1', wanted: 'shrimpia' }, false)), []);
+});
