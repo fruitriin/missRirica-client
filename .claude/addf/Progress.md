@@ -1395,3 +1395,9 @@ fastlane ios beta → AAB/APK 20009 → hold（ios:32・android:20009）→ App 
 (2) io のストリームの挿入を 1 秒ごとにまとめる（fork d1a049b835、ririca-main-io、c1cb7867b4、build:shell 済み）。(3) capacitor-updater の手当て 5d461eae44（ネイティブの変化でキャッシュを消さない、iOS は刈り込み付き。ストアの更新後の取り直し iOS 799→3 件・Android 803→4 件。Android はハードリンクが作れず刈り込みなし＝キャッシュが増え続ける）。
 **次の自分へ**: 出し直しの手順: Android の versionCode を 20009 に → `npm run sync:store`（store-shell-hashes.json が新しいシェルで記録される。コミット）→ **2.0.6 向け OTA を出し直す**（今の production の 2.0.6+ota.0.1 は古いシェル。ビルド 32 にそのまま配ると古いシェルに戻るので、`--variants-only` で 2.0.6+ota.0.2 にする〔ストアの同梱と同じシェル＝n 0〕。--dry-run で版名と警告を確かめる）→ fastlane ios beta（32）→ AAB/APK 20009 → hold ios:32・android:20009 → ASC 2.0.6 にビルド 32 を紐付けて提出、Play は 20009 で製品版を作り直して送信、FAD。
 **気になっていること**: Android のキャッシュの刈り込み（更新時刻か manifest の記憶で）。ネイティブの www は今 全 variant で sync 済み（sync:store で組み直す）
+
+##### 2026-12-19 — 2.0.6 を両ストアに出し直した（ビルド 32・20009）
+**やったこと**: versionCode 20009（319a346d20）→ sync:store（同梱のシェル b22cd1fa…、b20fd65d71）→ OTA `2.0.6+ota.0.2`（--variants-only、n=0、862 件・8.6MB、production、a19adcabed）→ TestFlight 32 → AAB/APK 20009・FAD 2 名 →
+hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて提出（9eba1745…、WAITING_FOR_REVIEW、手動リリース）→ Play 製品版 20009 を審査に送信 → 新機能の文面に 3 点追記（415da75d1d）→ push（02383743f7）。
+**次の自分へ**: Play の 20008 は承認済みで「変更の公開準備完了」に残っている。公開の概要で押すと 20008 が出るので、20009 の承認後に公開するときは中身を確かめる。承認後: unhold ios:32・android:20009 → 公開 → 完全公開後 `config --store ios:2.0.6`・`android:2.0.6` → 古い版への最後の OTA（Plan 0025 項目 3）。
+**気になっていること**: scratchpad の aab209/ の削除が権限で止められた。Android の差分のキャッシュは刈り込まれない
