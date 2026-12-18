@@ -130,6 +130,31 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - 「アプリを更新しました」は、前に起動した版（`ririca:otaApplied`。同梱で起動したときはストアの版を覚える）と今の版の n を比べて出す。
   同じ版名で足りない variant・言語を取り直したときは版名が同じなので何も出ない
 
+### 差分のキャッシュをストアの更新をまたいで残す（2026-12-18、ネイティブ 2.0.6 から）
+- **キャッシュの仕組み**: manifest の取得で同梱（builtin）に無いファイルを取ると、バンドルに置いたうえで `capgo_downloads/<平文の sha256>_<ファイル名>` にも置く
+  （iOS `Library/Caches/capgo_downloads`、Android `cacheDir/capgo_downloads`）。次の取得は「同梱 → キャッシュ → ダウンロード」の順で探す。
+  キャッシュは書くときに中身のハッシュを確かめ、使うときは名前と「空でない」ことだけを見る（読み直さない）
+- 置き方はハードリンク（`linkOrCopyImmutableFile`）で、作れなければコピーに落ちる。**iOS（シミュレータ）はハードリンクになる**（キャッシュのファイルのリンク数 2）。
+  **Android はアプリにハードリンクが許されず、必ずコピーになる**（SELinux。`run-as` での `ln` も Permission denied。キャッシュのファイルはリンク数 1）
+- 9.0.1 は、ネイティブのビルド（iOS は CFBundleVersion、Android は versionCode）が変わった最初の起動の `cleanupObsoleteVersions` で、
+  バンドルを全部消したうえでキャッシュもまるごと消す（`cleanupDeltaCache`）。そのため同梱に無い variant を使う端末は、ストアの更新のたびにその variant を全部取り直していた。
+  同じネイティブの間ではキャッシュは刈り込まれず、取得のたびに増える
+- **手当て**（patch-package）: 両 OS とも `cleanupObsoleteVersions` から `cleanupDeltaCache` の呼び出しを外した（バンドルの削除・同梱に戻す処理・版の下限は変えない）。
+  iOS だけ、manifest の取得が成功した直後（PENDING を保存した直後）に `pruneUnreferencedDeltaCache` を呼び、名前が `^[0-9a-f]{64}_` でリンク数が 1 のファイル
+  （どのバンドルからも参照されていない）を消す。Android はリンク数が常に 1 なので、この刈り込みを入れると取ったばかりのキャッシュまで全部消える
+  （試しに入れて「kept 0, removed 4」になった）。Android は刈り込みなしで、キャッシュは増え続ける（OS が容量の逼迫時に cacheDir を消すことはある）
+- **確かめた結果**（手元の updater・開発用の鍵・`--variants 2026.11.1,mistems`、同梱は 2026.11.1 だけ。mistems は localStorage の `ririca:variantLastUsed` に書いて「使う」状態にした）:
+  - iOS（iPhone 17 Pro シミュレータ、iOS 26.5）: ビルド 1 で mistems を取得（ダウンロード 799 件。刈り込み kept 801・removed 0）→ ビルド 2 を上書きインストール
+    （古いバンドルは消え、キャッシュ 801 件は残った）→ 新しい OTA を取得: ダウンロード **3 件**・`copy from cache` 800 件・刈り込み kept 803・removed 1（前の版の ririca-assets.json）。
+    取得後のキャッシュ 803 件はすべてリンク数 2（今のバンドルのファイル）。バンドルの mistems の 799 ファイルは配信物とハッシュが一致
+  - Android（missririca-dev エミュレータ）: versionCode 20008 で mistems を取得（ダウンロード 803 件）→ 20009 を上書きインストール
+    （`New native build version detected` → `Deleting obsolete bundle`、キャッシュ 803 件は残った）→ 新しい OTA を取得: ダウンロード **4 件**（手当て前は 803 件相当）。
+    Android の `already cached` は debug ログで logcat に出ないので、件数は更新サーバーの `GET /files/` で数えた
+  - mistems の画面そのものの起動は、ログイン済みのアカウントが無いと開けないため未確認（台帳は account が無いと読み捨てられる）
+- 試し方のこつ: WKWebView の localStorage は `Library/WebKit/<bundle id>/WebsiteData/Default/<salt>/<salt>/LocalStorage/localstorage.sqlite3` の `ItemTable`
+  （value は UTF-16LE の BLOB）。アプリを止めてから書く。Android は Debug ビルドの WebView に CDP（`adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>`）で入り、
+  `Runtime.evaluate` で書く。シミュレータで裏に回すには、別のアプリ（設定）を `simctl launch` する
+
 ## 注意点・落とし穴
 - `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う（本実装では受け入れ、
   Misskey の画面で取得し終えたら「今すぐ再読み込み」も出す形にした）

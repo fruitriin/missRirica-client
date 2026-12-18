@@ -374,6 +374,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   Capgo への提案の下書きは `docs/upstream/capgo-disk-check.md`。取り込まれたらプラグインを上げて手当てを外す
 - Android の取得の進み具合（`DownloadService.calcTotalPercent`）も同じ patch で、10〜70 に丸める（70 で止まる）のを iOS と同じ線形に直している（ネイティブ 2.0.5 から）。
   シェルは `src/shell/ota-state.js` の `progressIsLinear` でネイティブの版を見て読み方を変える。提案の下書きは `docs/upstream/capgo-progress-scale.md`
+- ストアの更新（ネイティブのビルドの変化）で差分のキャッシュ `capgo_downloads` を消さないのも同じ patch（ネイティブ 2.0.6 から）。新しいストアの版向けの OTA で、同梱に無い variant を取り直さずに済む。
+  iOS は manifest の取得のあとに、どのバンドルからもハードリンクされていないキャッシュを消す。Android はハードリンクを作れないので刈り込まない。詳細は knowhow、提案の下書きは `docs/upstream/capgo-keep-cache-across-native-update.md`
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
