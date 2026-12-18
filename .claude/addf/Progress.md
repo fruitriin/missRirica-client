@@ -1389,3 +1389,9 @@ Play 20008 は審査中のまま（管理対象の公開オンなので公開さ
 **次の自分へ**: 3 本の報告を確かめる → 品質ゲート → build:shell → 版はそのまま 2.0.6（ビルド 32・Android 20009）で sync:store → OTA を `--native 2.0.6` で出し直し（シェルが変わるので n が上がる。CHANGELOG の見出しを --dry-run で確かめる）→
 fastlane ios beta → AAB/APK 20009 → hold（ios:32・android:20009）→ App Store 2.0.6 にビルド 32 を紐付け直して提出、Play は 20009 で製品版を作り直して送信（提出はオーナー了承済みの範囲か確かめる）。
 **気になっていること**: (1) の CHANGELOG の見出しは `### アプリ 2.0.6+ota.1` で書くよう頼んだが、ストアの版に入るなら n=0 の同梱になる。ストアの節に書き直す要
+
+##### 2026-12-18 夜 — 2.0.6 に混ぜる 3 つが揃った（出し直しはオーナー確認待ち）
+**やったこと**: (1) variant の選び方 071032fc3c・1e9cbe587f・レビュー対応 31064e4722（近い本家へ倒す・タイムラインのトップで書きかけ・添付・送信の途中が無ければ自動で切り替え・repositoryRules の下限・保険の規則 26 本・catalog 無しで保存しない。test 443）。
+(2) io のストリームの挿入を 1 秒ごとにまとめる（fork d1a049b835、ririca-main-io、c1cb7867b4、build:shell 済み）。(3) capacitor-updater の手当て 5d461eae44（ネイティブの変化でキャッシュを消さない、iOS は刈り込み付き。ストアの更新後の取り直し iOS 799→3 件・Android 803→4 件。Android はハードリンクが作れず刈り込みなし＝キャッシュが増え続ける）。
+**次の自分へ**: 出し直しの手順: Android の versionCode を 20009 に → `npm run sync:store`（store-shell-hashes.json が新しいシェルで記録される。コミット）→ **2.0.6 向け OTA を出し直す**（今の production の 2.0.6+ota.0.1 は古いシェル。ビルド 32 にそのまま配ると古いシェルに戻るので、`--variants-only` で 2.0.6+ota.0.2 にする〔ストアの同梱と同じシェル＝n 0〕。--dry-run で版名と警告を確かめる）→ fastlane ios beta（32）→ AAB/APK 20009 → hold ios:32・android:20009 → ASC 2.0.6 にビルド 32 を紐付けて提出、Play は 20009 で製品版を作り直して送信、FAD。
+**気になっていること**: Android のキャッシュの刈り込み（更新時刻か manifest の記憶で）。ネイティブの www は今 全 variant で sync 済み（sync:store で組み直す）
