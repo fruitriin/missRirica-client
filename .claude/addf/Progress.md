@@ -1378,3 +1378,14 @@ B（taiyme・anatawa12・type4ny の repositoryRules の version を月に固定
 **次の自分へ**: iOS のデッキの調査の報告を待つ → オーナーに方針をもらう。承認後: unhold ios:31・android:20008 → 公開 → 完全公開後 `config --store ios:2.0.6`・`android:2.0.6` →
 古い版への最後の OTA（Plan 0025 項目 3）。scratchpad の fad-testers.txt（テスターのメールアドレス）と aab206/ の削除は権限で止められた（オーナーに頼む）。
 **気になっていること**: hold 中の 2.0.6 の TestFlight 端末は catalog が返らないので同梱に無いフォークを取れない（公開で unhold すれば直る）
+
+##### 2026-12-18 夕 — App Store 2.0.6 を取り下げ、キャッシュの手当てを 2.0.6 に混ぜる
+**やったこと**: オーナー「ストア更新をまたいでフォークを使い回せる目処が立つなら 2.0.6 に混ぜたい」で、App Store 2.0.6 の提出を取り下げ（submissions-cancel、版は DEVELOPER_REJECTED で残る）。
+Play 20008 は審査中のまま（管理対象の公開オンなので公開されない。出し直しは 20009 で置き換える）。調査で、ストアの更新時にプラグインが capgo_downloads（中身の sha256 名のキャッシュ、
+取得したファイルのハードリンク）をまるごと消すのが使い回せない唯一の理由と判明（iOS CapacitorUpdaterPlugin.swift 1199・Android 3111 の cleanupDeltaCache）。9.1.4 でも同じ。
+サブエージェント 3 本が稼働中: (1) variant の選び方（近い本家に落とす・取り終えたら自動で切り替え・repositoryRules の月の固定を外す・保険の規則・catalog 無しで選び直さない）、
+(2) io のストリームの挿入をまとめる（fork、ririca-main-io に積む）、(3) Capgo の patch（キャッシュを消さない＋リンク数 1 の刈り込み）とシミュレータ・エミュレータでの確認。
+デッキの利用者には返信しない（オーナー）。
+**次の自分へ**: 3 本の報告を確かめる → 品質ゲート → build:shell → 版はそのまま 2.0.6（ビルド 32・Android 20009）で sync:store → OTA を `--native 2.0.6` で出し直し（シェルが変わるので n が上がる。CHANGELOG の見出しを --dry-run で確かめる）→
+fastlane ios beta → AAB/APK 20009 → hold（ios:32・android:20009）→ App Store 2.0.6 にビルド 32 を紐付け直して提出、Play は 20009 で製品版を作り直して送信（提出はオーナー了承済みの範囲か確かめる）。
+**気になっていること**: (1) の CHANGELOG の見出しは `### アプリ 2.0.6+ota.1` で書くよう頼んだが、ストアの版に入るなら n=0 の同梱になる。ストアの節に書き直す要
