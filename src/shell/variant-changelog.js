@@ -6,6 +6,7 @@
 // フォークのサーバーの名前の表（labels: variant → サーバーの名前）は呼び出し側が渡す（variant-select.js の variantLabelsFromRules。元は script/variant-rules.json の labels）
 
 import { forkServerLabel } from './ota-progress-view.js';
+import { withParticle } from './ja-particle.js';
 import { compareOtaVersions, parseOtaVersion } from './ota-version.js';
 
 /**
@@ -20,8 +21,6 @@ export function variantLabel(variantName, labels) {
 
 // frontend の版の末尾の `-ririca.<n>`（MissRirica の手直しの番号）は利用者に意味が無いので外す
 const plainVersion = (version) => String(version ?? '').replace(/-ririca\.\d+$/, '');
-// 英数字で終わる名前（「本家 Misskey のバージョン 2026.11.1」など）のあとの助詞の前に空白を入れる
-const withParticle = (text, particle) => `${text}${/[0-9A-Za-z]$/.test(text) ? ' ' : ''}${particle}`;
 
 /**
  * 1 件の変更の文（チェンジログの箇条と同じく「〜した」で書く）

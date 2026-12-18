@@ -54,16 +54,34 @@ test('段階ごとの本文（ダウンロードが終わるまでの代わり�
 	assert.equal(backgroundFetchMessage({ ...screen, stage: 'mostly' }), 'misskey.example 用のフォークをダウンロードしています（7 割以上済み）。代わりに本家 Misskey として起動しています');
 	assert.equal(backgroundFetchMessage({ ...lang, stage: 'finish' }), '日本語（関西弁）の言語データのダウンロードを仕上げています。代わりに日本語で表示しています');
 	assert.equal(backgroundFetchMessage({ ...screen, stage: 'ready' }), 'misskey.example 用のフォークを用意しました。次にアプリを開いたときに切り替わります');
-	// 自動で切り替えて読み直したあと（2026-12-18）
+	// 自動で切り替える直前（読み直す前）と、読み直したあと（2026-12-18）
+	assert.equal(backgroundFetchMessage({ ...screen, stage: 'switching' }), 'misskey.example 用のフォークに切り替えています');
 	assert.equal(backgroundFetchMessage({ ...screen, stage: 'switched' }), 'misskey.example 用のフォークに切り替えました');
-	assert.equal(backgroundFetchMessage({ subject: variantSubject('2026.12.0', 'misskey.example'), fallback: '', stage: 'switched' }), '本家 Misskey のバージョン 2026.12.0に切り替えました');
 	assert.equal(backgroundFetchMessage({ ...lang, stage: 'failed' }), '日本語（関西弁）の言語データをダウンロードできませんでした。通信できるところで開き直すと、もう一度ダウンロードします');
+});
+
+test('本家のバージョン（英数字で終わる主語）は、どの段階でも助詞の前に空白を入れる', () => {
+	const upstream = { subject: variantSubject('2026.12.0', 'misskey.example'), fallback: fallbackScreenPhrase('2026.11.1') };
+	const meanwhile = '代わりに本家 Misskey として起動しています';
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'prepare' }), `本家 Misskey のバージョン 2026.12.0 のダウンロードを準備しています。${meanwhile}`);
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'download', percent: 5 }), `本家 Misskey のバージョン 2026.12.0 をダウンロードしています 5%。${meanwhile}`);
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'mostly' }), `本家 Misskey のバージョン 2026.12.0 をダウンロードしています（7 割以上済み）。${meanwhile}`);
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'finish' }), `本家 Misskey のバージョン 2026.12.0 のダウンロードを仕上げています。${meanwhile}`);
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'ready' }), '本家 Misskey のバージョン 2026.12.0 を用意しました。次にアプリを開いたときに切り替わります');
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'switching' }), '本家 Misskey のバージョン 2026.12.0 に切り替えています');
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'switched' }), '本家 Misskey のバージョン 2026.12.0 に切り替えました');
+	assert.equal(backgroundFetchMessage({ ...upstream, stage: 'failed' }), '本家 Misskey のバージョン 2026.12.0 をダウンロードできませんでした。通信できるところで開き直すと、もう一度ダウンロードします');
+	// 英数字の後ろに空白を足すのは英数字で終わるときだけ（「フォーク」「言語データ」には足さない）
+	for (const stage of ['prepare', 'download', 'mostly', 'finish', 'ready', 'switching', 'switched', 'failed']) {
+		assert.doesNotMatch(backgroundFetchMessage({ ...screen, stage, percent: 1 }), /フォーク [をにの]/);
+		assert.doesNotMatch(backgroundFetchMessage({ ...upstream, stage, percent: 1 }), /\d[をにの]/);
+	}
 });
 
 test('ソフトの事情の語（手元・同梱・バンドル・variant・OTA・版）と、variant を指す「画面」を使わない', () => {
 	for (const subject of [variantSubject('io', 'misskey.example'), variantSubject('2026.12.0', 'misskey.example')]) {
 		for (const fallback of [fallbackScreenPhrase('2026.11.1'), fallbackScreenPhrase('io'), fallbackLangPhrase('ja-JP')]) {
-			for (const stage of ['prepare', 'download', 'mostly', 'finish', 'ready', 'switched', 'failed']) {
+			for (const stage of ['prepare', 'download', 'mostly', 'finish', 'ready', 'switching', 'switched', 'failed']) {
 				const text = backgroundFetchMessage({ subject, fallback, stage, percent: 10 });
 				assert.doesNotMatch(text, /手元|同梱|バンドル|variant|OTA|版|画面/);
 			}

@@ -4,6 +4,8 @@
 // フォークや Misskey のバージョンがいくつもあるので「版」とは書かず、本家のタグは「本家 Misskey のバージョン 2026.12.0」、
 // フォークはサーバーの名前（「misskey.io 用のフォーク」）で言う。variant を「画面」と呼ばない（本当の画面と区別がつかない。docs/design.md）
 
+import { withParticle } from './ja-particle.js';
+
 // 人が読める言語の名前（Misskey の言語の一覧のうち、よく使うもの。それ以外は Intl.DisplayNames に任せる）
 const LANG_NAMES = {
 	'ja-JP': '日本語',
@@ -78,28 +80,34 @@ export function fallbackLangPhrase(lang) {
 
 /**
  * 裏でダウンロードしている間の System Message の本文。
- * @param {{ subject: string, fallback: string, stage: 'prepare' | 'download' | 'mostly' | 'finish' | 'ready' | 'switched' | 'failed', percent?: number }} options
+ * @param {{ subject: string, fallback: string, stage: 'prepare' | 'download' | 'mostly' | 'finish' | 'ready' | 'switching' | 'switched' | 'failed', percent?: number }} options
  *   subject: 「misskey.example 用のフォーク」「本家 Misskey のバージョン 2026.12.0」「日本語（関西弁）の言語データ」（variantSubject の結果など）、
  *   fallback: ダウンロードが終わるまでの代わり（fallbackScreenPhrase / fallbackLangPhrase の結果）、
- *   stage と percent は ota-state.js の downloadStageOf の結果（ready・failed はダウンロードの終わり、switched は自動で切り替えたあと）
+ *   stage と percent は ota-state.js の downloadStageOf の結果（ready・failed はダウンロードの終わり。
+ *   switching は自動で切り替える直前〔読み直す前〕、switched は読み直したあと）。
+ *   subject が英数字で終わる（本家のバージョンの番号）ときは、助詞の前に空白を入れる（ja-particle.js）
  */
 export function backgroundFetchMessage({ subject, fallback, stage, percent }) {
 	const meanwhile = `代わりに${fallback}`;
+	const s = (particle) => withParticle(subject, particle);
 	switch (stage) {
 		case 'download':
-			return `${subject}をダウンロードしています ${Number.isFinite(percent) ? percent : 0}%。${meanwhile}`;
+			return `${s('を')}ダウンロードしています ${Number.isFinite(percent) ? percent : 0}%。${meanwhile}`;
 		case 'mostly':
-			return `${subject}をダウンロードしています（7 割以上済み）。${meanwhile}`;
+			return `${s('を')}ダウンロードしています（7 割以上済み）。${meanwhile}`;
 		case 'finish':
-			return `${subject}のダウンロードを仕上げています。${meanwhile}`;
+			return `${s('の')}ダウンロードを仕上げています。${meanwhile}`;
 		case 'ready':
-			return `${subject}を用意しました。次にアプリを開いたときに切り替わります`;
+			return `${s('を')}用意しました。次にアプリを開いたときに切り替わります`;
+		case 'switching':
+			// 自動で切り替える直前（読み直す前）に出す。控えには残さない（variant-auto-switch.js。2026-12-18）
+			return `${s('に')}切り替えています`;
 		case 'switched':
-			// 自動で切り替えて読み直したあとに出す（variant-auto-switch.js。2026-12-18）
-			return `${subject}に切り替えました`;
+			// 自動で切り替えて読み直したあとに出す（variant-auto-switch.js の takePendingSwitchNotice。2026-12-18）
+			return `${s('に')}切り替えました`;
 		case 'failed':
-			return `${subject}をダウンロードできませんでした。通信できるところで開き直すと、もう一度ダウンロードします`;
+			return `${s('を')}ダウンロードできませんでした。通信できるところで開き直すと、もう一度ダウンロードします`;
 		default:
-			return `${subject}のダウンロードを準備しています。${meanwhile}`;
+			return `${s('の')}ダウンロードを準備しています。${meanwhile}`;
 	}
 }

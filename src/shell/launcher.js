@@ -21,7 +21,8 @@ import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, recommendVariantDetail, sameServerVersion, variantLabelsFromRules } from './variant-select.js';
 import { reselectAutoVariants, variantToSave } from './variant-reselect.js';
-import { autoSwitchKey, autoSwitchTried, clearPendingSwitchNotice, markAutoSwitch, savePendingSwitchNotice, snapshotForSwitch, switchBlockers, takePendingSwitchNotice } from './variant-auto-switch.js';
+import { autoSwitchKey, autoSwitchTried, clearPendingSwitchNotice, createSendingCounter, markAutoSwitch, onlyWaitingForSend, savePendingSwitchNotice, snapshotForSwitch, switchBlockers, takePendingSwitchNotice } from './variant-auto-switch.js';
+import { withParticle } from './ja-particle.js';
 import { shareHandoff } from './share-dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
@@ -206,7 +207,9 @@ function shellPost(options) {
 }
 // ライブアップデート。起動直後に notifyAppReady() を呼ぶ（呼ばない版は前の版に戻る）
 let showingMisskey = false; // ログイン中の Misskey の画面を表示している
-let variantScreenShown = false; // Misskey の画面（ログイン中・ログインなしとも）を出し終えた。裏で取ったフォーク・バージョンへ自動で切り替えてよい目安（variant-auto-switch.js）
+let variantScreenShown = false; // Misskey の画面（ログイン中・ログインなしとも）が描かれた（confirmWhenMounted）。裏で取ったフォーク・バージョンへ自動で切り替えてよい目安（variant-auto-switch.js）
+// 終わっていない送信（GET 以外の fetch・XHR）の件数。送信の途中では自動で切り替えない（variant-auto-switch.js。下の fetch・XHR の包みが数える）
+const sendingRequests = createSendingCounter();
 assetsPromise.then((assets) => startLiveUpdate({
 	assets,
 	toast: (body, options) => showSystemToast(body, options),
@@ -684,7 +687,7 @@ async function resolveBootVariant(assets, preferredVariant, serverVersion, insta
 	if (catalog?.variants?.[wanted] != null || assets.variants[wanted] != null) {
 		startBackgroundFetch(`variant:${wanted}`, { subject, fallback: meanwhile }, (onProgress) => fetchMissingVariant(wanted, onProgress), { autoSwitchTo: wanted });
 	} else if (preferredVariant != null) {
-		window.setTimeout(() => showSystemToast(`${subject}を用意できなかったため、代わりに${meanwhile}`), 1500);
+		window.setTimeout(() => showSystemToast(`${withParticle(subject, 'を')}用意できなかったため、代わりに${meanwhile}`), 1500);
 	}
 	return fallback;
 }
@@ -723,9 +726,9 @@ function startBackgroundFetch(key, labels, run, options = {}) {
 	Promise.resolve()
 		.then(() => run(onProgress))
 		.catch(() => ({ ok: false }))
-		.then((result) => {
+		.then(async (result) => {
 			if (result?.ok === true && result.bundle != null) {
-				if (typeof options.autoSwitchTo === 'string' && tryAutoSwitch(result.bundle, options.autoSwitchTo, message('switched'), toast)) return;
+				if (typeof options.autoSwitchTo === 'string' && await tryAutoSwitch(result.bundle, options.autoSwitchTo, message, toast)) return;
 				const body = message('ready');
 				recordSystemMessage(localStorage, body);
 				toast.setBody(body);
@@ -748,23 +751,44 @@ function startBackgroundFetch(key, labels, run, options = {}) {
 		.finally(() => backgroundFetches.delete(key));
 }
 
+// 送信の途中（Misskey の API は読み込みも POST）だけが理由なら、終わるのを少し待って見直す（0.5 秒ごとに 10 回まで）
+const AUTO_SWITCH_SEND_WAIT_MS = 500;
+const AUTO_SWITCH_SEND_WAIT_TRIES = 10;
+
+/** 自動で切り替えない理由（variant-auto-switch.js の switchBlockers） */
+function autoSwitchBlockers(key) {
+	return switchBlockers({
+		onMisskeyScreen: variantScreenShown,
+		alreadyTried: autoSwitchTried(sessionStorage, key),
+		sending: sendingRequests.count(),
+		...snapshotForSwitch(document, location),
+	});
+}
+
 /**
  * 裏で取り終えたフォーク・バージョンへ、利用者の操作を待たずに切り替える（ページの読み直し。2026-12-18）。
- * 入力中・入力欄に文字がある・ダイアログやメニューが開いている・動画を再生しているとき、Misskey の画面を出す前、
+ * タイムライン（`/`）以外を出しているとき、入力中・入力欄に文字がある・投稿フォームに添付やアップロード中のファイルがある・
+ * ダイアログやメニューが開いている・動画を再生している・送信の途中のとき、Misskey の画面を描く前、
  * このセッションで同じ切り替えをもう試したときは切り替えずに false を返す（呼び出し側が「今すぐ切り替える」のボタンを出す）。
- * 切り替えたことは、読み直したあとに System Message で知らせる（bootApp の takePendingSwitchNotice）
- * @returns {boolean} 切り替えを始めたか
+ * 読み直す前は「…に切り替えています」（控えに残さない）、「…に切り替えました」は読み直したあとに一度だけ System Message で出して控えに残す
+ * （bootApp の takePendingSwitchNotice）
+ * @param {(stage: string) => string} message backgroundFetchMessage の段階ごとの本文
+ * @returns {Promise<boolean>} 切り替えを始めたか
  */
-function tryAutoSwitch(bundle, variantName, switchedBody, toast) {
+async function tryAutoSwitch(bundle, variantName, message, toast) {
 	const key = autoSwitchKey(bundle, variantName);
-	const blockers = switchBlockers({ onMisskeyScreen: variantScreenShown, alreadyTried: autoSwitchTried(sessionStorage, key), ...snapshotForSwitch(document) });
+	let blockers = autoSwitchBlockers(key);
+	for (let i = 0; i < AUTO_SWITCH_SEND_WAIT_TRIES && onlyWaitingForSend(blockers); i++) {
+		await new Promise((resolve) => window.setTimeout(resolve, AUTO_SWITCH_SEND_WAIT_MS));
+		blockers = autoSwitchBlockers(key);
+	}
 	if (blockers.length > 0) {
 		console.log(`[variant] ${variantName} へ自動では切り替えません（${blockers.join(', ')}）`);
 		return false;
 	}
 	markAutoSwitch(sessionStorage, key);
-	savePendingSwitchNotice(localStorage, switchedBody, variantName);
-	toast.setBody(switchedBody);
+	savePendingSwitchNotice(localStorage, message('switched'), variantName);
+	toast.setBody(message('switching'));
 	toast.setActions([]);
 	switchToBundle(bundle).catch((error) => {
 		clearPendingSwitchNotice(localStorage);
@@ -982,6 +1006,10 @@ const permissionHint = createPermissionHint();
 				init = { ...init, credentials: 'omit' };
 			}
 		} catch { label = 'fetch'; }
+		// 送信の途中は自動でフォーク・バージョンを切り替えない（GET 以外を数える。variant-auto-switch.js）
+		let method = 'GET';
+		try { method = init?.method ?? input?.method ?? 'GET'; } catch { /* 読めなければ GET とみなす */ }
+		const endSending = sendingRequests.begin(method);
 		try {
 			let res = await originalFetch(input, init);
 			// GET を受け付けないサーバー（405）でも絵文字の一覧は POST で取り直す（emojis-fallback.js）
@@ -1033,6 +1061,8 @@ const permissionHint = createPermissionHint();
 				} catch { /* 取り直しも失敗したら元のエラーを投げる */ }
 			}
 			throw error;
+		} finally {
+			endSending();
 		}
 	};
 }
@@ -1082,7 +1112,15 @@ const permissionHint = createPermissionHint();
 					}
 				}, { once: true });
 			}
-			return originalSend.call(this, body);
+			// 送信の途中は自動でフォーク・バージョンを切り替えない（GET 以外を数える。ファイルのアップロードなど。variant-auto-switch.js）
+			const endSending = sendingRequests.begin(req?.method ?? 'GET');
+			this.addEventListener('loadend', endSending, { once: true });
+			try {
+				return originalSend.call(this, body);
+			} catch (error) {
+				endSending();
+				throw error;
+			}
 		};
 	}
 }
@@ -1279,9 +1317,14 @@ function isAppMounted() {
  */
 function confirmWhenMounted() {
 	const mounted = isAppMounted;
-	if (mounted()) {
+	// 描かれたら、裏で取ったフォーク・バージョンへ自動で切り替えてよい（variant-auto-switch.js。描く前の読み直しは起動の途中を壊すため）
+	const onMounted = () => {
+		variantScreenShown = true;
 		releaseBootWatchers();
 		confirmAppReady();
+	};
+	if (mounted()) {
+		onMounted();
 		return;
 	}
 	let timer = null;
@@ -1289,15 +1332,13 @@ function confirmWhenMounted() {
 		if (!mounted()) return;
 		observer.disconnect();
 		window.clearTimeout(timer);
-		releaseBootWatchers();
-		confirmAppReady();
+		onMounted();
 	});
 	observer.observe(document.body, { childList: true, subtree: true });
 	timer = window.setTimeout(() => {
 		observer.disconnect();
 		if (mounted()) {
-			releaseBootWatchers();
-			confirmAppReady();
+			onMounted();
 			return;
 		}
 		const failed = bootFailures.length > 0 || document.getElementById('errorInfo') != null
@@ -1998,7 +2039,6 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		launcherEl.remove();
 		document.getElementById('ririca-launcher-css')?.remove();
 		showingMisskey = account != null;
-		variantScreenShown = true;
 		// 裏で取ったフォーク・バージョンへ自動で切り替えて読み直したなら、そう知らせる（variant-auto-switch.js）
 		{
 			const switched = takePendingSwitchNotice(localStorage, variantName);
