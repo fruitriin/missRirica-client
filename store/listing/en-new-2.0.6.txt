@@ -3,6 +3,9 @@
 - The notice about a newer version in the store now appears on every launch
 - The reminder about where to report bugs appears less often
 - Android: fixed in-app update progress appearing stuck at 70%
+- Servers that use a fork (such as Shrimpia) no longer open as plain Misskey after an update; the app uses the closest version until the fork is ready, then switches automatically
+- After updating from the store, forks and versions no longer have to be downloaded again from scratch
+- Smoother misskey.io timelines when many new notes arrive
 - Includes improvements from in-app updates since 2.0.5 (more servers, analytics from connected servers no longer run in the app)
 
 We hope Ririca serves you well!

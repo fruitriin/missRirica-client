@@ -4,16 +4,22 @@
 ・ストアに新しい版があるときのお知らせを、起動のたびに出すようにしました
 ・不具合の報告先の案内が出る回数を減らしました
 ・アプリ内の更新の進み具合が 70% で止まって見えることがあったのを直しました
+・フォークを使うサーバーで、更新のあと本家 Misskey のまま開くことがあったのを直しました
+・ストアからの更新のあと、フォーク・バージョンをダウンロードし直さなくて済むようにしました
+・misskey.io のタイムラインを軽くしました
 ・2.0.4 の公開後にアプリ内の更新で届けてきた改善（対応サーバーの追加、アクセス解析を動かさない対応など）も含みます
 
 リリカさんをよろしくお願いします
 </ja-JP>
 <en-US>
-- In-app updates now say "App updated" only when the app itself changes, not for fork/version refreshes
-- System messages show app and fork/version updates separately
-- The store update notice now appears on every launch
-- The bug-report reminder appears less often
-- Fixed in-app update progress appearing stuck at 70%
+- "App updated" is shown only when the app itself changes
+- System messages separate app and fork/version updates
+- Store update notice appears on every launch
+- Bug-report reminder appears less often
+- Fixed update progress stuck at 70%
+- Fork servers no longer open as plain Misskey after an update
+- Forks/versions are not re-downloaded after a store update
+- Smoother misskey.io timelines
 - Includes improvements from in-app updates since 2.0.4
 
 We hope Ririca serves you well!
