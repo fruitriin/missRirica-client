@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.0.3"
+			"2.0.6+ota.0.4"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -65,8 +65,8 @@
 				"part": "17ebb295d7c94f29f8877122e34753359883f4cb7c6feec2c2ec7b2d33fd1641"
 			},
 			"hanami": {
-				"version": "2026.11.1-hanami.29936-ririca.0",
-				"part": "6ce2f450d216de61afe9946818a1af745c96a01d65dd078891b1bde465718c6a"
+				"version": "2026.11.1-hanami.29942-ririca.0",
+				"part": "9a283b889fe5146fb2bd073a8be37eee7dad39a7a68d22906e69185dff4d98ae"
 			},
 			"hataskey": {
 				"version": "2026.11.0-hata.14.0-ririca.0",
@@ -175,6 +175,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-19",
+			"versions": [
+				"2.0.6+ota.0.4"
+			],
+			"changes": [
+				{
+					"variant": "hanami",
+					"change": "updated",
+					"from": "2026.11.1-hanami.29936-ririca.0",
+					"to": "2026.11.1-hanami.29942-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-19",
 			"versions": [
