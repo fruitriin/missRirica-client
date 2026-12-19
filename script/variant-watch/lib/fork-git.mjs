@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { git, gitLine } from './proc.mjs';
 
 const UPSTREAM_TAG_RE = /^\d{4}\.\d{1,2}\.\d+$/;
+const SAFE_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/;
 
 export function remotes(dir) {
 	const r = git(dir, ['remote', '-v']);
@@ -69,6 +70,10 @@ export function ensureForkRemote(dir, { name, url, branch }) {
 		const m = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout);
 		if (m == null) return { ok: false, remote, added, error: `既定のブランチが分からない（${r.stderr.trim().split('\n')[0] ?? ''}）` };
 		useBranch = m[1];
+	}
+	// ブランチ名はサーバーの repositoryUrl（外から来る値）由来。refspec に入れるので、ふつうのブランチ名の形だけを受け付ける
+	if (!SAFE_BRANCH_RE.test(useBranch) || useBranch.includes('..') || useBranch.endsWith('.lock')) {
+		return { ok: false, remote, added, error: `ブランチ名の形が想定外（${useBranch}）` };
 	}
 	return { ok: true, remote, added, branch: useBranch, base: `${remote}/${useBranch}` };
 }

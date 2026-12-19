@@ -423,6 +423,8 @@ async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 			resetWorktree(wt, base.sha);
 			if (ops != null) applyOps(wt, ops);
 			keep?.restore?.();
+		} else if (ops != null) {
+			applyOps(wt, ops); // 何度当ててもよい（落ちた実行の続きで worktree が戻っていても、データを当て直す）
 		}
 		const files = filesFn();
 		if (files.length === 0) return { ok: true, sha: base.sha, nothing: true };
@@ -436,8 +438,10 @@ async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 		const commit = git(wt, ['commit', '-m', message, '--', ...files]);
 		if (!commit.ok) return { ok: false, error: `${label}: commit に失敗 ${commit.stderr.trim()}` };
 		const sha = gitLine(wt, ['rev-parse', 'HEAD']);
+		// いつものチェックアウトの 2.0 が origin より先に進んでいる（未 push のコミットがある）と、それも一緒に push される。報告に数を残す
+		const carried = Number(gitLine(wt, ['rev-list', '--count', `refs/remotes/origin/2.0..${sha}`]) ?? 1) - 1;
 		const pushed = pushTo20(state, sha);
-		if (pushed.ok) return { ok: true, sha };
+		if (pushed.ok) return { ok: true, sha, carried };
 		if (attempt === 3) return { ok: false, error: `${label}: 2.0 への push に 3 回失敗 ${pushed.error}` };
 	}
 	return { ok: false, error: '到達しない' };
@@ -457,7 +461,7 @@ export async function commit(state, { mainRoot }) {
 	if (!res.ok) throw new Error(res.error);
 	const ff = res.nothing ? '変更なし' : fastForwardMain(mainRoot, res.sha);
 	log(state, `commit: ${res.nothing ? '変更なし' : res.sha.slice(0, 10)}（いつものチェックアウト: ${ff}）`);
-	return { ...state, commitResult: { sha: res.sha, nothing: res.nothing === true, fastForward: ff } };
+	return { ...state, commitResult: { sha: res.sha, nothing: res.nothing === true, fastForward: ff, carried: res.carried ?? 0 } };
 }
 
 /** script/・test/ の変わったファイル（git status。名前に空白や日本語を含むものは扱わない＝データのファイルだけを見る） */
@@ -579,7 +583,9 @@ export function formatReport(state, { resolved = [], resolveFailed = [], extra =
 	const records = (state.classified ?? []).filter((c) => ['D', 'E', 'F'].includes(c.kind));
 	if (records.length > 0) lines.push(`記録だけ: ${records.map((c) => `${c.host}（${KIND_LABEL[c.kind]}、${c.version ?? '?'}）`).join('、')}`);
 	for (const o of state.globalOps ?? []) lines.push(`除外の一覧に追加: ${o.value.host ?? o.value.repository}（${o.value.reason}）`);
-	if (state.commitResult?.sha && !state.commitResult.nothing) lines.push(`2.0: ${state.commitResult.sha.slice(0, 10)}（${state.commitResult.fastForward}）`);
+	if (state.commitResult?.sha && !state.commitResult.nothing) {
+		lines.push(`2.0: ${state.commitResult.sha.slice(0, 10)}（${state.commitResult.fastForward}）${state.commitResult.carried > 0 ? `。いつものチェックアウトの未 push のコミット ${state.commitResult.carried} 件も一緒に push した` : ''}`);
+	}
 	for (const r of state.checkResults ?? []) lines.push(`/check ${r.platform} ${r.native}: ${r.ok ? 'OK' : 'NG'} ${r.detail}`);
 	if (resolved.length > 0) lines.push(`Sentry を解決: ${resolved.map((r) => `${r.issue}（${r.release}）`).join('、')}`);
 	if (resolveFailed.length > 0) lines.push(`Sentry の解決は次回に持ち越し: ${resolveFailed.map((r) => r.issue).join('、')}`);

@@ -25,12 +25,11 @@ import { acquireLock, judgeLock, readLock, releaseLock, updateLock } from './lib
 import { SLACK_CHANNEL, SLACK_SEND, defaultWorktree, historyPath, lockPath, logsDir, repoRoot, reportsDir, statePath } from './lib/paths.mjs';
 import { build, check, collect, commit, formatReport, push, publish, verify } from './lib/pipeline.mjs';
 import { formatChecks, runPreflight, summarizePreflight } from './lib/preflight.mjs';
-import { run as runCmd } from './lib/proc.mjs';
+import { git, run as runCmd } from './lib/proc.mjs';
 import { conflictState } from './lib/fork-git.mjs';
 import { fetchServerInfo, fetchUpdaterConfig, resolveIssueIn, storeNatives } from './lib/sources.mjs';
 import { decideRecovery, loadState, runStages, saveState } from './lib/state.mjs';
 import { base20, cleanMisskey, pruneOldBackups, resetWorktree, runBackupDir, setupWorktree } from './lib/workspace.mjs';
-import { git } from './lib/proc.mjs';
 
 const OWNER = 'variant-watch';
 const AWAIT_CONFLICT_MAX_MS = 12 * 60 * 60_000;
@@ -238,7 +237,7 @@ async function startRun() {
 	const runId = newRunId();
 	keepAwake();
 
-	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId, stage: 'preflight', takeOver: true });
+	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId, stage: 'preflight', takeOver: !dryRun }); // 試しの実行は落ちた実行の鍵を引き継がない
 	if (!got.ok) {
 		const j = got.judged ?? judgeLock(got.existing);
 		const text = `[variant-watch] 鍵が取られているので始めない: ${j.reason}${j.abandoned ? '（12 時間を超えている。放置された作業の可能性。持ち主を確かめる）' : ''}`;
@@ -251,6 +250,12 @@ async function startRun() {
 	const previous = loadState(statePath());
 	const recovery = previous?.phase === 'broken' ? { action: 'rollback', reason: 'state.json が読めない' } : decideRecovery(previous);
 	const history = loadHistory();
+	if (dryRun && previous != null && !previous.dryRun && (recovery.action === 'resume' || recovery.action === 'await-conflict')) {
+		// 試しの実行が worktree を戻すと、本番の実行の続き（当てたデータ・衝突の途中）が消える
+		console.log(`前の実行（${previous.runId}）の続きが残っている（${recovery.reason ?? recovery.flavor}）。試しの実行はしない。status で確かめる`);
+		releaseLock(lockPath(), { kind: 'auto' });
+		return 2;
+	}
 	if (recovery.action === 'await-conflict') {
 		const age = Date.now() - Date.parse(previous.updatedAt ?? previous.startedAt);
 		if (age < AWAIT_CONFLICT_MAX_MS) {

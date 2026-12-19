@@ -35,7 +35,7 @@ export function readLock(path) {
 
 /**
  * 今ある鍵の扱いを決める（純関数）。
- * @returns {{ state: 'free' } | { state: 'busy', reason: string, abandoned: boolean } | { state: 'stale-auto', abandoned: boolean }}
+ * @returns {{ state: 'free' } | { state: 'busy', reason: string, abandoned: boolean } | { state: 'stale-auto', reason: string, abandoned: boolean }}
  *   stale-auto: auto の実行が落ちたあと（pid が止まっている）。引き継いで段の記録から再開・巻き戻しをしてよい
  */
 export function judgeLock(lock, { now = Date.now(), alive = pidAlive } = {}) {
@@ -47,7 +47,7 @@ export function judgeLock(lock, { now = Date.now(), alive = pidAlive } = {}) {
 	if (lock.kind === 'auto') {
 		if (lock.host != null && lock.host !== hostname()) return { state: 'busy', reason: `別のマシン（${lock.host}）の実行が持っている`, abandoned };
 		if (alive(lock.pid)) return { state: 'busy', reason: `variant-watch の実行（pid ${lock.pid}、段 ${lock.stage ?? '?'}）が動いている`, abandoned };
-		return { state: 'stale-auto', abandoned };
+		return { state: 'stale-auto', reason: `variant-watch の実行（${lock.runId ?? '?'}、段 ${lock.stage ?? '?'}）が途中で止まっている。次の run・continue が引き継ぐ（status で確かめる）`, abandoned };
 	}
 	return { state: 'busy', reason: `対話のセッション（${lock.owner ?? '不明'}）が持っている`, abandoned };
 }
