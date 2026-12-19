@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.0.2"
+			"2.0.6+ota.0.3"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -48,6 +48,10 @@
 				"version": "2026.12.0-azk.1-ririca.0",
 				"part": "e1de5659a081a454771e5d26fa55bfa9a3f1861739596ef82c059c4b46ff3403"
 			},
+			"buiso": {
+				"version": "2026.10.1-buiso.1-ririca.0",
+				"part": "c9de02e663ce2d07d3e662f0a63214b56d6382cda81997e80fe023b3ac2dad4f"
+			},
 			"cherrypick": {
 				"version": "4.17.0-ririca.0",
 				"part": "db60612e0bf638bf4e271816ef9cc479035d6216d56e2ac90c0ada85c60666de"
@@ -89,8 +93,8 @@
 				"part": "7f7fcbb0915b1420f1afd9b4fafc7bd4f20835ec9979fc9327bf7a4df1ef96cc"
 			},
 			"kinel": {
-				"version": "2026.11.1-kinel.1-ririca.0",
-				"part": "2a7ba536846e35c13ae5a34ed61bb5cfd188750efccb9414ff5a4a6a90b75ce1"
+				"version": "2026.12.0-kinel.2-ririca.0",
+				"part": "f6b966610706f6b6505423d7394e962d73ff17d91456b5af8e50c8ae3a3f4f97"
 			},
 			"ltn": {
 				"version": "2026.11.1-ltn.29149-ririca.0",
@@ -171,6 +175,25 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-19",
+			"versions": [
+				"2.0.6+ota.0.3"
+			],
+			"changes": [
+				{
+					"variant": "buiso",
+					"change": "added",
+					"to": "2026.10.1-buiso.1-ririca.0"
+				},
+				{
+					"variant": "kinel",
+					"change": "updated",
+					"from": "2026.11.1-kinel.1-ririca.0",
+					"to": "2026.12.0-kinel.2-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-19",
 			"versions": [
