@@ -1401,3 +1401,10 @@ fastlane ios beta → AAB/APK 20009 → hold（ios:32・android:20009）→ App 
 hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて提出（9eba1745…、WAITING_FOR_REVIEW、手動リリース）→ Play 製品版 20009 を審査に送信 → 新機能の文面に 3 点追記（415da75d1d）→ push（02383743f7）。
 **次の自分へ**: Play の 20008 は承認済みで「変更の公開準備完了」に残っている。公開の概要で押すと 20008 が出るので、20009 の承認後に公開するときは中身を確かめる。承認後: unhold ios:32・android:20009 → 公開 → 完全公開後 `config --store ios:2.0.6`・`android:2.0.6` → 古い版への最後の OTA（Plan 0025 項目 3）。
 **気になっていること**: scratchpad の aab209/ の削除が権限で止められた。Android の差分のキャッシュは刈り込まれない
+
+##### 2026-12-19 — 2.0.6 を両ストアで公開・古い版へ最後の OTA（Plan 0023〜0025 完了）
+**やったこと**: App Store 2.0.6（ビルド 32）を `--unhold ios:32` → `asc versions release` で公開、Play 20009 を unhold → 公開（20008 は差し替え済みで未公開）。hold は全部外した。
+ストアのページ（itunes lookup jp・us、Play）が 2.0.6 になってから `config --store ios:2.0.6`・`android:2.0.6`。古い版へ最後の OTA（Plan 0025 項目 3）: 2.0.5/2.0.4+ota.20261219.1（ota/2.0.4-2.0.5、worktree ../missRirica-client-wt-ota-205、472f64155f）、
+2.0.3/2.0.2+ota.20261219.1（ota/2.0.2-2.0.3 に 95a1c0d312 を移植 36557f12de・b3cf9df388）。/check で全 7 ビルドが新版・store 2.0.6。TODO・Plan 0023〜0025・CLAUDE.repo.md（OTA を配る相手は 2.0.6）を更新。
+**次の自分へ**: 次は Plan 0010（variant の自動更新）。OTA は 2.0 から `--native 2.0.6` だけ。ota/* の 2 ブランチと worktree 2 つ、scratchpad の aab209/ の片付けはオーナー判断。Android の差分のキャッシュの刈り込みは未着手。
+**気になっていること**: 古い版向けのお知らせは Web で確かめたが、初回の読み込みで出なかった（偽の Capacitor が置き換えられたためと見立て。実機未確認）
