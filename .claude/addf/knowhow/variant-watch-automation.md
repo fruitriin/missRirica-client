@@ -1,0 +1,55 @@
+---
+title: variant の作り直しを無人で完走させる（variant-watch の作業場所・入力待ちの除去・再開・確かめ）
+created: 2026-12-19
+last_verified: 2026-12-19
+depends_on:
+  - file: .claude/addf/plans/0010-variant-telemetry-and-update-tickets.md
+  - file: script/variant-watch/run.mjs
+  - file: script/variant-watch/lib/pipeline.mjs
+  - file: script/variant-watch/lib/classify.mjs
+  - file: script/ririca-統合.sh
+  - file: script/build-shell.mjs
+---
+
+# variant の作り直しを無人で完走させる
+
+Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/run.mjs` 1 本で進める仕組みを作った。そのとき決めたことと、踏んだ罠を残す。
+
+## 作業場所は「misskey/ の git worktree」を持つ superproject の worktree
+
+- 共有の `misskey/`（submodule）で統合すると、別のブランチをチェックアウトしたまま残り、ほかのセッションを混乱させる（2026-12-18 に ririca-main-cherrypick のまま残っていた）
+- 専用の worktree（`../missRirica-client-wt-variant-watch`）の `misskey/` を、**いつもの `misskey/` の git worktree**（`git -C misskey worktree add --detach`）にする。
+  オブジェクト・ref・remote・**rerere の記録（.git/modules/misskey/rr-cache）を共有**できるので、手で解いた衝突の解き方がそのまま効く
+- 統合ブランチ名は `vw/ririca-main-<flavor>` にする。`ririca-main-<flavor>` はいつもの `misskey/` でチェックアウトされていることがあり、同じブランチは 2 つの worktree で開けない
+- 新しい worktree の `misskey/` には node_modules が無いが、pnpm のストアがあるので `pnpm install` と frontend のビルドは 30 秒〜数分で終わった（kinel、2026-12-19）
+- 旧タグの `fluent-emojis` は、いつもの `misskey/` のものへシンボリックリンクにする。除外の `.git/modules/misskey/info/exclude` は `/fluent-emojis`（末尾の `/` なし）なのでリンクにも当たる。
+  `.gitignore` の `frontends/` のような末尾 `/` のパターンはシンボリックリンクに当たらない（worktree の `frontends`・`node_modules` のリンクは `git status` に `??` で出る）
+
+## 作った variant を本体の frontends/ に混ぜない
+
+- `archive-flavor-output.mjs` と `build-shell.mjs` に `RIRICA_FRONTENDS_DIR` を足し、成果物は `frontends.bak/vw-<runId>/staging/` に置く
+- 確かめと OTA は `frontends.bak/vw-<runId>/view/`（`frontends/` の各項目へのシンボリックリンク＋作った variant へのリンク）を `RIRICA_FRONTENDS_DIR` にして行う。
+  `build-shell.mjs` は `readdirSync({ withFileTypes: true })` の `isDirectory()` で variant を拾っていたため、シンボリックリンクの variant も拾うようにした
+- 本体の `frontends/` に入れるのは OTA を配り終えてから。こうすると push より前に落ちても本体は変わらず、巻き戻しは「worktree を戻して退避の場所を消す」だけで済む
+- worktree は 2.0 のコミット済みの状態で動く。**`RIRICA_FRONTENDS_DIR` を扱えない古い 2.0 だと、成果物が worktree の `frontends`（本体へのリンク）に書かれる**。
+  build の段の最初に、worktree のスクリプトがこの変数を扱えるかを確かめてから作る
+
+## 入力待ちを全部なくす
+
+- `ririca-統合.sh` は衝突で `read` を待つ。`RIRICA_NONINTERACTIVE=1` で終了コード 3 にして止め、cherry-pick の途中の状態を残す。Claude が解いたら `git rerere` で記録し、統合を最初からやり直す（rerere が同じ解き方を当てる）
+- 子プロセスは `stdin` を閉じ、`CI=true`・`GIT_TERMINAL_PROMPT=0`・`GIT_EDITOR=true`・`npm_config_yes=true` を渡す（`npx prettier` の取得の確認・`cherry-pick --continue` のエディタ）
+- 長いコマンドの出力はログのファイルに書き、成否は終了コードと成果物（`meta.json`）で見る
+
+## 分類の要点（lib/classify.mjs）
+
+- `recommendVariantDetail` が fork の variant を選んでも、**規則に当たったのか近い本家に落ちただけか**を区別する（`ruleMatched`）。落ちただけなら新しい fork の候補
+- **リポジトリの規則でしか見分けられない fork**（taiyme・resonite.love の anatawa12・type4ny）は、版の接尾辞が違っても作り直しでは揃わない。元の本家の版（年月）がサーバーのほうが新しいときだけ作り直す
+- nodeinfo の `software.name` は fork でも `misskey` を名乗る（MISTEMS・io・tempura・ltn など）。CherryPick は `cherrypick`。これ以外（`sharkey`・`corpsekey`）を Misskey 以外として除外する
+- base がタグ（azkey・cherrypick・hataskey・mogestudio）や tarball の控え（`origin/base-ltn`）の variant は、作り直しても同じ版になる。自動では作らず「確認が必要」にする
+- 作ったあとは、`meta.json` の版（`-ririca.N` を外す）がサーバーの版と揃うかを `sameServerVersion` で確かめる。サーバーが別のブランチを使っている（io/io と io/main など）のを見つけられる
+
+## テストを実物のデータに依存させない
+
+試しの実行で、verify の `npm test` が落ちた。原因は、除外の一覧（`script/variant-watch/ignore.json`）が空であることを前提にしたテストで、
+実行が除外を 1 行足したため。**variant-watch が書き足していくデータのファイルを、テストの入力に使わない**（固定の文字列を使う）。
+同じく、判定の確かめの例 `test/variant-watch/rule-cases.json` は「足していく」前提のテスト（各行をいまの規則で確かめる）にしてある。

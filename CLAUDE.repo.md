@@ -169,6 +169,11 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
       - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで
         壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
       - Misskey 以外の実装（Sharkey・Cluckey〔Plan 0018〕など）は対象外。版の文字列で区別できない fork（本家と同じ版を名乗るもの）も作らない
+      - **ふだんの対応は `node script/variant-watch/run.mjs run` 1 本で行う**（Plan 0010、variant-watch スキル）。版の不一致の収集・分類・作り直し・新しい fork の追加・確かめ・
+        fork への push・2.0 へのコミット・OTA の production までを進め、「確認が必要なもの」だけ見送って報告する。毎日 13:00 にスケジュールタスクが実装セッションへ依頼する。
+        手で variant を作るのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたものなど）を片付けるときに限る
+      - variant-watch の状態は `node script/variant-watch/run.mjs status`（鍵・段・作るもの）、記録は `~/.cache/missririca-variant-watch/`
+        （`state.json`・`history.json`・`logs/<runId>/`・`reports/<runId>.txt`）で見る。Misskey 以外の実装として除外したサーバーは `script/variant-watch/ignore.json`
 
 品質ゲート Stage 1 は「lint + build:shell（build:frontend 済みが前提）+ iOS ビルド + Android ビルド」の通過とする。
 
@@ -380,6 +385,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
 - fork 側の重い操作（rebase・統合）は submodule `misskey/` または worktree で行う
+- **対話のセッションが `misskey/`・`frontends/` を長く触る（統合・variant の作り直し・全 variant のビルド）ときは、variant-watch の鍵を取る**:
+  `node script/variant-watch/run.mjs lock acquire --owner <セッション名>`、終わったら `lock release`。鍵が取られていれば、定時の実行は始めずに報告だけする。
+  逆に、鍵が variant-watch（kind: auto）に取られているあいだは、`misskey/` の統合と `frontends/` の入れ替えをしない（`status` で段を確かめる）
 - misskey/ の git 操作は `git -C misskey …` で書く（`cd misskey && git …` は許可のルールに当たらず確認が出る）。
   fork の `ririca-main-*`・`base-*` の force push は日常のワークフロー（統合のたびに作り直すため）で、`git -C misskey push -f origin <branch>` は許可済み
 - 旧ブランチ（origin/main = 1.5.3 実体、origin/skykid ほか）は仕様書の出典。削除しない

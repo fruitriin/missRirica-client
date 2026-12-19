@@ -7,6 +7,12 @@ description: 同梱 frontend variant（upstream タグ / fork）を1本追加す
 
 同梱・OTA 配信用の Misskey frontend variant を 1 本追加または再構築する手順。1 本あたり、コンフリクトが素直なら 10〜20 分。
 
+> **版の不一致への日々の対応は variant-watch スキル（`node script/variant-watch/run.mjs run`）が自動で行う**（Plan 0010）。
+> このスキルの手順を手で使うのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたもの・
+> 規則が他のサーバーの振り分けを変えるもの）を片付けるときと、variant-watch の外で variant を作るとき。手で作るあいだは
+> `node script/variant-watch/run.mjs lock acquire --owner <名前>` で鍵を取り、終わったら `lock release` する（定時の実行と misskey/・frontends/ を取り合わないため）。
+> 新しい fork を足したら、判定の確かめの例を `test/variant-watch/rule-cases.json` にも 1 行足す
+
 ## 手順
 
 ### 0. ソースを探す（fork を見つけたら最初に）
