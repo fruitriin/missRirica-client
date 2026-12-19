@@ -1,0 +1,10 @@
+{
+	"$comment": "判定の規則（script/variant-rules.json）の確かめの例。variant-watch（Plan 0010）が新しい fork を足すたびに 1 行足す（rule-cases.test.mjs が読む）。version はサーバーの /api/meta の version、repositoryUrl は /api/meta の repositoryUrl、expect は選ばれるべき variant",
+	"cases": [
+		{ "version": "2026.12.0-azk.1", "repositoryUrl": "https://github.com/azuki774/azkey", "expect": "azkey" },
+		{ "version": "2026.11.0+sushi.1.1.2", "repositoryUrl": "https://github.com/mendakon/sushiski", "expect": "sushi" },
+		{ "version": "2026.12.0-nala.1", "repositoryUrl": "https://github.com/t1nyb0x/misskey", "expect": "nala" },
+		{ "version": "2026.11.1-ltn.29149", "expect": "ltn" },
+		{ "version": "2026.12.0", "repositoryUrl": "https://github.com/Type4ny-project/type4ny", "expect": "type4ny" }
+	]
+}

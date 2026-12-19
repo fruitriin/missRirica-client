@@ -25,7 +25,9 @@ if (!existsSync(viteSrc) || !existsSync(metaSrc)) {
 	process.exit(1);
 }
 
-const outRoot = join(repoRoot, 'frontends', flavor);
+// 退避先は既定で frontends/<flavor>。環境変数 RIRICA_FRONTENDS_DIR で別の場所にできる
+// （variant-watch の試しのビルドで、本番の frontends/ に混ぜないため。Plan 0010）
+const outRoot = join(process.env.RIRICA_FRONTENDS_DIR || join(repoRoot, 'frontends'), flavor);
 const viteOut = join(outRoot, '_frontend_vite_');
 rmSync(outRoot, { recursive: true, force: true });
 mkdirSync(viteOut, { recursive: true });
@@ -44,4 +46,4 @@ cpSync(metaSrc, join(outRoot, 'meta.json'));
 if (existsSync(mapsSrc)) {
 	cpSync(mapsSrc, join(outRoot, '_sourcemaps_'), { recursive: true, filter: noMacJunk });
 }
-console.log(`[${flavor}] 退避完了: frontends/${flavor}（未使用言語 ${prunedLangs} 件を除外）`);
+console.log(`[${flavor}] 退避完了: ${outRoot}（未使用言語 ${prunedLangs} 件を除外）`);

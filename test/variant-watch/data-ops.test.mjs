@@ -1,0 +1,69 @@
+// variant-watch のデータの当て直し（Plan 0010 項目 6）と、規則の追加による振り分けの変化の検出。実行: npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { applyOpToText, opsForNewFork, oneLine } from '../../script/variant-watch/lib/data-ops.mjs';
+import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
+
+const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf-8');
+
+test('配列に 1 行の要素を足す（既存の書き方のまま。何度当てても 1 回だけ）', () => {
+	const text = read('../../script/flavors.json');
+	const op = { file: 'script/flavors.json', path: ['flavors'], key: 'flavor', value: { flavor: 'buiso', base: 'buiso/main' } };
+	const once = applyOpToText(text, op);
+	assert.equal(once.changed, true);
+	assert.ok(once.text.startsWith(text.slice(0, text.lastIndexOf('}', text.lastIndexOf(']')) + 1)), '前の内容は書き換えない');
+	assert.match(once.text, /\n\t\t\{ "flavor": "buiso", "base": "buiso\/main" \}\n\t\]\n\}\n?$/);
+	assert.deepEqual(JSON.parse(once.text).flavors.at(-1), { flavor: 'buiso', base: 'buiso/main' });
+	const twice = applyOpToText(once.text, op);
+	assert.equal(twice.changed, false);
+	assert.equal(twice.text, once.text);
+});
+
+test('オブジェクトに鍵を足す（labels）。あれば変えない', () => {
+	const text = read('../../script/variant-rules.json');
+	const op = { file: 'script/variant-rules.json', path: ['labels'], name: 'buiso', value: 'buicha.social' };
+	const r = applyOpToText(text, op);
+	assert.equal(JSON.parse(r.text).labels.buiso, 'buicha.social');
+	assert.equal(JSON.parse(r.text).quirks.tempura[0], 'dom-content-loaded');
+	const same = applyOpToText(text, { ...op, name: 'io', value: 'other' });
+	assert.equal(same.changed, false);
+});
+
+test('空の配列にも足せる（ignore.json）', () => {
+	const text = read('../../script/variant-watch/ignore.json');
+	const r = applyOpToText(text, { file: 'x', path: ['entries'], key: 'host', value: { host: 'a.example', reason: 'Sharkey' } });
+	assert.deepEqual(JSON.parse(r.text).entries, [{ host: 'a.example', reason: 'Sharkey' }]);
+	assert.match(r.text, /"entries": \[\n\t\t\{ "host": "a\.example", "reason": "Sharkey" \}\n\t\]/);
+});
+
+test('文字列の中の括弧に惑わされない', () => {
+	const text = '{\n\t"$comment": "] } [ {",\n\t"rules": [\n\t\t{ "match": "a]", "variant": "x" }\n\t]\n}\n';
+	const r = applyOpToText(text, { file: 'x', path: ['rules'], key: 'variant', value: { match: 'b', variant: 'y' } });
+	assert.deepEqual(JSON.parse(r.text).rules.map((e) => e.variant), ['x', 'y']);
+	assert.equal(oneLine({ a: 1, b: 'c' }), '{ "a": 1, "b": "c" }');
+});
+
+test('新しい fork の op: 規則・リポジトリの規則・名前・flavors・確かめの例', () => {
+	const ops = opsForNewFork({ flavor: 'buiso', base: 'buiso/main', versionRule: '-buiso([.+\\d-]|$)', repositoryRule: { repository: 'r', version: 'v' }, label: 'buicha.social', exampleVersion: '2026.10.1-buiso.1', exampleRepositoryUrl: 'https://github.com/i544c-me/buicha-social-misskey' });
+	assert.deepEqual(ops.map((o) => `${o.file}:${o.path[0]}`), [
+		'script/variant-rules.json:rules', 'script/variant-rules.json:repositoryRules', 'script/variant-rules.json:labels',
+		'script/flavors.json:flavors', 'test/variant-watch/rule-cases.json:cases',
+	]);
+});
+
+test('規則の追加で、ほかのサーバーの振り分けが変わったら拾う', () => {
+	const before = JSON.parse(read('../../script/variant-rules.json'));
+	const names = JSON.parse(read('../../script/flavors.json')).flavors.map((f) => f.flavor).concat('buiso');
+	const servers = [
+		{ host: 'buicha.social', version: '2026.10.1-buiso.1' },
+		{ host: 'misskey.io', version: '2026.7.0-io.4a-0cc67fbe1c' },
+		{ host: 'misskey.flowers', version: '2026.11.1-hanami.29942+acea4e8f2c' },
+	];
+	const good = { ...before, rules: [...before.rules, { match: '-buiso([.+\\d-]|$)', variant: 'buiso' }] };
+	assert.deepEqual(routingChanges({ before, after: good, names, servers, intended: { 'buicha.social': 'buiso' } }), []);
+	// 広すぎる規則（-h で始まる語すべて）は hanami のサーバーを奪う
+	const bad = { ...before, rules: [{ match: '-h', variant: 'buiso' }, ...before.rules] };
+	const changes = routingChanges({ before, after: bad, names, servers, intended: { 'buicha.social': 'buiso' } });
+	assert.deepEqual(changes.map((c) => [c.host, c.before, c.after]), [['misskey.flowers', 'hanami', 'buiso']]);
+});

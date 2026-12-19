@@ -15,7 +15,7 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { parseChangelog } from '../src/shell/changelog.js';
 import { computeShellHash, updateStoreShellRecord } from './lib/shell-hash.mjs';
@@ -31,7 +31,10 @@ import { isMacJunkName, isVariantOnlyClientAsset, shouldSkipViteEntry, usesLocal
 
 const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
 const shellSrc = join(repoRoot, 'src', 'shell');
-const frontendsDir = join(repoRoot, 'frontends');
+// variant の置き場所。既定は frontends/。環境変数 RIRICA_FRONTENDS_DIR で別の場所にできる
+// （variant-watch〔Plan 0010〕が、作ったばかりの variant を本体の frontends/ に入れる前に確かめるため。
+// その場所の中身は frontends/ の各項目へのシンボリックリンクと、作った variant）
+const frontendsDir = process.env.RIRICA_FRONTENDS_DIR ? resolve(process.env.RIRICA_FRONTENDS_DIR) : join(repoRoot, 'frontends');
 
 // 引数（すべて省略可。ライブアップデートの配信 script/ota-publish.mjs が使う）:
 //   --out <dir>              組み立て先（既定 www/）
@@ -176,7 +179,7 @@ if (!existsSync(frontendsDir) || readdirSync(frontendsDir).length === 0) {
 }
 
 const flavorNames = readdirSync(frontendsDir, { withFileTypes: true })
-	.filter((d) => d.isDirectory())
+	.filter((d) => d.isDirectory() || (d.isSymbolicLink() && statSync(join(frontendsDir, d.name), { throwIfNoEntry: false })?.isDirectory() === true))
 	.map((d) => d.name)
 	.filter((name) => existsSync(join(frontendsDir, name, '_frontend_vite_', 'manifest.json')))
 	.filter((name) => onlyVariants.length === 0 || onlyVariants.includes(name));

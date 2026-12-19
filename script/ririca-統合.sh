@@ -39,6 +39,13 @@ set -g TARGET_BRANCH ririca-main
 if test -n "$FLAVOR"
     set TARGET_BRANCH ririca-main-$FLAVOR
 end
+# 自動の実行（script/variant-watch/run.mjs。Plan 0010）向けの指定（どれも無ければ今までどおりに動く）:
+#   RIRICA_TARGET_BRANCH=<名前>  統合ブランチの名前を変える（ririca-main-<flavor> が別の worktree でチェックアウトされているときに使う）
+#   RIRICA_NONINTERACTIVE=1       コンフリクトで入力を待たず、終了コード 3 で止まる（解いたあと rerere に記録してやり直す）
+#   RIRICA_SKIP_FETCH=1           git fetch --all --tags を省く（呼び出し側が必要なリモートだけ取ってある）
+if test -n "$RIRICA_TARGET_BRANCH"
+    set TARGET_BRANCH $RIRICA_TARGET_BRANCH
+end
 
 cd misskey; or begin
     echo "misskey/ submodule が見つかりません" >&2
@@ -51,7 +58,9 @@ if test -n "$(git status --porcelain)"
     exit 1
 end
 
-git fetch --all --tags
+if test "$RIRICA_SKIP_FETCH" != "1"
+    git fetch --all --tags
+end
 
 set -g skipped_branches
 set -g merged_branches
@@ -122,6 +131,14 @@ function settle_conflicts
         end
     end
     # CHANGELOG.md 以外にコンフリクトが残っていたらストップ
+    if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'; and test "$RIRICA_NONINTERACTIVE" = "1"
+        # 入力を待たずに止める。cherry-pick の途中の状態は残す（呼び出し側が解いて rerere に記録し、やり直す）
+        echo "コンフリクトが発生しました ($branch)。入力を待たずに終了します（RIRICA_NONINTERACTIVE=1）。" >&2
+        for f in (command git ls-files -u | command awk '{print $4}' | command sort -u)
+            echo "  未解決: $f" >&2
+        end
+        exit 3
+    end
     if command git status --porcelain | grep -qE '^(U.|.U|AA|DD)'
         echo "コンフリクトが発生しました ($branch)。手動で解決し、git add まで済ませてください。"
         echo "（rerere が自動解決した場合も index は unmerged のままなので git add が必要です）"

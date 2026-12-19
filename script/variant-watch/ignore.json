@@ -1,0 +1,4 @@
+{
+	"$comment": "variant-watch（Plan 0010）が版の不一致を報告しないサーバー・リポジトリ。分類 D（Misskey 以外の実装・ソース非公開・別実装）。host か repository（https://github.com/<owner>/<name> の形）のどちらかで当てる。variant-watch が Misskey 以外の実装を見つけたら自動で足し、報告に書く。手で足すときも reason と date を書く",
+	"entries": []
+}
