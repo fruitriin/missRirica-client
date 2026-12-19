@@ -9,6 +9,7 @@ depends_on:
   - file: script/variant-watch/lib/classify.mjs
   - file: script/ririca-統合.sh
   - file: script/build-shell.mjs
+  - file: script/lib/flavor-version.mjs
 ---
 
 # variant の作り直しを無人で完走させる
@@ -50,7 +51,13 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 - 「接尾辞が違っても元の本家の版が同じなら良し」とするのは、**リポジトリの規則でしか見分けられない fork だけ**（分類の `matchedBy: 'repository'`、版の規則の無い新しい fork）。
   初回の本番の実行（2026-12-19）では全 fork にこの緩い比べ方を当てていて、hanami（サーバー 29942）に 29936 の版を作ったのを通していた。
   原因は手直しコミット「版を hanami の名乗りに合わせる」が package.json の version を前回の数（29936）で埋め込んでいること。base（acea4e8f2c = 29942 件目）は正しかった。
-  手直しコミットが版を固定の値で書き換える variant は、作り直すたびに数え直しが要る（自動ではしない。確認が必要になる）
+  手直しコミットが版を固定の値で書き換える variant は、作り直すたびに数え直しが要る。
+  → 同じ日に、`script/flavors.json` の `versionFromCommitCount`（`{ "format": "{base}-hanami.{count}" }`）で、`ririca-統合.sh` が統合のたびに base のコミット数から版を作るようにした
+  （`script/lib/flavor-version.mjs`。版は「Version updated to:」のコミットに入るので、force push される統合ブランチに固定の数が残らない。手で作り直す build-frontend-flavor.sh と variant-watch の build はどちらも
+  `ririca-統合.sh` を通るので両方に効く。build-flavor-only.sh は統合済みのブランチを組むだけで、数は base で決まるから統合し直さない限り変わらない）。
+  手直しの cd68f24190 は旧統合ブランチ（origin/ririca-main-hanami）の先頭から外し、積み直しの対象から除いた。
+  照合はシェルの `normalizeServerVersion` がサーバーの `+<16 進>` を外すので、MissRirica の版に `+<ハッシュ>` は付けない。
+  variant-watch の build は、worktree の `ririca-統合.sh` が `flavor-version.mjs` を呼ぶ版かを最初に確かめる（古い 2.0 だと数え直されない）
 
 ## テストを実物のデータに依存させない
 

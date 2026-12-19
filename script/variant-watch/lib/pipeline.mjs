@@ -193,6 +193,8 @@ export async function build(state) {
 		['script/lib/archive-flavor-output.mjs', 'RIRICA_FRONTENDS_DIR', '作った variant が本体の frontends/ に入ってしまう'],
 		['script/build-shell.mjs', 'RIRICA_FRONTENDS_DIR', '作った variant が本体の frontends/ に入ってしまう'],
 		['script/lib/build-checked-out-flavor.fish', 'RIRICA_STRICT_INSTALL', 'fork の依存を確かめずに入れてしまう'],
+		// flavors.json の versionFromCommitCount（hanami の -hanami.<コミット数>）を統合で当てる版か
+		['script/ririca-統合.sh', 'flavor-version.mjs', '版をコミット数で付け直す flavor（hanami）の版がサーバーと揃わない'],
 	]) {
 		if (!readFileSync(join(wt, rel), 'utf-8').includes(word)) {
 			throw new Error(`worktree の ${rel} が ${word} を扱わない（2.0 が古い）。${why}ので作らない`);

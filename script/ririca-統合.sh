@@ -190,6 +190,13 @@ integrate origin/ririca/mobile-ui "モバイル向け UI 小改修"
 set RIRICAVER 0 # 統合内容が変わったら手動で増やす（現在 0）
 set file_path "package.json"
 set current_version (jq -r '.version' $file_path)
+# fork の名乗りに版を合わせる flavor（script/flavors.json の versionFromCommitCount。hanami の -hanami.<コミット数>）は、
+# base のコミット数から元の版を作り直す。統合のたびに数え直すので、force push される統合ブランチに古い数が残らない。
+# 指定の無い flavor では current_version のまま
+set current_version (node ../script/lib/flavor-version.mjs --flavor "$FLAVOR" --version "$current_version" --base "$BASE"); or begin
+    echo "版の付け直し（script/lib/flavor-version.mjs）に失敗しました。" >&2
+    exit 1
+end
 # 画面に出るバージョンは「元のバージョン-ririca.N」まで（flavor 名は付けない。オーナー要望
 # 2026-12-02）。ただし git のタグ名は flavor ごとに別にしないと、同じベース版の flavor 同士
 # （例: upstream 2026.11.1 と ririca-main）で同名タグを -f で奪い合うため、タグにだけ付ける

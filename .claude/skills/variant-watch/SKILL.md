@@ -62,6 +62,12 @@ Slack の送り口、OTA の鍵と管理 API のトークン、更新サーバ�
 
 手直しコミット（旧 `ririca-main-<flavor>` の「Version updated to:」より後。io のメール未設定バナーなど）の積み直しで衝突したときも同じ手順でよい。
 
+手直しコミットに、package.json の version を固定の値に書き換えるものを入れない。作り直しで古い値が積み直され、「作った版がサーバーと違う」で確認が必要になる。
+fork がサーバーのビルドで版にコミット数を埋め込む（hanami の `-hanami.<コミット数>`）ときは、`script/flavors.json` の `versionFromCommitCount` で
+統合のたびに数え直す（書き方は add-frontend-variant スキルの「4. シェル側の配線」）。報告に「手直しコミット（…）が版を固定の値に書き換えていないか」と出たら、
+その手直しを旧統合ブランチから外し（`git -C misskey push --force-with-lease=refs/heads/ririca-main-<flavor>:<今の位置> origin <その手直しの親>:refs/heads/ririca-main-<flavor>`。
+手直しが統合ブランチの先頭にあるとき）、この指定に置き換える。
+
 ## 確認が必要なもの（スクリプトが自動で見送るもの）
 
 報告に「確認が必要」と出たものは、オーナーに何をすれば進むかを伝える（Plan 0010 の「確認が必要なもの」と同じ一覧）。

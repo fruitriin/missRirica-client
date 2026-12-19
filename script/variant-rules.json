@@ -11,7 +11,7 @@
 		{ "match": "-nijimiss\\.", "variant": "nijimiss", "note": "TeamNijimiss/misskey の nijimiss（にじみす nijimiss.moe。例: 2026.7.0-nijimiss.1-3c4e5da419。2026-12-08 に 2026.7.0 ベースへ作り直した。MisskeyIO の host を取り込んでいるので、io と同じメール登録必須のバナーの手直しを統合ブランチに積んでいる。旧 2025.4.1-nijimiss.7 も当たる）" },
 		{ "match": "-ikaskey([.\\d-]|$)", "variant": "ikaskey", "note": "sasagar/misskey（いかすきー ikaskey.bktsk.com。例: 2026.10.1-ikaskey）" },
 		{ "match": "-mashiro\\.", "variant": "mashiro", "note": "AyumuNekozuki/misskey の main_mashiro-site（mi.mashiro.site。例: 2026.11.0-mashiro.9）" },
-		{ "match": "-hanami\\.", "variant": "hanami", "note": "hanamisskey/misskey（はなみすきー misskey.flowers。例: 2026.11.1-hanami.29936+2b22843f33。standalone では独自の LP の代わりに本家の入口を出す手直しと、版を hanami の名乗り〔-hanami.<コミット数>〕に合わせるコミットを統合ブランチに積んでいる）" },
+		{ "match": "-hanami\\.", "variant": "hanami", "note": "hanamisskey/misskey（はなみすきー misskey.flowers。例: 2026.11.1-hanami.29936+2b22843f33。standalone では独自の LP の代わりに本家の入口を出す手直しを統合ブランチに積んでいる。版は hanami の名乗り〔-hanami.<コミット数>〕に合わせて、統合のたびに flavors.json の versionFromCommitCount で付け直す）" },
 		{ "match": "-juice\\+", "variant": "juice", "note": "misskey-juice/misskey-juice（mk-juice.dev。例: 2026.12.0-juice+6.0。「+」の後ろは juice の版で、コミットのハッシュではないので外さずに比べる）" },
 		{ "match": "-kakurega\\.", "variant": "kakurega", "note": "hideki0403/kakurega.app（misskey.yukineko.me。例: 2026.11.1-kakurega.1.45.1）" },
 		{ "match": "-kinel\\.", "variant": "kinel", "note": "niri-la/misskey.niri.la（misskey.niri.la。例: 2026.11.1-kinel.1）" },

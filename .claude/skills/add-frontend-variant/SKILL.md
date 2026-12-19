@@ -105,7 +105,14 @@ fish script/build-flavor-only.sh <flavor>
 - 同じ `script/variant-rules.json` の `labels`（サーバーの名前の表）にも `"<flavor>": "<代表のサーバーのホスト名>"` を 1 行足す
   （System Message・更新ログで「<ホスト名> 用のフォーク」と言うためのもの。ririca-assets.json に入るのでシェルの指紋は変わらない。代表のサーバーが確かでなければ足さない）
 - `test/shell/variant-select.test.mjs` の代表例に 1 行足して `npm test`
-- `script/flavors.json` の `flavors` 配列に `{ "flavor": "<flavor>", "base": "<base-ref>" }`（必要に応じ `nodeVersion` / `notes`）を追記
+- `script/flavors.json` の `flavors` 配列に `{ "flavor": "<flavor>", "base": "<base-ref>" }`（必要に応じ `nodeVersion` / `notes` / `versionFromCommitCount`）を追記
+  - **fork がサーバーのビルドで版にコミット数を埋め込む**（ソースの package.json は本家の版のままで、サーバーは `2026.11.1-hanami.29942+acea4e8f2c` のように名乗る）ときは、
+    手直しコミットで package.json の version を書き換えず、`"versionFromCommitCount": { "format": "{base}-<名前>.{count}" }` を指定する。
+    `{base}` は base の package.json の version、`{count}` は base のコミット（fork のソース側。統合で積んだ ririca のコミットは数えない）の `git rev-list --count`。
+    `ririca-統合.sh` が「Version updated to:」のコミットの直前に `script/lib/flavor-version.mjs` で版を作り、そのあとに `-ririca.N` を付ける。
+    統合のたびに数え直すので、作り直しで数がずれない（手直しで固定の数を埋め込むと、variant-watch の作り直しで古い数のまま残り「作った版がサーバーと違う」になる。2026-12-19 の hanami）。
+    サーバーの `+<短い SHA>` は付けなくてよい（シェルの `normalizeServerVersion` が `+<16 進>` を外して比べる）。
+    数の数え方が fork の CI と同じか（hanami は docker.yml の Stamp package version が `git rev-list --count HEAD`）を、fork のワークフローで確かめてから指定する
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認
 - 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）。
   variant の追加・作り直しだけなら、版名は m だけが上がり（`2.0.6+ota.3.1` → `.3.2`）、端末に「アプリを更新しました」は出ない。

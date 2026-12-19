@@ -1,5 +1,5 @@
 {
-	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
+	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{
@@ -23,7 +23,8 @@
 		{
 			"flavor": "hanami",
 			"base": "hanami/hanami",
-			"notes": "統合後に (1) standalone で独自の LP・登録ポップアップを出さない手直しコミット、(2) package.json の版を <本家の版>-hanami.<git rev-list --count hanami/hanami> に合わせるコミット（MISSRIRICA-1Y）を旧 ririca-main-hanami から cherry-pick・数え直しすること"
+			"versionFromCommitCount": { "format": "{base}-hanami.{count}" },
+			"notes": "統合後に standalone で独自の LP・訪問者向けの登録ポップアップを出さない手直しコミットを旧 ririca-main-hanami から cherry-pick し直すこと。版は hanami のサーバーの名乗り（<本家の版>-hanami.<hanami リポジトリのコミット数>+<短い SHA>、MISSRIRICA-1Y）に合わせて、ririca-統合.sh が versionFromCommitCount で base のコミット数から付け直す（2026-12-19 から。それまでの手直しコミット「版を hanami の名乗りに合わせる」〔cd68f24190、数を固定で埋め込んでいた〕は ririca-main-hanami から外した。積み直さないこと）"
 		},
 		{
 			"flavor": "juice",
