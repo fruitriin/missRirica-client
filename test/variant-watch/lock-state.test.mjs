@@ -108,3 +108,31 @@ test('段の実行: 落ちた段の続きから再開し、終えた段はやり
 	assert.equal(halted.halt, '衝突');
 	assert.ok(!halted.completed.includes('build'));
 });
+
+test('鍵の引き継ぎは 1 つだけが取れ、退かした鍵や一時ファイルを残さない（コードレビュー L1）', async () => {
+	const { readdirSync } = await import('node:fs');
+	const dir = tmp();
+	try {
+		const path = join(dir, 'lock');
+		writeFileSync(path, JSON.stringify({ kind: 'auto', owner: 'variant-watch', pid: 999999, runId: 'old', startedAt: new Date().toISOString() }));
+		const alive = (pid) => pid === 111;
+		const a = acquireLock(path, { kind: 'auto', owner: 'vw', alive, takeOver: true, pid: 111 });
+		assert.equal(a.ok, true);
+		const b = acquireLock(path, { kind: 'auto', owner: 'vw', alive, takeOver: true, pid: 222 });
+		assert.equal(b.ok, false, '引き継いだ実行が生きていれば、2 つ目は取れない');
+		assert.equal(readLock(path).pid, 111);
+		assert.deepEqual(readdirSync(dir), ['lock']);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('再開の表: push の段の途中・配信待ち（コードレビュー M1・M3・M4）', () => {
+	const base = { phase: 'running', completed: ['collect', 'build', 'verify'], stage: 'push' };
+	assert.deepEqual(pick(decideRecovery({ ...base, targets: [{ status: 'pushed' }, { status: 'verified' }] })), { action: 'resume', from: 'push' });
+	assert.equal(decideRecovery({ ...base, targets: [{ status: 'verified' }] }).action, 'rollback');
+	const held = decideRecovery({ phase: 'held', resumeFrom: 'publish', heldReason: 'シェルの更新', completed: ['collect', 'build', 'verify', 'push', 'commit'] });
+	assert.deepEqual(pick(held), { action: 'resume', from: 'publish' });
+	assert.equal(held.held, true);
+	assert.deepEqual(pick(decideRecovery({ phase: 'held', resumeFrom: 'check', completed: ['collect', 'build', 'verify', 'push', 'commit', 'publish'] })), { action: 'resume', from: 'check' });
+});

@@ -95,15 +95,50 @@ export function acquireLock(path, opts) {
 			}
 		}
 		if (judged.state === 'stale-auto' && opts.takeOver === true && opts.kind === 'auto') {
-			// 落ちた実行の続きを引き継ぐ。runId と startedAt は元の実行のものを残す
-			const next = { ...existing, pid: body.pid, owner: opts.owner, updatedAt: nowIso, host: body.host };
-			writeAtomic(path, JSON.stringify(next, null, '\t'));
-			return { ok: true, lock: next, tookOver: true, previous: existing };
+			return takeOver(path, existing, body, opts, nowIso);
 		}
 		return { ok: false, existing, judged };
 	} finally {
 		try { unlinkSync(tmp); } catch { /* 消えていてよい */ }
 	}
+}
+
+/**
+ * 落ちた実行の鍵を引き継ぐ（コードレビュー L1）。同時に 2 つが引き継ごうとしても 1 つだけが取れるよう、
+ * (1) 鍵を自分だけの名前へ rename で退かす（rename は 1 つしか成功しない）→ (2) 退かしたものが読んだ鍵と同じかを確かめる →
+ * (3) 新しい鍵を排他作成（link）で置く。runId と startedAt は元の実行のものを残す
+ */
+function takeOver(path, existing, body, opts, nowIso) {
+	const aside = `${path}.${process.pid}.taking`;
+	try {
+		renameSync(path, aside);
+	} catch {
+		// ほかが先に退かした・消した
+		const now = readLock(path);
+		return { ok: false, existing: now, judged: judgeLock(now, { now: opts.now, alive: opts.alive }) };
+	}
+	const moved = readLock(aside);
+	const same = moved != null && !moved.broken && moved.pid === existing.pid && moved.runId === existing.runId && moved.startedAt === existing.startedAt;
+	if (!same || judgeLock(moved, { now: opts.now, alive: opts.alive }).state !== 'stale-auto') {
+		// 読んだあとに別の持ち主の鍵に替わっていた。元へ戻す（戻せなければ退かしたものを残して報告する）
+		try { linkSync(aside, path); unlinkSync(aside); } catch { /* 新しい鍵がある。aside は調べられるよう残す */ }
+		const now = readLock(path);
+		return { ok: false, existing: now, judged: judgeLock(now, { now: opts.now, alive: opts.alive }) };
+	}
+	const next = { ...existing, pid: body.pid, owner: opts.owner, updatedAt: nowIso, host: body.host };
+	const tmp = `${path}.${process.pid}.next`;
+	writeFileSync(tmp, JSON.stringify(next, null, '\t'));
+	try {
+		linkSync(tmp, path);
+	} catch {
+		// 退かしたあいだに別の実行が新しい鍵を作った
+		const now = readLock(path);
+		return { ok: false, existing: now, judged: judgeLock(now, { now: opts.now, alive: opts.alive }) };
+	} finally {
+		try { unlinkSync(tmp); } catch { /* 消えていてよい */ }
+		try { unlinkSync(aside); } catch { /* 消えていてよい */ }
+	}
+	return { ok: true, lock: next, tookOver: true, previous: existing };
 }
 
 /** 鍵の段を書き換える（持ち主のときだけ） */

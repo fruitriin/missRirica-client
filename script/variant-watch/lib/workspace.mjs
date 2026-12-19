@@ -66,16 +66,38 @@ function ensureSymlink(link, target) {
 	return true;
 }
 
-/** いつものチェックアウトの local 2.0 と origin/2.0 のうち新しいほう。分かれていれば null と理由 */
-export function base20() {
-	git(repoRoot, ['fetch', 'origin', '2.0', '--quiet']);
-	const local = gitLine(repoRoot, ['rev-parse', 'refs/heads/2.0']);
-	const remote = gitLine(repoRoot, ['rev-parse', 'refs/remotes/origin/2.0']);
-	if (local == null) return { sha: remote, from: 'origin/2.0' };
-	if (remote == null || local === remote) return { sha: local, from: '2.0' };
-	if (git(repoRoot, ['merge-base', '--is-ancestor', remote, local]).ok) return { sha: local, from: '2.0（origin より先に進んでいる）', localAhead: true };
-	if (git(repoRoot, ['merge-base', '--is-ancestor', local, remote]).ok) return { sha: remote, from: 'origin/2.0（手元の 2.0 より先に進んでいる）' };
-	return { sha: null, reason: '手元の 2.0 と origin/2.0 が分かれている（どちらかを揃えてから）' };
+/**
+ * worktree の土台（常に origin/2.0。コードレビュー H1）と、いつものチェックアウトの 2.0 との関係。
+ * 手元の 2.0 の未 push のコミットは土台に含めない（実行のコミットだけを origin/2.0 の上に積んで push する）
+ * @returns {{ sha: string | null, from: string, local: 'same' | 'behind' | 'ahead' | 'diverged' | 'none', reason?: string }}
+ */
+export function base20({ ref = 'refs/remotes/origin/2.0' } = {}) {
+	const f = git(repoRoot, ['fetch', 'origin', '2.0', '--quiet'], { timeoutMs: 120_000 });
+	const remote = gitLine(repoRoot, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]);
+	if (remote == null) return { sha: null, from: ref, local: 'none', reason: `${ref} が無い${f.ok ? '' : '（fetch に失敗）'}` };
+	if (ref !== 'refs/remotes/origin/2.0') return { sha: remote, from: ref, local: 'none', fetchOk: f.ok };
+	const local = gitLine(repoRoot, ['rev-parse', '--verify', '--quiet', 'refs/heads/2.0']);
+	let relation = 'none';
+	if (local === remote) relation = 'same';
+	else if (local != null && git(repoRoot, ['merge-base', '--is-ancestor', local, remote]).ok) relation = 'behind';
+	else if (local != null && git(repoRoot, ['merge-base', '--is-ancestor', remote, local]).ok) relation = 'ahead';
+	else if (local != null) relation = 'diverged';
+	return { sha: remote, from: 'origin/2.0', local: relation, fetchOk: f.ok };
+}
+
+/** dir がリンクされた worktree（本体のチェックアウトではない）か。expectBranch があればそのブランチか（コードレビュー M7） */
+export function isSafeWorktree(dir, { expectBranch = null } = {}) {
+	if (!existsSync(join(dir, '.git'))) return { ok: false, reason: `${dir} は git の作業ツリーではない` };
+	const real = realpathSync(dir);
+	if (real === realpathSync(repoRoot) || real === realpathSync(mainMisskey())) return { ok: false, reason: `${dir} はいつものチェックアウト` };
+	const gitDir = gitLine(dir, ['rev-parse', '--absolute-git-dir']);
+	const common = gitLine(dir, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
+	if (gitDir == null || common == null || gitDir === common) return { ok: false, reason: `${dir} はリンクされた worktree ではない` };
+	if (expectBranch != null) {
+		const head = gitLine(dir, ['symbolic-ref', '-q', 'HEAD']);
+		if (head !== `refs/heads/${expectBranch}`) return { ok: false, reason: `${dir} のブランチが ${expectBranch} ではない（${head ?? 'detached'}）` };
+	}
+	return { ok: true };
 }
 
 /**
@@ -127,8 +149,10 @@ export function misskeyDirt(wt) {
 	return [r.ok ? r.stdout.trim() : `status を読めない: ${r.stderr.trim()}`, ...inProgress.map((f) => `${f} が残っている`)].filter(Boolean).join('\n');
 }
 
-/** worktree のブランチを base に合わせ直し、追跡外のファイルを消す */
+/** worktree のブランチを base に合わせ直し、追跡外のファイルを消す（専用の worktree でなければ何もしない） */
 export function resetWorktree(wt, baseSha) {
+	const safe = isSafeWorktree(wt, { expectBranch: WORKTREE_BRANCH });
+	if (!safe.ok) throw new Error(`作業場所を戻さない: ${safe.reason}`);
 	const steps = [
 		['checkout', '-B', WORKTREE_BRANCH, baseSha],
 		['reset', '--hard', baseSha],
@@ -145,6 +169,8 @@ export function resetWorktree(wt, baseSha) {
 export function cleanMisskey(wt) {
 	const dir = join(wt, 'misskey');
 	if (!existsSync(join(dir, '.git'))) return { ok: true };
+	const safe = isSafeWorktree(dir);
+	if (!safe.ok) throw new Error(`misskey/ を戻さない: ${safe.reason}`);
 	git(dir, ['cherry-pick', '--abort']);
 	git(dir, ['merge', '--abort']);
 	const reset = git(dir, ['reset', '--hard']);

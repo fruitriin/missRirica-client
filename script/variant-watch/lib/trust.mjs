@@ -1,0 +1,132 @@
+// fork 由来のソースをビルドしてよいかの判定（ビルドの信頼境界。Plan 0010「確認が必要なもの」、2026-12-19 のコードレビュー C1）。
+// variant のビルドは fork のコードを手元で実行する（pnpm install のスクリプト・vite の設定・scripts/）。
+// fork が本家に対して「依存やビルドの入口」を変えているなら、自動では作らず確認が必要にする。
+// 既知の variant の作り直しでは、前回のビルドの base（origin/base-<flavor>）からその差分が増えたときだけ確認が必要にする
+import { git, gitLine, run } from './proc.mjs';
+
+/** package.json のうち、実行されるもの・入るものを決める鍵 */
+export const RISKY_PACKAGE_KEYS = ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'pnpm', 'overrides', 'resolutions', 'packageManager'];
+
+const RISKY_FILE_RES = [
+	/(^|\/)pnpm-lock\.yaml$/,
+	/(^|\/)pnpm-workspace\.yaml$/,
+	/(^|\/)\.npmrc$/,
+	/(^|\/)\.pnpmfile\.c?js$/,
+	/(^|\/)\.yarnrc(\.yml)?$/,
+	/(^|\/)[^/]*\.config\.[cm]?[jt]s$/, // vite.config.ts など
+	/^(?!(?:.*\/)?src\/)(?:.*\/)?scripts\//, // ビルド・保守のスクリプト（src/ の下のアプリのコード src/scripts/ は除く）
+	/(^|\/)patches\//,
+	/(^|\/)[^/]*postinstall[^/]*$/i,
+	/(^|\/)[^/]*preinstall[^/]*$/i,
+];
+
+/**
+ * 変わったファイルのうち、ビルドの入口に当たるもの（package.json は別に中身で判定するので含めない）。純関数
+ * @param {string[]} paths
+ */
+export function riskyPaths(paths) {
+	return (paths ?? []).filter((p) => typeof p === 'string' && !/(^|\/)package\.json$/.test(p) && RISKY_FILE_RES.some((re) => re.test(p)));
+}
+
+/**
+ * package.json の前後で、実行・依存を決める鍵の差分。読めなければ ['(読めない)']。純関数
+ * @returns {string[]} 変わった鍵
+ */
+export function riskyPackageKeys(beforeText, afterText) {
+	let before;
+	let after;
+	try {
+		before = beforeText == null ? {} : JSON.parse(beforeText);
+		after = afterText == null ? {} : JSON.parse(afterText);
+	} catch {
+		return ['(読めない)'];
+	}
+	return RISKY_PACKAGE_KEYS.filter((k) => JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null));
+}
+
+/**
+ * package.json の鍵 k について、fork が本家から変えた部分だけ（本家の値の変化に引きずられない）。純関数。
+ * オブジェクトの鍵（dependencies など）は「本家と違う項目」と「本家から消した項目」、それ以外は fork の値
+ */
+export function keyDivergence(beforeValue, afterValue) {
+	const isObj = (v) => v != null && typeof v === 'object' && !Array.isArray(v);
+	if (isObj(beforeValue) || isObj(afterValue)) {
+		const b = isObj(beforeValue) ? beforeValue : {};
+		const a = isObj(afterValue) ? afterValue : {};
+		const changed = Object.keys(a).filter((k) => JSON.stringify(a[k]) !== JSON.stringify(b[k])).sort().map((k) => [k, a[k]]);
+		const removed = Object.keys(b).filter((k) => !(k in a)).sort();
+		return JSON.stringify({ changed, removed });
+	}
+	return JSON.stringify(afterValue ?? null);
+}
+
+/**
+ * 項目（{ path, digest }）の一覧の差: next にあって prev に同じ path・digest の無いもの。純関数
+ * 既知の variant で「前回のビルドから増えた」入口の変更を見つけるのに使う
+ */
+export function newRiskyItems(prevItems, nextItems) {
+	const prev = new Map((prevItems ?? []).map((i) => [i.path, i.digest]));
+	return (nextItems ?? []).filter((i) => prev.get(i.path) !== i.digest);
+}
+
+/**
+ * fork の commit が、その元の本家（merge-base）に対して変えたビルドの入口の項目。
+ * package.json は鍵ごと（digest は鍵の値）、ほかはファイルの blob。本家の版（upstreamRef）が分からなければ upstream/develop との merge-base
+ * @returns {{ ok: true, items: Array<{ path: string, digest: string }>, mergeBase: string } | { ok: false, error: string }}
+ */
+export function riskyItemsOf(dir, sha, upstreamRef) {
+	let mergeBase = null;
+	for (const ref of [upstreamRef, 'refs/remotes/upstream/develop'].filter(Boolean)) {
+		if (gitLine(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) == null) continue;
+		mergeBase = gitLine(dir, ['merge-base', sha, ref]);
+		if (mergeBase != null) break;
+	}
+	if (mergeBase == null) return { ok: false, error: '本家との共通の祖先が見つからない' };
+	const diff = git(dir, ['diff', '--name-only', '--no-renames', mergeBase, sha]);
+	if (!diff.ok) return { ok: false, error: '差分を読めない' };
+	const paths = diff.stdout.split('\n').filter(Boolean);
+	const items = [];
+	// digest は fork が本家から変えた部分（差分の patch-id）。本家が同じファイルを変えただけでは変わらない
+	for (const p of riskyPaths(paths)) {
+		const d = git(dir, ['diff', '--no-renames', mergeBase, sha, '--', p]);
+		const id = run('git', ['patch-id', '--stable'], { cwd: dir, input: d.stdout });
+		items.push({ path: p, digest: id.stdout.trim().split(/\s+/)[0] || '(読めない)' });
+	}
+	for (const p of paths.filter((x) => /(^|\/)package\.json$/.test(x))) {
+		const before = git(dir, ['show', `${mergeBase}:${p}`]);
+		const after = git(dir, ['show', `${sha}:${p}`]);
+		const keys = riskyPackageKeys(before.ok ? before.stdout : null, after.ok ? after.stdout : null);
+		let b = null;
+		let a = null;
+		try {
+			b = before.ok ? JSON.parse(before.stdout) : {};
+			a = after.ok ? JSON.parse(after.stdout) : {};
+		} catch { /* 読めないときは鍵の名前だけで印を付ける */ }
+		for (const k of keys) items.push({ path: `${p}#${k}`, digest: a == null ? '(読めない)' : keyDivergence(b?.[k], a?.[k]) });
+	}
+	return { ok: true, items, mergeBase };
+}
+
+/** 年月の版から、本家のタグの ref（あれば） */
+export function upstreamTagRef(dir, calendarBase) {
+	if (calendarBase == null) return null;
+	const ref = `refs/tags/${calendarBase}`;
+	return gitLine(dir, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`]) != null ? ref : null;
+}
+
+/**
+ * ビルドしてよいか（純関数）。新しい fork は入口の変更が 1 つでもあれば確認が必要、既知の variant は前回から増えたら確認が必要
+ * @returns {{ ok: boolean, note?: string, items: object[] }}
+ */
+export function judgeBuildTrust({ isNewFork, nextItems, prevItems }) {
+	const items = isNewFork ? nextItems : newRiskyItems(prevItems, nextItems);
+	if (items.length === 0) return { ok: true, items };
+	const list = items.slice(0, 8).map((i) => i.path).join('、') + (items.length > 8 ? ` ほか ${items.length - 8} 件` : '');
+	return {
+		ok: false,
+		items,
+		note: isNewFork
+			? `fork が本家に対して依存・ビルドの入口を変えている（${list}）。中身を確かめてから足す`
+			: `前回のビルドから、依存・ビルドの入口の変更が増えた（${list}）。中身を確かめてから作り直す`,
+	};
+}

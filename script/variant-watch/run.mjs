@@ -23,7 +23,8 @@ import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { acquireLock, judgeLock, readLock, releaseLock, updateLock } from './lib/lock.mjs';
 import { SLACK_CHANNEL, SLACK_SEND, defaultWorktree, historyPath, lockPath, logsDir, repoRoot, reportsDir, statePath } from './lib/paths.mjs';
-import { build, check, collect, commit, formatReport, push, publish, verify } from './lib/pipeline.mjs';
+import { build, check, collect, commit, formatReport, nextUnfinished, push, publish, verify } from './lib/pipeline.mjs';
+import { safeError, safeText } from './lib/text.mjs';
 import { formatChecks, runPreflight, summarizePreflight } from './lib/preflight.mjs';
 import { git, run as runCmd } from './lib/proc.mjs';
 import { conflictState } from './lib/fork-git.mjs';
@@ -67,9 +68,10 @@ function parseSince(value) {
 
 function loadHistory() {
 	try {
-		return JSON.parse(readFileSync(historyPath(), 'utf-8'));
+		const h = JSON.parse(readFileSync(historyPath(), 'utf-8'));
+		return { lastRunAt: null, unfinished: {}, pendingResolve: [], ...h };
 	} catch {
-		return { lastRunAt: null, skips: {}, pendingResolve: [] };
+		return { lastRunAt: null, unfinished: {}, pendingResolve: [] };
 	}
 }
 
@@ -115,10 +117,19 @@ function rollback(state, why) {
 	if (state?.runId != null) rmSync(runBackupDir(state.runId), { recursive: true, force: true });
 }
 
-/** 前の実行で配った版の issue を解決する（版のイベントが届くまでは失敗するので、7 日まで毎回試す） */
+/** origin/2.0（worktree の土台）の package.json の版。読めなければいつものチェックアウトのもの（コードレビュー L2） */
+function pkgVersionAt(sha) {
+	const r = sha != null ? git(repoRoot, ['show', `${sha}:package.json`]) : { ok: false };
+	try {
+		if (r.ok) return JSON.parse(r.stdout).version;
+	} catch { /* 下で読む */ }
+	return JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+}
+
+/** 前の実行で配った版の issue を解決する（版のイベントが届くまでは失敗するので、7 日まで毎回試す。7 日を超えたらあきらめて報告する） */
 function resolvePrevious(history, { dryRun }) {
 	const resolved = [];
-	const failed = [];
+	const gaveUp = [];
 	const keep = [];
 	for (const p of history.pendingResolve ?? []) {
 		if (dryRun) {
@@ -127,35 +138,41 @@ function resolvePrevious(history, { dryRun }) {
 		}
 		const r = resolveIssueIn(repoRoot, p.issue, p.release);
 		if (r.ok) resolved.push(p);
-		else if (Date.now() - Date.parse(p.since) > RESOLVE_GIVE_UP_DAYS * 86_400_000) failed.push({ ...p, gaveUp: true, error: r.error });
+		else if (Date.now() - Date.parse(p.since) > RESOLVE_GIVE_UP_DAYS * 86_400_000) gaveUp.push({ ...p, error: safeError(r.error) });
 		else keep.push(p);
 	}
-	return { resolved, failed, keep };
+	return { resolved, gaveUp, keep };
 }
 
-function finish(state, history, { resolved = [], resolveFailed = [] }) {
+/**
+ * 後始末と記録。配信待ち（state.held。OTA の版名がシェルの更新・/check が NG）のときは、作った variant（staging）を残し、
+ * phase を held にして次の実行が resumeFrom の段からやり直す
+ */
+function finish(state, history, { resolved = [], gaveUp = [] }) {
 	const pushedAny = (state.targets ?? []).some((t) => t.status === 'pushed');
+	const held = !state.dryRun && state.held?.resumeFrom != null;
 	if (state.dryRun || !pushedAny) rollback(state, state.dryRun ? '試しの実行の後始末' : '配ったものが無いので作業場所を戻す');
 	else {
 		cleanMisskey(wt);
-		rmSync(join(runBackupDir(state.runId), 'staging'), { recursive: true, force: true });
-		rmSync(join(runBackupDir(state.runId), 'view'), { recursive: true, force: true });
+		if (!held) {
+			rmSync(join(runBackupDir(state.runId), 'staging'), { recursive: true, force: true });
+			rmSync(join(runBackupDir(state.runId), 'view'), { recursive: true, force: true });
+		}
 	}
 	pruneOldBackups(7, state.runId);
 	if (!state.dryRun) {
-		const skips = { ...(history.skips ?? {}) };
-		for (const t of state.targets ?? []) {
-			if (t.status === 'pushed') delete skips[t.id];
-			else if (['needs-confirmation', 'failed', 'skipped'].includes(t.status)) skips[t.id] = { count: (skips[t.id]?.count ?? 0) + 1, last: state.runId, note: t.note ?? null };
-		}
-		const resolvedSet = new Set(resolved.map((r) => r.issue));
-		const pending = [...(history.pendingResolve ?? []).filter((p) => !resolvedSet.has(p.issue) && !resolveFailed.some((f) => f.issue === p.issue)), ...(state.pendingResolve ?? [])];
-		saveHistory({ ...history, lastRunAt: state.collectedAt ?? history.lastRunAt, skips, pendingResolve: pending });
+		const done = new Set([...resolved, ...gaveUp].map((r) => `${r.issue}|${r.release}`));
+		const pending = [...(history.pendingResolve ?? []).filter((p) => !done.has(`${p.issue}|${p.release}`)), ...(held ? [] : (state.pendingResolve ?? []))];
+		// 続きの実行（collect を通らない）では target の一覧は同じなので、数え直さない
+		const unfinished = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId);
+		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending });
 	}
-	const done = { ...state, phase: 'done', halt: state.halt ?? null };
-	saveState(statePath(), done);
+	const final = held
+		? { ...state, phase: 'held', resumeFrom: state.held.resumeFrom, heldReason: state.held.reason }
+		: { ...state, phase: 'done', halt: state.halt ?? null };
+	saveState(statePath(), final);
 	releaseLock(lockPath(), { kind: 'auto' });
-	return done;
+	return final;
 }
 
 function stageImpl({ history, dryRun, tryBuild, storeVersions }) {
@@ -170,8 +187,8 @@ function stageImpl({ history, dryRun, tryBuild, storeVersions }) {
 		build: dryRun && tryBuild == null ? stopHere('build') : build,
 		verify,
 		push: dryRun ? stopHere('push') : push,
-		commit: (st) => commit(st, { mainRoot: repoRoot }),
-		publish,
+		commit: (st) => commit(st, { mainRoot: repoRoot, save }),
+		publish: (st) => publish(st, { save }),
 		check: (st) => check(st, { mainRoot: repoRoot, storeVersions }),
 		report: async (st) => st,
 	};
@@ -211,7 +228,7 @@ async function afterStages(state, ctx) {
 		const msg = [
 			`[variant-watch] ${current.runId}: ${t.flavor} の${t.conflict.step === 'handfix' ? '手直しの積み直し' : '統合'}で衝突。解決待ち`,
 			`作業場所: ${join(wt, 'misskey')}（ブランチ vw/ririca-main-${t.flavor}）`,
-			`衝突: ${t.conflict.files.join(', ')}`,
+			`衝突: ${t.conflict.files.map((f) => safeText(f, 160)).join(', ')}`,
 			`見本: origin/ririca-main-${t.flavor}（前の統合の解き方）`,
 			'解いたら: node script/variant-watch/run.mjs continue ／ 見送るなら: node script/variant-watch/run.mjs skip ' + t.flavor + ' --reason <理由>',
 		].join('\n');
@@ -221,11 +238,12 @@ async function afterStages(state, ctx) {
 	}
 	// 報告
 	const resolved = ctx.resolved ?? [];
-	const resolveFailed = ctx.resolveFailed ?? [];
-	const text = formatReport(current, { resolved, resolveFailed, extra: ctx.extra ?? [] });
+	const gaveUp = ctx.gaveUp ?? [];
+	const pendingCount = (ctx.keep ?? []).length;
+	const text = formatReport(current, { resolved, gaveUp, pendingCount, extra: ctx.extra ?? [] });
 	writeReport(current, text);
 	notify(text, { dryRun: current.dryRun });
-	current = finish(current, ctx.history, { resolved, resolveFailed });
+	current = finish(current, ctx.history, { resolved, gaveUp });
 	const bad = current.targets?.some((t) => t.status === 'failed') || (current.halt != null && !current.dryHalt);
 	return { code: bad ? 1 : 0, state: current };
 }
@@ -244,38 +262,60 @@ async function startRun() {
 		notify(text, { dryRun });
 		return 2;
 	}
-	const lockRunId = got.lock.runId ?? runId;
+	// ここから先で例外が出たら、鍵を外してから投げ直す（コードレビュー L2。段の失敗は runLocked の中で扱う）
+	try {
+		return await runLocked({ dryRun, tryBuild, lockRunId: got.lock.runId ?? runId });
+	} catch (err) {
+		releaseLock(lockPath(), { kind: 'auto' });
+		notify(`[variant-watch] 始める前に失敗した: ${safeError(err?.message ?? err)}`, { dryRun });
+		throw err;
+	}
+}
 
+async function runLocked({ dryRun, tryBuild, lockRunId }) {
+	const release = () => releaseLock(lockPath(), { kind: 'auto' });
 	// 落ちた実行の扱い
 	const previous = loadState(statePath());
 	const recovery = previous?.phase === 'broken' ? { action: 'rollback', reason: 'state.json が読めない' } : decideRecovery(previous);
 	const history = loadHistory();
 	if (dryRun && previous != null && !previous.dryRun && (recovery.action === 'resume' || recovery.action === 'await-conflict')) {
-		// 試しの実行が worktree を戻すと、本番の実行の続き（当てたデータ・衝突の途中）が消える
+		// 試しの実行が worktree を戻すと、本番の実行の続き（当てたデータ・衝突の途中・配信待ち）が消える
 		console.log(`前の実行（${previous.runId}）の続きが残っている（${recovery.reason ?? recovery.flavor}）。試しの実行はしない。status で確かめる`);
-		releaseLock(lockPath(), { kind: 'auto' });
+		release();
 		return 2;
 	}
 	if (recovery.action === 'await-conflict') {
 		const age = Date.now() - Date.parse(previous.updatedAt ?? previous.startedAt);
 		if (age < AWAIT_CONFLICT_MAX_MS) {
+			// 衝突の途中を守るため鍵は持ったままにする（pid が止まった鍵になり、continue・skip・abort が引き継ぐ）
 			console.log(`前の実行（${previous.runId}）が ${recovery.flavor} の衝突の解決を待っている。continue か skip を実行する`);
 			return 3;
 		}
 		rollback(previous, `衝突の解決待ちのまま 12 時間を超えた（${previous.runId}）`);
+		saveState(statePath(), { ...previous, phase: 'aborted' });
 		notify(`[variant-watch] 前の実行 ${previous.runId} は ${recovery.flavor} の衝突の解決待ちのまま 12 時間を超えたので戻した`, { dryRun });
 	} else if (recovery.action === 'rollback' && previous != null) {
 		rollback(previous, recovery.reason);
 		if (!previous.dryRun) notify(`[variant-watch] 前の実行 ${previous.runId} は ${recovery.reason}`, { dryRun });
 	}
 
+	// 作業場所の土台（常に origin/2.0。コードレビュー H1）と、その版の package.json。
+	// 試しの実行（--dry-run）だけは MISSRIRICA_VW_DRY_BASE（例 refs/heads/2.0）で、まだ push していないスクリプトの変更を試せる
+	const dryBase = dryRun ? (process.env.MISSRIRICA_VW_DRY_BASE ?? null) : null;
+	const base = base20(dryBase != null ? { ref: dryBase } : {});
+	if (base.sha == null) {
+		notify(`[variant-watch] 始められない: ${base.reason}`, { dryRun });
+		release();
+		return 1;
+	}
+	const pkgVersion = pkgVersionAt(base.sha);
+
 	// preflight
-	const pkgVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 	const cfgProbe = fetchUpdaterConfig(repoRoot, pkgVersion);
 	const storeVersions = cfgProbe.ok ? (cfgProbe.config?.storeVersions ?? {}) : {};
 	const natives = storeNatives(cfgProbe.config, pkgVersion);
 	const resuming = recovery.action === 'resume' && !dryRun;
-	const checks = runPreflight({ wt, native: natives[0], allowOwnLock: { runId: lockRunId }, skipWorktree: resuming });
+	const checks = runPreflight({ wt, native: (resuming ? previous.natives?.[0] : null) ?? natives[0], allowOwnLock: { runId: lockRunId }, skipWorktree: resuming });
 	const summary = summarizePreflight(checks);
 	console.log(formatChecks(checks));
 	const dryOkNames = ['GitHub', 'Slack', 'OTA の鍵', '更新サーバーの管理 API', 'worktree'];
@@ -283,22 +323,14 @@ async function startRun() {
 	if (fatal.length > 0) {
 		const text = `[variant-watch] 始める前の確認で止めた（何も変えていない）\n${formatChecks(fatal)}`;
 		notify(text, { dryRun });
-		releaseLock(lockPath(), { kind: 'auto' });
-		return 1;
-	}
-
-	// 作業場所
-	const base = base20();
-	if (base.sha == null) {
-		notify(`[variant-watch] 始められない: ${base.reason}`, { dryRun });
-		releaseLock(lockPath(), { kind: 'auto' });
+		release();
 		return 1;
 	}
 
 	let state;
 	let from = 'collect';
 	if (resuming) {
-		state = { ...previous, phase: 'running', halt: null };
+		state = { ...previous, phase: 'running', halt: null, resumedFrom: recovery.from };
 		from = recovery.from;
 		console.log(`前の実行（${previous.runId}）を続きから: ${recovery.reason}`);
 		if (from === 'finish') {
@@ -309,8 +341,8 @@ async function startRun() {
 	} else {
 		const ws = setupWorktree(wt, base.sha);
 		if (!ws.ok) {
-			notify(`[variant-watch] 作業場所を用意できない: ${ws.error}`, { dryRun });
-			releaseLock(lockPath(), { kind: 'auto' });
+			notify(`[variant-watch] 作業場所を用意できない: ${safeError(ws.error)}`, { dryRun });
+			release();
 			return 1;
 		}
 		const reset = resetWorktree(wt, base.sha);
@@ -330,25 +362,30 @@ async function startRun() {
 			targets: [],
 		};
 	}
-	const { resolved, failed: resolveFailed } = resolvePrevious(history, { dryRun });
+	const prev = resolvePrevious(history, { dryRun });
 	save(state);
 	try {
 		const failAfter = process.env.MISSRIRICA_VW_FAIL_AFTER ?? null;
 		state = await runStages(state, stageImpl({ history, dryRun, tryBuild, storeVersions: state.storeVersions }), { from, save, failAfter });
 	} catch (err) {
-		const latest = loadState(statePath()) ?? state;
-		const afterPush = (latest.completed ?? []).includes('push');
-		const msg = `[variant-watch] ${latest.runId}: ${latest.stage} で失敗: ${err?.message ?? err}${afterPush ? '\n（fork への push の後なので、次の実行で続きから進める）' : '\n（push の前なので作業場所を戻した）'}`;
-		writeReport(latest, msg);
-		notify(msg, { dryRun });
-		if (!afterPush) {
-			rollback(latest, 'push の前で失敗した');
-			saveState(statePath(), { ...latest, phase: 'aborted', error: String(err?.message ?? err) });
-		}
-		releaseLock(lockPath(), { kind: 'auto' });
-		return 1;
+		return failedStage(err, state);
 	}
-	return (await afterStages(state, { history, resolved, resolveFailed })).code;
+	return (await afterStages(state, { history, resolved: prev.resolved, gaveUp: prev.gaveUp, keep: prev.keep })).code;
+}
+
+/** 段の途中の失敗。push の前なら作業場所を戻し、後なら state を残して次の実行で続きから進める */
+function failedStage(err, state) {
+	const latest = loadState(statePath()) ?? state;
+	const afterPush = (latest.completed ?? []).includes('push') || (latest.targets ?? []).some((t) => t.status === 'pushed');
+	const msg = `[variant-watch] ${latest.runId}: ${latest.stage} で失敗: ${safeError(err?.message ?? err, 500)}${afterPush ? '\n（fork への push の後なので、次の実行で続きから進める）' : '\n（push の前なので作業場所を戻した）'}`;
+	writeReport(latest, msg);
+	notify(msg, { dryRun: latest.dryRun });
+	if (!afterPush) {
+		rollback(latest, 'push の前で失敗した');
+		saveState(statePath(), { ...latest, phase: 'aborted', error: safeError(err?.message ?? err, 500) });
+	}
+	releaseLock(lockPath(), { kind: 'auto' });
+	return 1;
 }
 
 async function continueRun({ skipFlavor = null, reason = null } = {}) {
@@ -376,6 +413,7 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 	} else {
 		const { files, withMarkers } = conflictState(misskey);
 		if (withMarkers.length > 0) {
+			// 衝突の途中を守るため鍵は持ったままにする（pid が止まった鍵になり、もう一度の continue が引き継ぐ）
 			console.error(`まだ衝突の印が残っている: ${withMarkers.join(', ')}`);
 			return 3;
 		}
@@ -392,17 +430,7 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 	try {
 		result = await runStages(next, stageImpl({ history, dryRun: next.dryRun, tryBuild: next.tryBuild, storeVersions: next.storeVersions }), { from: 'build', save });
 	} catch (err) {
-		const latest = loadState(statePath()) ?? next;
-		const afterPush = (latest.completed ?? []).includes('push');
-		const msg = `[variant-watch] ${latest.runId}: ${latest.stage} で失敗: ${err?.message ?? err}`;
-		writeReport(latest, msg);
-		notify(msg, { dryRun: latest.dryRun });
-		if (!afterPush) {
-			rollback(latest, 'push の前で失敗した');
-			saveState(statePath(), { ...latest, phase: 'aborted' });
-		}
-		releaseLock(lockPath(), { kind: 'auto' });
-		return 1;
+		return failedStage(err, next);
 	}
 	return (await afterStages(result, { history })).code;
 }
@@ -413,7 +441,7 @@ function abortRun() {
 		console.log('取りやめる実行は無い');
 		return 0;
 	}
-	if ((state.completed ?? []).includes('push')) {
+	if ((state.completed ?? []).includes('push') || (state.targets ?? []).some((t) => t.status === 'pushed')) {
 		console.error('fork への push の後なので取りやめない（run で続きから進める）');
 		return 1;
 	}
@@ -439,7 +467,8 @@ function status() {
 		console.log(`state: ${st.runId}（${st.phase}、段 ${st.stage}、済み ${(st.completed ?? []).join(' → ') || 'なし'}${st.dryRun ? '、試し' : ''}）→ 次: ${JSON.stringify(decideRecovery(st))}`);
 		for (const t of st.targets ?? []) console.log(`  ${t.status.padEnd(18)} ${t.kind} ${t.flavor ?? '-'} ${t.targetVersion ?? ''}${t.note ? ` — ${t.note}` : ''}`);
 	}
-	console.log(`前回の実行: ${h.lastRunAt ?? 'なし'}、解決待ちの issue ${(h.pendingResolve ?? []).length} 件、見送りの記録 ${Object.keys(h.skips ?? {}).length} 件`);
+	console.log(`前回の実行: ${h.lastRunAt ?? 'なし'}、解決待ちの issue ${(h.pendingResolve ?? []).length} 件、持ち越し（見送り・確認待ち・失敗・次の実行へ） ${Object.keys(h.unfinished ?? {}).length} 件`);
+	for (const [id, u] of Object.entries(h.unfinished ?? {})) console.log(`  ${id}: ${u.status}（${u.count} 回）${u.note ? ` — ${u.note}` : ''}`);
 	console.log(`作業場所: ${wt}${existsSync(join(wt, '.git')) ? '' : '（まだ無い）'}、ログ: ${st?.runId != null ? logsDir(st.runId) : '-'}`);
 	return 0;
 }
@@ -462,7 +491,7 @@ function lockCommand() {
 }
 
 function preflightOnly() {
-	const pkgVersion = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
+	const pkgVersion = pkgVersionAt(base20().sha);
 	const cfg = fetchUpdaterConfig(repoRoot, pkgVersion);
 	const natives = storeNatives(cfg.config, pkgVersion);
 	const checks = runPreflight({ wt, native: natives[0] });

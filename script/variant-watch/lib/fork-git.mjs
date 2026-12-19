@@ -80,21 +80,28 @@ export function ensureForkRemote(dir, { name, url, branch }) {
 
 /**
  * 旧統合ブランチ（origin/ririca-main-<flavor>）の「Version updated to:」より後の手直しコミット（古い順）。
- * 無ければ空（本家のタグ・新しい fork・手直しの無い variant）
+ * 旧統合ブランチが無ければ空（本家のタグ・新しい fork）。旧統合ブランチがあるのに印が見つからなければ ok: false
+ * （手直しを積み直せるか分からないので確認が必要。コードレビュー H4）
+ * @returns {{ ok: true, fixes: Array<{ sha: string, subject: string }>, hadBranch: boolean } | { ok: false, error: string }}
  */
 export function handFixCommits(dir, flavor) {
 	const ref = `refs/remotes/origin/ririca-main-${flavor}`;
-	if (gitLine(dir, ['rev-parse', '--verify', '--quiet', ref]) == null) return [];
+	if (gitLine(dir, ['rev-parse', '--verify', '--quiet', ref]) == null) return { ok: true, fixes: [], hadBranch: false };
 	const log = git(dir, ['log', '--format=%H%x09%s', '-n', '60', ref]);
 	const lines = log.stdout.trim().split('\n').filter(Boolean);
+	return findHandFixes(lines);
+}
+
+/** git log の行（新しい順、「<sha>\t<件名>」）から手直しを取り出す（純関数） */
+export function findHandFixes(lines) {
 	const fixes = [];
 	for (const line of lines) {
 		const [sha, ...rest] = line.split('\t');
 		const subject = rest.join('\t');
-		if (subject.startsWith('Version updated to:')) return fixes.reverse();
+		if (subject.startsWith('Version updated to:')) return { ok: true, fixes: fixes.reverse(), hadBranch: true };
 		fixes.push({ sha, subject });
 	}
-	return []; // 「Version updated to:」が見つからない（形が違う）なら積み直さない
+	return { ok: false, error: '前の統合ブランチに「Version updated to:」の印が見つからない（直近 60 件）。手直しを積み直せるか分からない' };
 }
 
 /** 衝突しているファイルと、衝突の印が残っているか */
@@ -134,20 +141,43 @@ export function replayHandFixes(dir, fixes) {
 	return { ok: true };
 }
 
-/** fork へ push する（統合ブランチは force。base-<flavor> は fork の base のときだけ） */
-export function pushFork(dir, { flavor, branch, baseSha, pushBase }) {
-	const refspecs = [`+${branch}:refs/heads/ririca-main-${flavor}`];
-	if (pushBase && baseSha != null) refspecs.push(`+${baseSha}:refs/heads/base-${flavor}`);
-	const r = git(dir, ['push', '--porcelain', 'origin', ...refspecs], { timeoutMs: 15 * 60_000 });
+/**
+ * fork へ push する。統合ブランチ・base-<flavor> とも、作り始めたときに読んだ origin の位置（leases。無かったものは空文字）から
+ * 動いていないときだけ置き換える（--force-with-lease。コードレビュー H3）
+ * @param {string} dir
+ * @param {{ flavor: string, branch: string, baseSha: string | null, pushBase: boolean, leases: { main: string, base: string } }} opts
+ */
+export function pushFork(dir, { flavor, branch, baseSha, pushBase, leases }) {
+	if (leases == null) return { ok: false, error: '作り始めたときの origin の位置（leases）が記録されていない' };
+	const refspecs = [`${branch}:refs/heads/ririca-main-${flavor}`];
+	const leaseArgs = [`--force-with-lease=refs/heads/ririca-main-${flavor}:${leases.main ?? ''}`];
+	if (pushBase && baseSha != null) {
+		refspecs.push(`${baseSha}:refs/heads/base-${flavor}`);
+		leaseArgs.push(`--force-with-lease=refs/heads/base-${flavor}:${leases.base ?? ''}`);
+	}
+	const r = git(dir, ['push', '--porcelain', ...leaseArgs, 'origin', ...refspecs], { timeoutMs: 15 * 60_000 });
 	if (r.ok) return { ok: true };
 	const text = `${r.stderr}\n${r.stdout}`;
 	if (/GH013|push protection|secret/i.test(text)) return { ok: false, pushProtection: true, error: 'GitHub のプッシュ保護に止められた（履歴に秘密の値を含むコミットがある）' };
+	if (/stale info|\[rejected\]/i.test(text)) return { ok: false, leaseFailed: true, error: `fork の ririca-main-${flavor}（または base-${flavor}）が、作っているあいだに別の手で更新された` };
 	return { ok: false, error: text.trim().split('\n').slice(-3).join(' ') };
 }
 
-/** いつもの misskey/ の ririca-main-<flavor> を、どこでもチェックアウトされていなければ新しい統合に合わせる */
-export function updateLocalBranch(mainDir, flavor, sha) {
-	const r = git(mainDir, ['branch', '-f', `ririca-main-${flavor}`, sha]);
+/** origin の ririca-main-<flavor>・base-<flavor> の今の位置（無ければ空文字）。push の lease に使う */
+export function readLeases(dir, flavor) {
+	const at = (name) => gitLine(dir, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${name}`]) ?? '';
+	return { main: at(`ririca-main-${flavor}`), base: at(`base-${flavor}`) };
+}
+
+/**
+ * いつもの misskey/ の ririca-main-<flavor> を新しい統合に合わせる。手元のブランチが origin の前の位置（oldSha）と同じときだけ動かす
+ * （手元だけのコミットを消さない。コードレビュー M7）。手元に無ければ作る
+ */
+export function updateLocalBranch(mainDir, flavor, sha, oldSha) {
+	const name = `ririca-main-${flavor}`;
+	const local = gitLine(mainDir, ['rev-parse', '--verify', '--quiet', `refs/heads/${name}`]);
+	if (local != null && local !== oldSha) return { ok: false, error: `手元の ${name}（${local.slice(0, 10)}）が fork の前の位置と違うので動かさない` };
+	const r = git(mainDir, ['branch', '-f', name, sha]);
 	return r.ok ? { ok: true } : { ok: false, error: r.stderr.trim().split('\n')[0] };
 }
 

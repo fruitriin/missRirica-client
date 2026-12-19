@@ -15,6 +15,8 @@
 //   push の後                                     → 続きから（commit → publish → check → report）
 //   commit の後、publish の前                     → 続きから publish
 //   publish の後                                   → check と報告・後始末だけ
+//   push の段の途中（fork へ push 済みの variant がある）→ push の段から続ける（コードレビュー M1。push 済みのものは飛ばす）
+//   配信待ち（phase: held）                       → resumeFrom の段から続ける（OTA の版名がシェルの更新になった・/check が NG。コードレビュー M3・M4）
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -33,11 +35,15 @@ export function completed(state, stage) {
 export function decideRecovery(state) {
 	if (state == null || state.phase === 'done' || state.phase === 'aborted') return { action: 'fresh' };
 	if (state.dryRun === true) return { action: 'rollback', reason: '試しの実行（--dry-run）の作業場所を戻す' };
+	if (state.phase === 'held' && STAGES.includes(state.resumeFrom)) {
+		return { action: 'resume', from: state.resumeFrom, reason: `配信待ち（${state.heldReason ?? '理由不明'}）。${state.resumeFrom} からやり直す`, held: true };
+	}
 	if (completed(state, 'report')) return { action: 'resume', from: 'finish', reason: '報告まで済んでいる。後始末だけ行う' };
 	if (completed(state, 'check')) return { action: 'resume', from: 'report', reason: '/check まで済んでいる。報告と後始末を行う' };
 	if (completed(state, 'publish')) return { action: 'resume', from: 'check', reason: 'OTA を配った後で落ちた。/check で確かめ、報告と後始末を行う' };
 	if (completed(state, 'commit')) return { action: 'resume', from: 'publish', reason: '2.0 へのコミットの後、OTA の前で落ちた。続きから OTA を出す' };
 	if (completed(state, 'push')) return { action: 'resume', from: 'commit', reason: 'fork への push の後で落ちた。続きから（コミット → OTA）' };
+	if ((state.targets ?? []).some((t) => t.status === 'pushed')) return { action: 'resume', from: 'push', reason: 'fork への push の途中で落ちた。push の段から続ける（push 済みのものは飛ばす）' };
 	const waiting = (state.targets ?? []).find((t) => t.status === 'conflict');
 	if (waiting != null && state.phase === 'awaiting-conflict') return { action: 'await-conflict', flavor: waiting.flavor };
 	return { action: 'rollback', reason: `push より前（${state.stage ?? '不明'}）で止まった。作業場所を戻して最初からやり直す` };

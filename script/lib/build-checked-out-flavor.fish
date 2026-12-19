@@ -27,6 +27,13 @@ cd $root/misskey; or exit 1
 printf 'verify-deps-before-run=false\nstrict-dep-builds=false\n' > .npmrc
 fish $root/script/pnpm-compat-fixups.sh
 env $node_env CI=true pnpm install --frozen-lockfile; or begin
+    # RIRICA_STRICT_INSTALL=1（variant-watch が fork のソースを作るとき。Plan 0010）: lockfile どおりに入らなければ、
+    # --dangerously-allow-all-builds で再試行せず終了コード 4 で止める（fork の依存を確かめずに入れない）
+    if test "$RIRICA_STRICT_INSTALL" = "1"
+        rm -f .npmrc
+        echo "[$flavor] frozen-lockfile の install に失敗しました（RIRICA_STRICT_INSTALL=1 なので再試行しません）。" >&2
+        exit 4
+    end
     echo "[$flavor] frozen-lockfile で失敗。--no-frozen-lockfile で再試行します。" >&2
     env $node_env CI=true pnpm install --no-frozen-lockfile --dangerously-allow-all-builds; or echo "[$flavor] install が非ゼロ終了（続行して build で判定）" >&2
 end

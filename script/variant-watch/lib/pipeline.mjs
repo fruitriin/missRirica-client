@@ -5,10 +5,12 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyServer, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
 import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag } from './data-ops.mjs';
-import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, handFixCommits, pushFork, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
+import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, handFixCommits, pushFork, readLeases, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
 import { INTEGRATION_BRANCH_PREFIX, SENTRY_RELEASE_PREFIX, logsDir } from './paths.mjs';
 import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
 import { routingChanges } from './rules-impact.mjs';
+import { safeError, safeText } from './text.mjs';
+import { judgeBuildTrust, riskyItemsOf, upstreamTagRef } from './trust.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
@@ -67,6 +69,15 @@ export async function collect(state, { history, since = null }) {
 			hostIssues.set(host, entry);
 		}
 	}
+	// 前の実行で終わらなかったもの（見送り・確認待ち・失敗・次の実行へ）も、新しいイベントが無くても候補に戻す（コードレビュー M2）
+	for (const u of Object.values(history.unfinished ?? {})) {
+		for (const host of (u.hosts ?? []).slice(0, LIMITS.hostsPerIssue)) {
+			const entry = hostIssues.get(host) ?? { host, issues: [], reported: [] };
+			for (const issue of u.issues ?? []) if (!entry.issues.includes(issue)) entry.issues.push(issue);
+			if (entry.reported.length === 0) entry.reported.push(u.version ?? null);
+			hostIssues.set(host, entry);
+		}
+	}
 	const servers = await mapLimit([...hostIssues.values()], 6, async (h) => ({ ...(await fetchServerInfo(h.host)), issues: h.issues, reportedVersion: h.reported[0] }));
 
 	const rulesTable = readJson(join(wt, 'script', 'variant-rules.json'));
@@ -80,7 +91,7 @@ export async function collect(state, { history, since = null }) {
 	const plan = planTargets(classified);
 
 	const remoteNames = new Set(remotes(join(wt, 'misskey')).keys());
-	const skips = history.skips ?? {};
+	const unfinished = history.unfinished ?? {};
 	let order = 0;
 	const targets = plan.targets.map((t) => {
 		const id = `${t.kind}:${t.flavor ?? t.servers[0]?.host}`;
@@ -96,7 +107,7 @@ export async function collect(state, { history, since = null }) {
 			repositoryRule: t.repositoryRule,
 			reason: t.servers[0]?.reason ?? '',
 			status: 'planned',
-			previousSkips: skips[id]?.count ?? 0,
+			previousSkips: unfinished[id]?.count ?? 0,
 			order: order++,
 		};
 		if (t.needsConfirmation != null) return { ...out, status: 'needs-confirmation', note: t.needsConfirmation };
@@ -140,15 +151,50 @@ function licenseIsAgpl(dir, sha) {
 	return false;
 }
 
+/**
+ * fork のソースの「依存・ビルドの入口」の変更を確かめる（コードレビュー C1）。
+ * 新しい fork（C）は本家に対して 1 つでも変えていれば確認が必要。既知の variant（A）は前回のビルドの base（origin/base-<flavor>）から増えたら確認が必要
+ */
+function buildTrust(misskey, state, target, sha) {
+	const calendar = (v) => splitCalendarVersion(variantBaseVersion(v ?? '') ?? '')?.base ?? null;
+	const nextRef = ensureUpstreamTag(misskey, calendar(target.targetVersion));
+	const next = riskyItemsOf(misskey, sha, nextRef);
+	if (!next.ok) return { ok: false, note: `依存・ビルドの入口の変更を確かめられない（${next.error}）`, items: [] };
+	if (target.kind === 'C') return judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [] });
+	const prevSha = gitLine(misskey, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/base-${target.flavor}^{commit}`]);
+	if (prevSha == null) {
+		const j = judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [] });
+		return j.ok ? j : { ...j, note: `前回のビルドの base（origin/base-${target.flavor}）が無いので比べられない。${j.note}` };
+	}
+	if (prevSha === sha) return { ok: true, items: next.items };
+	const prev = riskyItemsOf(misskey, prevSha, ensureUpstreamTag(misskey, calendar(state.catalog?.[target.flavor])) ?? nextRef);
+	if (!prev.ok) return { ok: false, note: `前回のビルドの base と比べられない（${prev.error}）`, items: [] };
+	return judgeBuildTrust({ isNewFork: false, nextItems: next.items, prevItems: prev.items });
+}
+
+/** 本家のタグを手元に用意して ref を返す（無ければ null。riskyItemsOf は upstream/develop との共通の祖先で比べる） */
+function ensureUpstreamTag(dir, tag) {
+	if (tag == null || !/^\d{4}\.\d{1,2}\.\d+$/.test(tag)) return null;
+	const have = upstreamTagRef(dir, tag);
+	if (have != null) return have;
+	git(dir, ['fetch', '--no-tags', 'upstream', `refs/tags/${tag}:refs/tags/${tag}`], { timeoutMs: 5 * 60_000 });
+	return upstreamTagRef(dir, tag);
+}
+
 /** 統合 → 手直しの積み直し → ビルド（staging へ）。衝突は halt で止める */
 export async function build(state) {
 	let current = state;
 	const wt = current.wt;
 	const misskey = join(wt, 'misskey');
 	// 成果物を本体の frontends/ に書かないための前提（worktree の 2.0 が RIRICA_FRONTENDS_DIR を扱える版か）
-	for (const rel of ['script/lib/archive-flavor-output.mjs', 'script/build-shell.mjs']) {
-		if (!readFileSync(join(wt, rel), 'utf-8').includes('RIRICA_FRONTENDS_DIR')) {
-			throw new Error(`worktree の ${rel} が RIRICA_FRONTENDS_DIR を扱わない（2.0 が古い）。作った variant が本体の frontends/ に入ってしまうので作らない`);
+	// fork のソースを --dangerously-allow-all-builds で入れ直さないための前提（build-checked-out-flavor.fish が RIRICA_STRICT_INSTALL を扱う版か）
+	for (const [rel, word, why] of [
+		['script/lib/archive-flavor-output.mjs', 'RIRICA_FRONTENDS_DIR', '作った variant が本体の frontends/ に入ってしまう'],
+		['script/build-shell.mjs', 'RIRICA_FRONTENDS_DIR', '作った variant が本体の frontends/ に入ってしまう'],
+		['script/lib/build-checked-out-flavor.fish', 'RIRICA_STRICT_INSTALL', 'fork の依存を確かめずに入れてしまう'],
+	]) {
+		if (!readFileSync(join(wt, rel), 'utf-8').includes(word)) {
+			throw new Error(`worktree の ${rel} が ${word} を扱わない（2.0 が古い）。${why}ので作らない`);
 		}
 	}
 	for (const target of current.targets) {
@@ -185,6 +231,18 @@ export async function build(state) {
 			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `ライセンスが AGPL と確かめられない（${base} の LICENSE）` });
 			continue;
 		}
+		// fork のソースが依存・ビルドの入口を変えていないか（ビルドの信頼境界。コードレビュー C1）
+		const forkSource = info.kind !== 'upstream-tag';
+		if (forkSource) {
+			const trust = buildTrust(misskey, current, target, fetched.sha);
+			if (!trust.ok) {
+				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: trust.note });
+				continue;
+			}
+			current = patchTarget(current, target.id, { buildEntryItems: trust.items.length });
+		}
+		// push の lease（作り始めた今の origin の位置。fetchForIntegration が origin を取ってきた直後に読む）
+		const leases = readLeases(misskey, flavor);
 
 		// 統合（入力を待たない。衝突なら終了コード 3）
 		const logPath = join(logsDir(current.runId), `${flavor}.log`);
@@ -205,7 +263,12 @@ export async function build(state) {
 		}
 
 		// 手直しコミットの積み直し（旧 ririca-main-<flavor> の「Version updated to:」より後）
-		const fixes = target.kind === 'A' ? handFixCommits(misskey, flavor) : [];
+		const found = target.kind === 'A' ? handFixCommits(misskey, flavor) : { ok: true, fixes: [] };
+		if (!found.ok) {
+			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: found.error });
+			continue;
+		}
+		const fixes = found.fixes;
 		const replay = replayHandFixes(misskey, fixes);
 		if (!replay.ok && replay.conflict) {
 			log(current, `build: ${flavor} の手直し ${replay.commit.sha.slice(0, 10)} の積み直しで衝突`);
@@ -219,13 +282,18 @@ export async function build(state) {
 		// ビルド（成果物は staging へ。本体の frontends/ には入れない）
 		const staging = stagingDir(current.runId);
 		mkdirSync(staging, { recursive: true });
+		// fork のソースは lockfile どおりにしか入れない（--dangerously-allow-all-builds で再試行しない。終了コード 4）
 		const built = await runLogged('fish', ['script/lib/build-checked-out-flavor.fish', flavor], {
 			cwd: wt,
 			logPath,
-			env: { RIRICA_FRONTENDS_DIR: staging },
+			env: { RIRICA_FRONTENDS_DIR: staging, ...(forkSource ? { RIRICA_STRICT_INSTALL: '1' } : {}) },
 			timeoutMs: 60 * 60_000,
 		});
 		const metaPath = join(staging, flavor, 'meta.json');
+		if (built.status === 4) {
+			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: 'frozen-lockfile の install に失敗した（fork の lockfile が package.json と合わない）。依存を確かめてから手で作る', logTail: tailOf(logPath, 10) });
+			continue;
+		}
 		if (built.status !== 0 || !existsSync(metaPath)) {
 			current = patchTarget(current, target.id, { status: 'failed', note: `ビルドに失敗（終了コード ${built.status}）`, logTail: tailOf(logPath, 20) });
 			continue;
@@ -237,8 +305,10 @@ export async function build(state) {
 			base,
 			pushBase,
 			baseSha: fetched.sha,
+			leases,
 			integrationSha: gitLine(misskey, ['rev-parse', integrationBranch(flavor)]),
 			handFixes: fixes.map((f) => f.subject),
+			hadOldBranch: found.hadBranch === true,
 			buildMinutes: Math.round(built.ms / 60_000),
 		});
 		log(current, `build: ${flavor} → ${builtVersion}（${Math.round(built.ms / 60_000)} 分）`);
@@ -291,12 +361,19 @@ export async function verify(state) {
 		const m = builtMatchesServer(t.builtVersion, t.targetVersion);
 		current = patchTarget(current, t.id, m.ok ? { versionNote: m.note ?? null } : { status: 'needs-confirmation', note: m.note });
 	}
-	// 2. 規則を足すもの（C・B）の影響。足す前と後で、ほかのサーバーの振り分けが変わらないか
+	// 2. 規則・variant を足すもの（C・B）の影響。足す前と後で、ほかのサーバーの振り分け（近い版への落ち方を含む）が変わらないか
+	//    （コードレビュー M6。本家のタグ B も、近い版の候補が増えるので比べる）
 	const rulesPath = join(wt, 'script', 'variant-rules.json');
 	const flavorsPath = join(wt, 'script', 'flavors.json');
 	const before = readJson(rulesPath);
 	const names = readJson(flavorsPath).flavors.map((f) => f.flavor);
-	const withRules = current.targets.filter((t) => t.status === 'built' && t.kind === 'C');
+	// 既定（取れないときの代わり）は script/bundled-variants.json の default で固定する。無ければ build-shell が本家の最新を既定にするので、
+	// 本家のタグを足すと既定が変わる。既定は自動では変えない
+	const bundledDefault = readJson(join(wt, 'script', 'bundled-variants.json')).default ?? null;
+	for (const t of current.targets.filter((x) => x.status === 'built' && x.kind === 'B' && bundledDefault == null)) {
+		current = patchTarget(current, t.id, { status: 'needs-confirmation', note: 'script/bundled-variants.json に default が無いので、本家のタグを足すと既定の variant が変わる。既定を決めてから足す' });
+	}
+	const withRules = current.targets.filter((t) => t.status === 'built' && (t.kind === 'C' || t.kind === 'B'));
 	if (withRules.length > 0) {
 		const servers = [...(current.classified ?? []).filter((c) => c.version != null), ...(await labelServers(before))];
 		for (const t of withRules) {
@@ -304,9 +381,11 @@ export async function verify(state) {
 			for (const op of opsForTarget(t).filter((o) => o.file === 'script/variant-rules.json')) text = applyOpToText(text, op).text;
 			const after = JSON.parse(text);
 			const intended = Object.fromEntries(t.servers.map((s) => [s.host, t.flavor]));
-			const changes = routingChanges({ before, after, names: [...names, t.flavor], servers, intended });
+			const changes = t.kind === 'B'
+				? routingChanges({ before, after, names, namesAfter: [...names, t.flavor], servers, intended })
+				: routingChanges({ before, after, names: [...names, t.flavor], servers, intended });
 			if (changes.length > 0) {
-				current = patchTarget(current, t.id, { status: 'needs-confirmation', note: `足す規則で、ほかのサーバーの振り分けが変わる: ${changes.map((c) => `${c.host} ${c.before}→${c.after}`).join('、')}` });
+				current = patchTarget(current, t.id, { status: 'needs-confirmation', note: `${t.kind === 'B' ? '本家のタグを足すと' : '足す規則で'}、ほかのサーバーの振り分けが変わる: ${changes.slice(0, 8).map((c) => `${safeText(c.host, 60)} ${c.before}→${c.after}`).join('、')}${changes.length > 8 ? ` ほか ${changes.length - 8} 件` : ''}` });
 			}
 		}
 	}
@@ -363,13 +442,20 @@ export async function verify(state) {
 export async function push(state) {
 	let current = state;
 	const misskey = join(current.wt, 'misskey');
+	git(misskey, ['fetch', '--no-tags', 'origin'], { timeoutMs: 10 * 60_000 });
 	for (const t of current.targets.filter((x) => x.status === 'verified')) {
-		const r = pushFork(misskey, { flavor: t.flavor, branch: integrationBranch(t.flavor), baseSha: t.baseSha, pushBase: t.pushBase });
-		if (!r.ok) {
-			current = patchTarget(current, t.id, { status: r.pushProtection ? 'needs-confirmation' : 'failed', note: `fork への push: ${r.error}` });
+		// 前の実行が push したあと記録する前に落ちた: origin がもう新しい統合を指していれば push 済みとして扱う
+		const now = readLeases(misskey, t.flavor);
+		if (now.main === t.integrationSha && (!t.pushBase || now.base === t.baseSha)) {
+			current = patchTarget(current, t.id, { status: 'pushed', localBranch: '前の実行で push 済み' });
 			continue;
 		}
-		const local = updateLocalBranch(mainMisskey(), t.flavor, t.integrationSha);
+		const r = pushFork(misskey, { flavor: t.flavor, branch: integrationBranch(t.flavor), baseSha: t.baseSha, pushBase: t.pushBase, leases: t.leases });
+		if (!r.ok) {
+			current = patchTarget(current, t.id, { status: r.pushProtection || r.leaseFailed ? 'needs-confirmation' : 'failed', note: `fork への push: ${safeError(r.error)}` });
+			continue;
+		}
+		const local = updateLocalBranch(mainMisskey(), t.flavor, t.integrationSha, t.leases?.main ?? '');
 		current = patchTarget(current, t.id, { status: 'pushed', localBranch: local.ok ? 'updated' : `更新せず（${local.error}）` });
 		log(current, `push: ririca-main-${t.flavor} を fork へ`);
 	}
@@ -389,29 +475,42 @@ export async function push(state) {
 
 function commitMessage(state) {
 	const pushed = state.targets.filter((t) => t.status === 'pushed');
-	const lines = pushed.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${t.targetVersion}、${t.servers.map((s) => s.host).join('・')}）`);
-	const ignores = (state.globalOps ?? []).map((o) => `- 除外: ${o.value.host ?? o.value.repository}（${o.value.reason}）`);
+	// サーバー由来の文字列（版・host・理由）は整えてから載せる（コードレビュー L3）
+	const lines = pushed.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}、${t.servers.map((s) => safeText(s.host, 80)).join('・')}）`);
+	const ignores = (state.globalOps ?? []).map((o) => `- 除外: ${safeText(o.value.host ?? o.value.repository, 120)}（${safeText(o.value.reason, 120)}）`);
 	return `[script] variant-watch: フォーク・バージョンの追加と除外（${state.runId}）\n\n${[...lines, ...ignores].join('\n')}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
 }
 
 /** worktree のコミットを origin の 2.0 に push する（早送りだけ。force しない） */
 function pushTo20(state, sha) {
 	const r = git(state.wt, ['push', '--porcelain', 'origin', `${sha}:refs/heads/2.0`], { timeoutMs: 5 * 60_000 });
-	if (!r.ok) return { ok: false, error: r.stderr.trim().split('\n').slice(-2).join(' ') };
+	if (!r.ok) return { ok: false, error: safeError(r.stderr.trim().split('\n').slice(-2).join(' ')) };
 	return { ok: true };
 }
 
-function fastForwardMain(mainRoot, sha) {
+/**
+ * いつものチェックアウトの 2.0 を、push したコミット（origin/2.0 の上）へ早送りする（コードレビュー H1）。
+ * いつものチェックアウトが 2.0 で、手元の 2.0 が早送りできる（origin より後ろ）、作業ツリーが綺麗、のときだけ動かす。
+ * 手元の 2.0 が origin より先・分かれている、2.0 以外をチェックアウトしている、作業ツリーに変更があるときは動かさない
+ */
+export function fastForwardMain(mainRoot, sha) {
+	const local = gitLine(mainRoot, ['rev-parse', '--verify', '--quiet', 'refs/heads/2.0']);
+	if (local === sha) return 'もう揃っている';
+	if (local != null && !git(mainRoot, ['merge-base', '--is-ancestor', local, sha]).ok) {
+		return '手元の 2.0 が origin/2.0 より先に進んでいる（または分かれている）ので揃えない。手元の 2.0 を origin/2.0 に揃えたら取り込める';
+	}
 	const head = gitLine(mainRoot, ['symbolic-ref', '-q', 'HEAD']);
 	if (head === 'refs/heads/2.0') {
+		const dirty = git(mainRoot, ['status', '--porcelain', '--untracked-files=no', '--ignore-submodules=all']);
+		if (!dirty.ok || dirty.stdout.trim() !== '') return 'いつものチェックアウトに変更があるので揃えない。変更を片付けてから git merge --ff-only origin/2.0 で取り込める';
 		const r = git(mainRoot, ['merge', '--ff-only', sha]);
-		return r.ok ? '早送りした' : `早送りできない（${r.stderr.trim().split('\n')[0]}）。いつものセッションで git merge --ff-only origin/2.0 を実行する`;
+		return r.ok ? '早送りした' : `早送りできない（${safeError(r.stderr.trim().split('\n')[0])}）。git merge --ff-only origin/2.0 で取り込める`;
 	}
-	const r = git(mainRoot, ['fetch', '.', `${sha}:refs/heads/2.0`]);
-	return r.ok ? '早送りした（チェックアウトしていないブランチ）' : `早送りできない（${r.stderr.trim().split('\n')[0]}）`;
+	const where = head == null ? 'detached HEAD' : head.replace('refs/heads/', '');
+	return `いつものチェックアウトが 2.0 ではない（${where}）ので揃えない。2.0 に戻ったら git merge --ff-only origin/2.0 で取り込める`;
 }
 
-/** 変えたファイルをコミットして push する（2.0 が進んでいれば、その上にデータを当て直す） */
+/** 変えたファイルをコミットして push する（土台は常に origin/2.0。進んでいれば、その上にデータを当て直す） */
 async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 	const wt = state.wt;
 	for (let attempt = 1; attempt <= 3; attempt++) {
@@ -427,7 +526,7 @@ async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 			applyOps(wt, ops); // 何度当ててもよい（落ちた実行の続きで worktree が戻っていても、データを当て直す）
 		}
 		const files = filesFn();
-		if (files.length === 0) return { ok: true, sha: base.sha, nothing: true };
+		if (files.length === 0) return { ok: true, sha: base.sha, nothing: true, local: base.local };
 		if (ops != null) {
 			const test = run('npm', ['test'], { cwd: wt, timeoutMs: 15 * 60_000 });
 			const lint = run('npm', ['run', 'lint'], { cwd: wt, timeoutMs: 10 * 60_000 });
@@ -438,30 +537,31 @@ async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 		const commit = git(wt, ['commit', '-m', message, '--', ...files]);
 		if (!commit.ok) return { ok: false, error: `${label}: commit に失敗 ${commit.stderr.trim()}` };
 		const sha = gitLine(wt, ['rev-parse', 'HEAD']);
-		// いつものチェックアウトの 2.0 が origin より先に進んでいる（未 push のコミットがある）と、それも一緒に push される。報告に数を残す
-		const carried = Number(gitLine(wt, ['rev-list', '--count', `refs/remotes/origin/2.0..${sha}`]) ?? 1) - 1;
 		const pushed = pushTo20(state, sha);
-		if (pushed.ok) return { ok: true, sha, carried };
+		if (pushed.ok) return { ok: true, sha, local: base.local };
 		if (attempt === 3) return { ok: false, error: `${label}: 2.0 への push に 3 回失敗 ${pushed.error}` };
 	}
 	return { ok: false, error: '到達しない' };
 }
 
-export async function commit(state, { mainRoot }) {
+export async function commit(state, { mainRoot, save = () => {} }) {
 	const pushed = state.targets.filter((t) => t.status === 'pushed');
 	if (pushed.length === 0 && (state.globalOps ?? []).length === 0) {
 		const base = base20();
 		if (base.sha != null) resetWorktree(state.wt, base.sha);
 		return { ...state, commitResult: { nothing: true } };
 	}
+	// コミットを始めた印（push したあと記録する前に落ちると、続きの実行では「変更なし」になる。そのときも早送りを試す。コードレビュー L2）
+	const started = state.commitStarted === true;
+	save({ ...state, commitStarted: true });
 	const ops = state.ops ?? [];
 	const opFiles = [...new Set(ops.map((o) => o.file))];
 	const files = () => changedTracked(state.wt).filter((f) => opFiles.includes(f));
 	const res = await commitAndPush(state, { ops, files, message: commitMessage(state), label: 'データのコミット' });
 	if (!res.ok) throw new Error(res.error);
-	const ff = res.nothing ? '変更なし' : fastForwardMain(mainRoot, res.sha);
-	log(state, `commit: ${res.nothing ? '変更なし' : res.sha.slice(0, 10)}（いつものチェックアウト: ${ff}）`);
-	return { ...state, commitResult: { sha: res.sha, nothing: res.nothing === true, fastForward: ff, carried: res.carried ?? 0 } };
+	const ff = res.nothing && !started ? '変更なし' : fastForwardMain(mainRoot, res.sha);
+	log(state, `commit: ${res.nothing ? `変更なし${started ? '（前の実行で push 済みとみなす）' : ''}` : res.sha.slice(0, 10)}（いつものチェックアウト: ${ff}）`);
+	return { ...state, commitStarted: true, commitResult: { sha: res.sha, nothing: res.nothing === true, resumed: res.nothing === true && started, fastForward: ff, local: res.local } };
 }
 
 /** script/・test/ の変わったファイル（git status。名前に空白や日本語を含むものは扱わない＝データのファイルだけを見る） */
@@ -484,50 +584,114 @@ export function isShellUpdate(version) {
 	return m != null && m[2] === '0';
 }
 
-export async function publish(state) {
-	const pushed = state.targets.filter((t) => t.status === 'pushed');
-	if (pushed.length === 0) return { ...state, published: [] };
-	const view = makeView(state.runId, pushed.map((t) => t.flavor));
-	const env = { RIRICA_FRONTENDS_DIR: view };
-	const published = [...(state.published ?? [])];
-	for (const native of state.natives) {
-		if (published.some((p) => p.native === native)) continue;
-		const dry = run(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--dry-run'], { cwd: state.wt, env, timeoutMs: 40 * 60_000 });
-		const planned = parsePublishedVersion(dry.stdout);
-		if (!dry.ok || planned == null) throw new Error(`OTA の --dry-run に失敗（${native}）: ${(dry.stderr || dry.stdout).trim().split('\n').slice(-3).join(' ')}`);
-		if (isShellUpdate(planned)) {
-			// シェルが変わった版名になる＝フォーク・バージョン以外の変更が混ざっている。Plan 0010「確認が必要なもの」
-			return { ...state, published, halt: `OTA の版名が ${planned}（シェルの更新）になる。フォーク・バージョン以外の変更が混ざっているので配らない`, publishHeld: planned };
-		}
-		const logPath = join(logsDir(state.runId), `ota-${native}.log`);
-		const r = await runLogged(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--promote', '--sentry'], { cwd: state.wt, env, logPath, timeoutMs: 90 * 60_000 });
-		const version = parsePublishedVersion(readFileSync(logPath, 'utf-8'));
-		if (r.status !== 0 || version == null) throw new Error(`OTA の配信に失敗（${native}、logs/${state.runId}/ota-${native}.log）`);
-		published.push({ native, version });
-		log(state, `publish: ${version} を production に`);
+/** native の版に当たるプラットフォーム（/check を引くため）。storeVersions は { ios: '2.0.6', android: '2.0.6' } */
+function platformOf(storeVersions, native) {
+	return Object.entries(storeVersions ?? {}).find(([, v]) => v === native)?.[0] ?? 'ios';
+}
+
+/** /check の production がもう期待の版・catalog になっているか */
+async function productionHas(state, native, version) {
+	try {
+		const c = await fetchCheck(platformOf(state.storeVersions, native), native);
+		const variants = c?.catalog?.variants ?? {};
+		const missing = state.targets.filter((t) => t.status === 'pushed' && variants[t.flavor] !== t.builtVersion).map((t) => t.flavor);
+		return { ok: c?.version === version && missing.length === 0, version: c?.version ?? null, missing };
+	} catch (err) {
+		return { ok: false, version: null, missing: [], error: safeError(err?.message ?? err) };
 	}
-	return { ...state, published };
+}
+
+/**
+ * OTA を native ごとに production へ。配れた native はその場で state に書く（落ちても二度配らない。コードレビュー H2）。
+ * 版名がシェルの更新（m = 0）になるときは配らず、配信待ち（held）として残す（次の実行が publish からやり直す。コードレビュー M4）
+ */
+export async function publish(state, { save = () => {} } = {}) {
+	let current = state;
+	const pushed = current.targets.filter((t) => t.status === 'pushed');
+	if (pushed.length === 0) return { ...current, published: [] };
+	const wt = current.wt;
+	// 配信待ちのやり直し: worktree を今の origin/2.0（この実行のコミットを含むこと）に合わせる。まだ 1 つも配っていないときだけ
+	if ((current.published ?? []).length === 0 && Object.keys(current.publishPlanned ?? {}).length === 0) {
+		const base = base20();
+		const mine = current.commitResult?.sha;
+		if (base.sha == null) throw new Error(`OTA の前に 2.0 を確かめられない: ${base.reason}`);
+		if (mine != null && !git(wt, ['merge-base', '--is-ancestor', mine, base.sha]).ok) throw new Error(`この実行のコミット ${mine.slice(0, 10)} が origin/2.0 に無い（2.0 が書き換えられた）。配らない`);
+		if (gitLine(wt, ['rev-parse', 'HEAD']) !== base.sha) resetWorktree(wt, base.sha);
+	}
+	const view = makeView(current.runId, pushed.map((t) => t.flavor));
+	const env = { RIRICA_FRONTENDS_DIR: view };
+	const published = [...(current.published ?? [])];
+	const planned = { ...(current.publishPlanned ?? {}) };
+	for (const native of current.natives) {
+		if (published.some((p) => p.native === native)) continue;
+		// 前の実行が配ったあと記録する前に落ちた: production がもう予定の版なら配り済みとして扱う
+		if (planned[native] != null) {
+			const has = await productionHas(current, native, planned[native]);
+			if (has.ok) {
+				published.push({ native, version: planned[native], recovered: true });
+				current = { ...current, published: [...published] };
+				save(current);
+				log(current, `publish: ${planned[native]} は前の実行で production に出ていた`);
+				continue;
+			}
+		}
+		const dry = run(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--dry-run'], { cwd: wt, env, timeoutMs: 40 * 60_000 });
+		const version = parsePublishedVersion(dry.stdout);
+		if (!dry.ok || version == null) throw new Error(`OTA の --dry-run に失敗（${native}）: ${safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-3).join(' '))}`);
+		if (isShellUpdate(version)) {
+			// シェルが変わった版名になる＝フォーク・バージョン以外の変更が混ざっている。Plan 0010「確認が必要なもの」
+			const count = (current.heldCount ?? 0) + 1;
+			return {
+				...current,
+				published,
+				publishPlanned: planned,
+				halt: `OTA の版名が ${version}（シェルの更新）になる。フォーク・バージョン以外の変更が 2.0 に混ざっているので配らない（配信待ち ${count} 回目。シェルの更新を出したあとの実行で配る）`,
+				held: { resumeFrom: 'publish', reason: `OTA の版名がシェルの更新（${version}）になる` },
+				heldCount: count,
+			};
+		}
+		planned[native] = version;
+		current = { ...current, publishPlanned: { ...planned } };
+		save(current);
+		const logPath = join(logsDir(current.runId), `ota-${native}.log`);
+		const r = await runLogged(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--promote', '--sentry'], { cwd: wt, env, logPath, timeoutMs: 90 * 60_000 });
+		const got = parsePublishedVersion(readFileSync(logPath, 'utf-8'));
+		if (r.status !== 0 || got == null) throw new Error(`OTA の配信に失敗（${native}、logs/${current.runId}/ota-${native}.log）`);
+		published.push({ native, version: got });
+		current = { ...current, published: [...published] };
+		save(current); // 配れたらすぐ書く
+		log(current, `publish: ${got} を production に`);
+	}
+	return { ...current, published, held: null };
 }
 
 // ---------------------------------------------------------------- check
 
-export async function check(state, { mainRoot, storeVersions }) {
-	const results = [];
-	for (const [platform, native] of Object.entries(storeVersions ?? {})) {
-		const expected = (state.published ?? []).find((p) => p.native === native);
-		if (expected == null) continue;
-		let ok = false;
-		let detail = '';
-		try {
-			const c = await fetchCheck(platform, native);
-			const variants = c?.catalog?.variants ?? {};
-			const missing = state.targets.filter((t) => t.status === 'pushed' && variants[t.flavor] !== t.builtVersion).map((t) => t.flavor);
-			ok = c?.version === expected.version && missing.length === 0;
-			detail = ok ? `${c.version}` : `版 ${c?.version}（期待 ${expected.version}）${missing.length > 0 ? `、catalog に無い・古い: ${missing.join('・')}` : ''}`;
-		} catch (err) {
-			detail = `/check を読めない: ${err?.message ?? err}`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * /check で新しい版が返るかを確かめる。NG・確かめる版が無いときは止める（frontends/ の入れ替えも、issue の解決の予約もしない。
+ * 次の実行が check からやり直す。コードレビュー M3）。KV は最大 60 秒遅れるので、NG なら 30 秒おきに 3 回まで読み直す
+ */
+export async function check(state, { mainRoot, storeVersions, waitMs = 30_000 }) {
+	let results = [];
+	for (let attempt = 1; attempt <= 3; attempt++) {
+		results = [];
+		for (const [platform, native] of Object.entries(storeVersions ?? {})) {
+			const expected = (state.published ?? []).find((p) => p.native === native);
+			if (expected == null) continue;
+			const has = await productionHas({ ...state, storeVersions: { [platform]: native } }, native, expected.version);
+			const detail = has.ok ? `${has.version}` : has.error != null ? `/check を読めない: ${has.error}` : `版 ${has.version}（期待 ${expected.version}）${has.missing.length > 0 ? `、catalog に無い・古い: ${has.missing.join('・')}` : ''}`;
+			results.push({ platform, native, ok: has.ok, detail });
 		}
-		results.push({ platform, native, ok, detail });
+		if (results.length > 0 && results.every((r) => r.ok)) break;
+		if (attempt < 3 && results.length > 0) await sleep(waitMs);
+	}
+	if (results.length === 0 || results.some((r) => !r.ok)) {
+		const why = results.length === 0 ? '確かめる版が無い（配った版と、ストアの版の対応が見つからない）' : results.filter((r) => !r.ok).map((r) => `${r.platform} ${r.native}: ${r.detail}`).join('／');
+		log(state, `check: NG（${why}）`);
+		const count = (state.heldCount ?? 0) + 1;
+		return { ...state, checkResults: results, halt: `/check で新しい版を確かめられない: ${why}（配信待ち ${count} 回目。frontends/ の入れ替えと Sentry の解決はしていない）`, held: { resumeFrom: 'check', reason: '/check が NG' }, heldCount: count };
 	}
 	// 配り終えたので、本体の frontends/ に入れる
 	const swaps = [];
@@ -553,42 +717,101 @@ export async function check(state, { mainRoot, storeVersions }) {
 		const res = await commitAndPush(state, {
 			ops: null,
 			files,
-			message: `[script] ${(state.published ?? []).map((p) => p.version).join(' / ')} のフォーク・バージョンの更新ログを記録する\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,
+			message: `[script] ${(state.published ?? []).map((p) => safeText(p.version, 60)).join(' / ')} のフォーク・バージョンの更新ログを記録する\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`,
 			label: '更新ログのコミット',
 		});
 		changelog = res.ok ? { sha: res.sha, fastForward: res.nothing ? '変更なし' : fastForwardMain(mainRoot, res.sha) } : { error: res.error };
 	}
 	const resolveRelease = (state.published ?? []).map((p) => p.version).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
-	const pendingResolve = resolveRelease == null ? [] : state.targets.filter((t) => t.status === 'pushed').flatMap((t) => t.issues.map((issue) => ({ issue, release: `${SENTRY_RELEASE_PREFIX}${resolveRelease}`, flavor: t.flavor, since: new Date().toISOString() })));
-	log(state, `check: ${results.map((r) => `${r.platform} ${r.ok ? 'OK' : 'NG'}`).join('・') || '確かめる版なし'}`);
-	return { ...state, checkResults: results, swaps, changelogCommit: changelog, pendingResolve };
+	const pendingResolve = resolveRelease == null ? [] : planResolve(state.targets, `${SENTRY_RELEASE_PREFIX}${resolveRelease}`, new Date().toISOString());
+	log(state, `check: ${results.map((r) => `${r.platform} ${r.ok ? 'OK' : 'NG'}`).join('・')}`);
+	return { ...state, checkResults: results, swaps, changelogCommit: changelog, pendingResolve, held: null };
+}
+
+/**
+ * 解決を予約する issue（純関数）。1 つの issue が複数の target に関わるときは、全部 pushed のときだけ解決する（コードレビュー M5）
+ * @returns {Array<{ issue: string, release: string, flavors: string[], since: string }>}
+ */
+export function planResolve(targets, release, since) {
+	const byIssue = new Map();
+	for (const t of targets ?? []) for (const issue of t.issues ?? []) byIssue.set(issue, [...(byIssue.get(issue) ?? []), t]);
+	const out = [];
+	for (const [issue, ts] of byIssue) {
+		if (ts.every((t) => t.status === 'pushed')) out.push({ issue, release, flavors: ts.map((t) => t.flavor), since });
+	}
+	return out;
+}
+
+// ---------------------------------------------------------------- history
+
+/**
+ * 次の実行へ持ち越す「終わらなかった target」（純関数。コードレビュー M2）。
+ * 見送り・確認待ち・失敗・衝突は続けた回数を数え、次の実行へ（deferred）は数えずに持ち越す。配ったもの・今回の候補に出なかったもの
+ * （ほかの手で直った・分類が変わった）は外す。「3 回続けて見送り」はこの count で数える
+ * @param {Record<string, object>} prev history.unfinished
+ * @param {object[]} targets この実行の target
+ * @param {string} runId
+ */
+export function nextUnfinished(prev, targets, runId) {
+	const out = {};
+	for (const t of targets ?? []) {
+		if (t.status === 'pushed') continue;
+		const counted = ['needs-confirmation', 'failed', 'skipped', 'conflict', 'verified', 'built', 'building', 'planned'].includes(t.status);
+		const before = prev?.[t.id]?.count ?? 0;
+		out[t.id] = {
+			kind: t.kind,
+			flavor: t.flavor ?? null,
+			version: t.targetVersion ?? null,
+			hosts: (t.servers ?? []).map((s) => s.host).slice(0, LIMITS.hostsPerIssue),
+			issues: t.issues ?? [],
+			status: t.status,
+			note: t.note ?? null,
+			count: counted ? before + 1 : before,
+			last: runId,
+		};
+	}
+	return out;
 }
 
 // ---------------------------------------------------------------- report
 
 const KIND_LABEL = { A: '作り直し', B: '本家のタグ', C: '新しい fork', D: '対象外', E: '記録だけ', F: '配信済み' };
 
-/** 報告の文面（Slack・reports/ に書く）。純関数 */
-export function formatReport(state, { resolved = [], resolveFailed = [], extra = [] } = {}) {
+const STATUS_LABEL = { pushed: '配った', verified: '確かめ済み（配っていない）', built: 'ビルド済み', 'needs-confirmation': '確認が必要', failed: '失敗', deferred: '次の実行へ', skipped: '見送り', conflict: '衝突の解決待ち', planned: '未着手', building: '途中' };
+
+/**
+ * 報告の文面（Slack・reports/ に書く）。純関数。サーバー由来の文字列（版・host・issue の題）とエラー文は整えてから載せる（コードレビュー L3）
+ * @param {object} state
+ * @param {{ resolved?: object[], gaveUp?: object[], pendingCount?: number, extra?: string[] }} opts
+ */
+export function formatReport(state, { resolved = [], gaveUp = [], pendingCount = 0, extra = [] } = {}) {
 	const lines = [];
 	const head = state.dryRun ? '[variant-watch 試し]' : '[variant-watch]';
 	const pushed = (state.targets ?? []).filter((t) => t.status === 'pushed');
-	lines.push(`${head} ${state.runId}（${state.since ?? '?'} 以降の版の不一致 ${state.issues?.length ?? 0} 件）`);
-	if (state.halt != null) lines.push(`止まった: ${state.halt}`);
-	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => p.version).join(' / ')}（production）`);
+	lines.push(`${head} ${state.runId}（${safeText(state.since ?? '?', 40)} 以降の版の不一致 ${state.issues?.length ?? 0} 件）`);
+	if (state.resumedFrom != null) lines.push(`前の実行の続き（${state.resumedFrom} から）`);
+	if (state.halt != null) lines.push(`止まった: ${safeError(state.halt, 400)}`);
+	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => safeText(p.version, 60)).join(' / ')}（production）`);
 	for (const t of state.targets ?? []) {
-		const status = { pushed: '配った', verified: '確かめ済み（配っていない）', built: 'ビルド済み', 'needs-confirmation': '確認が必要', failed: '失敗', deferred: '次の実行へ', skipped: '見送り', conflict: '衝突の解決待ち', planned: '未着手', building: '途中' }[t.status] ?? t.status;
-		lines.push(`- ${status}: ${t.flavor ?? t.servers?.[0]?.host}（${KIND_LABEL[t.kind]}、${t.targetVersion}${t.builtVersion ? ` → ${t.builtVersion}` : ''}、${(t.servers ?? []).map((s) => s.host).join('・')}${t.issues?.length ? `、${t.issues.join(' ')}` : ''}）${t.note ? `: ${t.note}` : ''}${t.previousSkips >= LIMITS.skipEscalateAfter - 1 && t.status !== 'pushed' ? `（${t.previousSkips + 1} 回続けて見送り）` : ''}`);
+		const status = STATUS_LABEL[t.status] ?? t.status;
+		const name = t.flavor ?? safeText(t.servers?.[0]?.host, 80);
+		const version = `${safeText(t.targetVersion, 80)}${t.builtVersion ? ` → ${safeText(t.builtVersion, 80)}` : ''}`;
+		const hosts = (t.servers ?? []).map((s) => safeText(s.host, 80)).join('・');
+		const issues = t.issues?.length ? `、${t.issues.map((i) => safeText(i, 30)).join(' ')}` : '';
+		const fixes = t.kind === 'A' && ['built', 'verified', 'pushed'].includes(t.status) ? `、手直し ${(t.handFixes ?? []).length} 件を積み直し` : '';
+		const note = t.note ? `: ${safeError(t.note, 300)}` : '';
+		const streak = t.previousSkips >= LIMITS.skipEscalateAfter - 1 && t.status !== 'pushed' && t.status !== 'deferred' ? `（${t.previousSkips + 1} 回続けて見送り。オーナーの判断が要る）` : '';
+		lines.push(`- ${status}: ${name}（${KIND_LABEL[t.kind]}、${version}、${hosts}${issues}${fixes}）${note}${streak}`);
 	}
 	const records = (state.classified ?? []).filter((c) => ['D', 'E', 'F'].includes(c.kind));
-	if (records.length > 0) lines.push(`記録だけ: ${records.map((c) => `${c.host}（${KIND_LABEL[c.kind]}、${c.version ?? '?'}）`).join('、')}`);
-	for (const o of state.globalOps ?? []) lines.push(`除外の一覧に追加: ${o.value.host ?? o.value.repository}（${o.value.reason}）`);
-	if (state.commitResult?.sha && !state.commitResult.nothing) {
-		lines.push(`2.0: ${state.commitResult.sha.slice(0, 10)}（${state.commitResult.fastForward}）${state.commitResult.carried > 0 ? `。いつものチェックアウトの未 push のコミット ${state.commitResult.carried} 件も一緒に push した` : ''}`);
-	}
-	for (const r of state.checkResults ?? []) lines.push(`/check ${r.platform} ${r.native}: ${r.ok ? 'OK' : 'NG'} ${r.detail}`);
-	if (resolved.length > 0) lines.push(`Sentry を解決: ${resolved.map((r) => `${r.issue}（${r.release}）`).join('、')}`);
-	if (resolveFailed.length > 0) lines.push(`Sentry の解決は次回に持ち越し: ${resolveFailed.map((r) => r.issue).join('、')}`);
+	if (records.length > 0) lines.push(`記録だけ: ${records.map((c) => `${safeText(c.host, 80)}（${KIND_LABEL[c.kind]}、${safeText(c.version ?? '?', 60)}）`).join('、')}`);
+	for (const o of state.globalOps ?? []) lines.push(`除外の一覧に追加: ${safeText(o.value.host ?? o.value.repository, 120)}（${safeText(o.value.reason, 120)}）`);
+	if (state.commitResult?.sha && !state.commitResult.nothing) lines.push(`2.0: ${state.commitResult.sha.slice(0, 10)} を origin/2.0 に push（いつものチェックアウト: ${state.commitResult.fastForward}）`);
+	else if (state.commitResult?.resumed) lines.push(`2.0: 前の実行で push 済み（いつものチェックアウト: ${state.commitResult.fastForward}）`);
+	for (const r of state.checkResults ?? []) lines.push(`/check ${r.platform} ${r.native}: ${r.ok ? 'OK' : 'NG'} ${safeError(r.detail, 200)}`);
+	if (resolved.length > 0) lines.push(`Sentry を解決: ${resolved.map((r) => `${safeText(r.issue, 30)}（${safeText(r.release, 60)}）`).join('、')}`);
+	if (gaveUp.length > 0) lines.push(`Sentry の解決をあきらめた（7 日たっても配った版のイベントが届かず、解決できなかった。手で確かめる）: ${gaveUp.map((r) => `${safeText(r.issue, 30)}（${safeText(r.release, 60)}）`).join('、')}`);
+	if (pendingCount > 0) lines.push(`Sentry の解決待ち（配った版のイベントが届くのを待っている）: ${pendingCount} 件`);
 	lines.push(...extra);
 	if (pushed.length === 0 && (state.targets ?? []).length === 0) lines.push('作るものはなかった');
 	return lines.join('\n');
