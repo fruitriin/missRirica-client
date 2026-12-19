@@ -1,6 +1,10 @@
 # Plan 0010: Sentry の「版の不一致」から、variant の作り直しと新しい variant の収録を毎日自動で行い、production まで完走させる
 
-## 実装状況: 未着手
+## 実装状況: 実装済み・試運転待ち（項目 7 は親のセッションが作る）
+
+> 2026-12-19: 項目 1〜6・8 を実装した（`script/variant-watch/`、`.claude/skills/variant-watch/SKILL.md`）。`run --dry-run` と `run --dry-run --try-build kinel`
+> （統合・ビルド・確かめ・visitor で開くまで）を確かめた。本番の段（fork への push・2.0 への push・OTA・Sentry の解決・Slack）はまだ実行していない。
+> 項目 7（スケジュールタスクの呼び出し役）は親のセッションが作る。
 
 owner_feedback: 済
 
@@ -29,13 +33,26 @@ variant の作り直し・追加・判定の規則の更新・**OTA の producti
 ## 確認が必要なもの（自動では進めず、Slack で報告して止める）
 
 自動の実行がこれに当たったら、その variant だけを見送り、何をすれば進むかを報告する。ほかの variant は完走させる。
+一覧は実装（`script/variant-watch/lib/`）と variant-watch スキルの「確認が必要なもの」にそろえる（2026-12-19 のコードレビュー・文書レビューで更新）。
 
-- 新しい fork で、ソースが見つからない・ライセンスが AGPL と確かめられない・履歴に秘密の値があって push の保護に当たった
-- 判定の規則を足すと、**すでに別の variant で開いているサーバーの振り分けが変わる**（規則の追加の前後で、直近 30 日の版の不一致・起動の報告に出たサーバーの判定を比べて見つける）
-- 既定の variant（`script/bundled-variants.json` の `default`）や、ストアの同梱 3 本を変える必要がある
-- シェル（`src/`）・ネイティブ・updater のコードを変えないと動かない
-- 統合の衝突を解いたが、確かめ（項目 5）が通らない
-- 同じ variant が 3 日続けて見送りになった
+- 新しい fork で、ソースが見つからない・ソースが tarball だけ・版の接尾辞から判定の規則を作れない・variant の名前を決められない・ライセンスが AGPL と確かめられない
+- fork のソースが本家に対して、依存・ビルドの入口（package.json の scripts と依存、pnpm-lock.yaml、pnpm-workspace.yaml、.npmrc、`*.config.*`、`scripts/`、`patches/` など）を変えている（新しい fork）。
+  既知の variant では、前回のビルドの base（`origin/base-<flavor>`）からその変更が増えた（ビルドは fork のコードを手元で実行するため）
+- fork のソースの frozen-lockfile の install が失敗した（`--dangerously-allow-all-builds` で入れ直さない）
+- base がタグや tarball の控え（`origin/base-<flavor>`）に固定されていて、新しい版の base を人が選ぶ必要がある
+- 前の統合ブランチ（`origin/ririca-main-<flavor>`）に「Version updated to:」の印が無く、手直しを積み直せるか分からない
+- 判定の規則や本家のタグを足すと、**すでに別の variant で開いているサーバーの振り分け（近い版への落ち方を含む）が変わる**
+  （足す前と後で、今回の版の不一致のサーバーと `labels` の代表のサーバーの判定を比べて見つける）
+- 既定の variant（`script/bundled-variants.json` の `default`）を変える必要がある（`default` が無いのに本家のタグを足す場合を含む）。ストアの同梱 3 本も変えない
+- 作った版がサーバーの版と揃わない、visitor で開けない、npm test・lint・build:shell が通らない
+  （統合の衝突を解いたあとで確かめが通らない場合や、シェル〔`src/`〕・ネイティブ・updater のコードを変えないと動かない場合もここで止まる）
+- fork への push が GitHub の push の保護に当たった、または作っているあいだに別の手で更新された（`--force-with-lease` が外れた）
+- 同じ variant が 3 回続けて見送りになった（報告に「n 回続けて見送り」と出る）
+
+次の 2 つは variant を見送らず「配信待ち」として残し、次の実行がその段からやり直す（毎回報告する）。
+
+- OTA の版名がシェルの更新（`+ota.<n>.0`）になる＝フォーク・バージョン以外の変更が 2.0 に混ざっている。配らない
+- `/check` で新しい版を確かめられない。`frontends/` への入れ替えと Sentry の解決の予約をしない
 
 これ以外（既知の fork の版上げ、本家の新しいタグ、ソースが見つかり確かめが通った新しい fork）は、確認なしで production まで出す。
 

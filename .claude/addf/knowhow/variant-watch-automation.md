@@ -53,3 +53,17 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 試しの実行で、verify の `npm test` が落ちた。原因は、除外の一覧（`script/variant-watch/ignore.json`）が空であることを前提にしたテストで、
 実行が除外を 1 行足したため。**variant-watch が書き足していくデータのファイルを、テストの入力に使わない**（固定の文字列を使う）。
 同じく、判定の確かめの例 `test/variant-watch/rule-cases.json` は「足していく」前提のテスト（各行をいまの規則で確かめる）にしてある。
+
+## レビューで足した守り（2026-12-19）
+
+- **fork のビルドは fork のコードを手元で実行する**（pnpm install のスクリプト・vite の設定・`scripts/`）。新しい fork が本家に対して依存・ビルドの入口を変えていたら確認が必要にする（`lib/trust.mjs`）。
+  比べ方は「本家との共通の祖先からの fork の差分」。ファイルは差分の `git patch-id`、package.json は鍵ごとに「fork が本家と違えた項目」を要約にするので、本家側の変化に引きずられない。
+  既知の variant は前回の base（`origin/base-<flavor>`）の要約と比べ、増えたものだけを数える（kinel・io・hanami の作り直しは 0 件だった）。
+  `src/` の下の `scripts/`（アプリのコード）と `engines` は数えない（hanami で誤検出した）
+- fork のソースは `RIRICA_STRICT_INSTALL=1` で、frozen-lockfile に失敗したら `--dangerously-allow-all-builds` で入れ直さずに終了コード 4 で止める（手での作り直しは従来どおり再試行する）
+- worktree の土台は常に `origin/2.0`。手元の 2.0 を土台にすると、いつものセッションの未 push のコミットが無人の実行と一緒に push される。
+  いつものチェックアウトは「2.0 で・綺麗で・早送りできる」ときだけ揃える
+- fork への force push は、作り始めたときに読んだ origin の位置で `--force-with-lease=<ref>:<sha>`（無かった ref は空で「無いこと」を確かめる）。
+  push した直後に落ちて記録できなかったときは、origin がもう新しい統合を指しているかで見分ける
+- 外へ出す段（OTA・push）は、成功の直後に state を書き、再開では外の状態（`/check` の production・origin の ref）を見て二度やらない
+- `MISSRIRICA_VW_DRY_BASE=refs/heads/2.0` は試しの実行だけに効く。まだ push していないスクリプトの変更を `--dry-run --try-build` で試すときに使う

@@ -8,7 +8,7 @@
 //       --dry-run: collect まで（版の不一致を拾って分類し、作るものを決める）。外には何も出さない。
 //       --try-build <flavor>: --dry-run と一緒に使い、その variant だけ build と verify まで試す（成果物は frontends.bak/vw-<runId>/ に置き、
 //                             本体の frontends/ には入れない。終わったら消す）
-//   node script/variant-watch/run.mjs continue          統合の衝突を解いたあと（rerere に記録して統合からやり直す）
+//   node script/variant-watch/run.mjs continue          統合の衝突を解いたあと（rerere に記録して統合からやり直す。衝突の印が残っていれば終了コード 3）
 //   node script/variant-watch/run.mjs skip <flavor> [--reason <理由>]   衝突した variant を見送って続ける
 //   node script/variant-watch/run.mjs abort [--no-slack] 実行を取りやめて作業場所を戻す（push 前のときだけ）
 //   node script/variant-watch/run.mjs status             鍵・段・作るものの状態を出す
@@ -16,7 +16,8 @@
 //   node script/variant-watch/run.mjs lock acquire|release|status [--owner <名前>]
 //       対話のセッションが misskey/ や frontends/ を長く触るときに鍵を取る（kind: manual）。終わったら release
 //
-// 終了コード: 0 完了 / 1 失敗（報告済み） / 2 鍵が取られている / 3 統合の衝突の解決待ち
+// 終了コード: 0 完了 / 1 失敗・配信待ち（報告済み） / 2 鍵が取られている・試しの実行を断った / 3 統合の衝突の解決待ち
+// 配信待ち（OTA の版名がシェルの更新・/check が NG）は state.json の phase が held になり、次の run がその段からやり直す
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -262,12 +263,12 @@ async function startRun() {
 		notify(text, { dryRun });
 		return 2;
 	}
-	// ここから先で例外が出たら、鍵を外してから投げ直す（コードレビュー L2。段の失敗は runLocked の中で扱う）
+	// ここから先で予期しない例外が出たら、鍵を外してから投げ直す（コードレビュー L2。段の失敗は runLocked の中の failedStage で扱う）
 	try {
 		return await runLocked({ dryRun, tryBuild, lockRunId: got.lock.runId ?? runId });
 	} catch (err) {
 		releaseLock(lockPath(), { kind: 'auto' });
-		notify(`[variant-watch] 始める前に失敗した: ${safeError(err?.message ?? err)}`, { dryRun });
+		notify(`[variant-watch] 予期しない失敗（鍵は外した。status で段を確かめる）: ${safeError(err?.message ?? err)}`, { dryRun });
 		throw err;
 	}
 }

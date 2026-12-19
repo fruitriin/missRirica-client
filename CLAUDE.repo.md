@@ -170,7 +170,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
         壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
       - Misskey 以外の実装（Sharkey・Cluckey〔Plan 0018〕など）は対象外。版の文字列で区別できない fork（本家と同じ版を名乗るもの）も作らない
       - **ふだんの対応は `node script/variant-watch/run.mjs run` 1 本で行う**（Plan 0010、variant-watch スキル）。版の不一致の収集・分類・作り直し・新しい fork の追加・確かめ・
-        fork への push・2.0 へのコミット・OTA の production までを進め、「確認が必要なもの」だけ見送って報告する。毎日 13:00 にスケジュールタスクが実装セッションへ依頼する。
+        fork への push・2.0 へのコミット・OTA の production までを進め、「確認が必要なもの」だけ見送って報告する。毎日 13:00 にスケジュールタスクが実装セッションへ依頼する（この呼び出しは Plan 0010 の項目 7 で作る。2026-12-19 時点では未作成）。
         手で variant を作るのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたものなど）を片付けるときに限る
       - variant-watch の状態は `node script/variant-watch/run.mjs status`（鍵・段・作るもの）、記録は `~/.cache/missririca-variant-watch/`
         （`state.json`・`history.json`・`logs/<runId>/`・`reports/<runId>.txt`）で見る。Misskey 以外の実装として除外したサーバーは `script/variant-watch/ignore.json`

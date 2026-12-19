@@ -239,7 +239,7 @@ export async function build(state) {
 				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: trust.note });
 				continue;
 			}
-			current = patchTarget(current, target.id, { buildEntryItems: trust.items.length });
+			current = patchTarget(current, target.id, { buildEntryNew: trust.items.length });
 		}
 		// push の lease（作り始めた今の origin の位置。fetchForIntegration が origin を取ってきた直後に読む）
 		const leases = readLeases(misskey, flavor);
