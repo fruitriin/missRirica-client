@@ -35,6 +35,12 @@ export function completed(state, stage) {
 export function decideRecovery(state) {
 	if (state == null || state.phase === 'done' || state.phase === 'aborted') return { action: 'fresh' };
 	if (state.dryRun === true) return { action: 'rollback', reason: '試しの実行（--dry-run）の作業場所を戻す' };
+	// 配った版も fork へ push したものも無いのに配信待ちになっている（2026-12-19 の初回の実行: 作ったものが全部落ち、除外の一覧だけを
+	// コミットしたのに /check を NG にした）。続ける段が無いので、最初からやり直す（持ち越しは history.json に書き済み）
+	const nothingOut = (state.published ?? []).length === 0 && !(state.targets ?? []).some((t) => t.status === 'pushed');
+	if (state.phase === 'held' && nothingOut) {
+		return { action: 'rollback', reason: '配信待ちだが、配った版も fork へ push したものも無い（除外の一覧などだけのコミット）。最初からやり直す' };
+	}
 	if (state.phase === 'held' && STAGES.includes(state.resumeFrom)) {
 		return { action: 'resume', from: state.resumeFrom, reason: `配信待ち（${state.heldReason ?? '理由不明'}）。${state.resumeFrom} からやり直す`, held: true };
 	}

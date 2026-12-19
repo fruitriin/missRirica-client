@@ -105,6 +105,7 @@ export async function collect(state, { history, since = null }) {
 			source: t.source,
 			versionRule: t.versionRule,
 			repositoryRule: t.repositoryRule,
+			matchedBy: t.matchedBy ?? null,
 			reason: t.servers[0]?.reason ?? '',
 			status: 'planned',
 			previousSkips: unfinished[id]?.count ?? 0,
@@ -335,14 +336,28 @@ export function opsForTarget(t) {
 	});
 }
 
-/** 作ったものの版がサーバーと揃っているか（純関数） */
-export function builtMatchesServer(builtVersion, serverVersion) {
+/**
+ * 作ったものの版がサーバーと揃っているか（純関数）。
+ * 「接尾辞が違っても元の本家の版が同じなら良し」とするのは、版の文字列で見分けられない fork（calendarOnly）だけ。
+ * 版の規則で選ぶ fork（hanami の -hanami.<コミット数> など）は接尾辞まで揃わなければ確認が必要にする
+ * （2026-12-19、hanami 29942 のサーバーに 29936 の版を作ったのを見逃した）
+ * @param {string} builtVersion meta.json の版（-ririca.N つき）
+ * @param {string} serverVersion サーバーの /api/meta の版
+ * @param {{ calendarOnly?: boolean }} [opts]
+ */
+export function builtMatchesServer(builtVersion, serverVersion, { calendarOnly = false } = {}) {
 	const own = variantBaseVersion(builtVersion);
 	if (sameServerVersion(serverVersion, own)) return { ok: true };
 	const a = splitCalendarVersion(serverVersion);
 	const b = splitCalendarVersion(own);
-	if (a != null && b != null && a.base === b.base) return { ok: true, note: `接尾辞が違う（サーバー ${serverVersion}・作った版 ${own}）が、元の本家の版は同じ` };
+	if (calendarOnly && a != null && b != null && a.base === b.base) return { ok: true, note: `接尾辞が違う（サーバー ${serverVersion}・作った版 ${own}）が、元の本家の版は同じ` };
 	return { ok: false, note: `作った版（${own}）がサーバー（${serverVersion}）と違う。サーバーが使っているブランチ・タグを確かめる` };
+}
+
+/** 版の文字列ではなくリポジトリで見分ける target か（作り直しても版の接尾辞はサーバーと揃わない） */
+export function matchesByCalendarOnly(t) {
+	if (t.matchedBy === 'repository') return true;
+	return t.kind === 'C' && t.versionRule == null && t.repositoryRule != null;
 }
 
 async function labelServers(rulesTable) {
@@ -358,8 +373,10 @@ export async function verify(state) {
 	const built = current.targets.filter((t) => t.status === 'built');
 	// 1. 版がサーバーと揃っているか
 	for (const t of built) {
-		const m = builtMatchesServer(t.builtVersion, t.targetVersion);
-		current = patchTarget(current, t.id, m.ok ? { versionNote: m.note ?? null } : { status: 'needs-confirmation', note: m.note });
+		const m = builtMatchesServer(t.builtVersion, t.targetVersion, { calendarOnly: matchesByCalendarOnly(t) });
+		// 手直しコミットが版を固定の値に書き換えていることがある（hanami の「版を hanami の名乗りに合わせる」は統合したコミットの数を埋め込む）
+		const hint = !m.ok && (t.handFixes ?? []).length > 0 ? `。手直しコミット（${t.handFixes.map((s) => safeText(s, 40)).join('／')}）が版を固定の値に書き換えていないかも確かめる` : '';
+		current = patchTarget(current, t.id, m.ok ? { versionNote: m.note ?? null } : { status: 'needs-confirmation', note: `${m.note}${hint}` });
 	}
 	// 2. 規則・variant を足すもの（C・B）の影響。足す前と後で、ほかのサーバーの振り分け（近い版への落ち方を含む）が変わらないか
 	//    （コードレビュー M6。本家のタグ B も、近い版の候補が増えるので比べる）
@@ -674,6 +691,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
  * 次の実行が check からやり直す。コードレビュー M3）。KV は最大 60 秒遅れるので、NG なら 30 秒おきに 3 回まで読み直す
  */
 export async function check(state, { mainRoot, storeVersions, waitMs = 30_000 }) {
+	// 配った版が無い（作ったものが全部落ちた・除外の一覧だけのコミット）なら、確かめるものも配信を待つものも無い
+	if ((state.published ?? []).length === 0 && !(state.targets ?? []).some((t) => t.status === 'pushed')) {
+		log(state, 'check: 配った版が無いので確かめない（配信は不要）');
+		return { ...state, checkResults: [], pendingResolve: [], held: null };
+	}
 	let results = [];
 	for (let attempt = 1; attempt <= 3; attempt++) {
 		results = [];

@@ -5,10 +5,14 @@ import { readFileSync } from 'node:fs';
 import { applyOpToText, opsForNewFork, oneLine } from '../../script/variant-watch/lib/data-ops.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
+// 実物の script/flavors.json・variant-rules.json は variant-watch が行を足していく（buiso を足した直後の verify で「足す」テストが落ちた。
+// 2026-12-19）。入力は test/fixtures/variant-watch/ のスナップショットを使う
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf-8');
+const FLAVORS = '../fixtures/variant-watch/flavors.json';
+const RULES = '../fixtures/variant-watch/variant-rules.json';
 
 test('配列に 1 行の要素を足す（既存の書き方のまま。何度当てても 1 回だけ）', () => {
-	const text = read('../../script/flavors.json');
+	const text = read(FLAVORS);
 	const op = { file: 'script/flavors.json', path: ['flavors'], key: 'flavor', value: { flavor: 'buiso', base: 'buiso/main' } };
 	const once = applyOpToText(text, op);
 	assert.equal(once.changed, true);
@@ -21,7 +25,7 @@ test('配列に 1 行の要素を足す（既存の書き方のまま。何度�
 });
 
 test('オブジェクトに鍵を足す（labels）。あれば変えない', () => {
-	const text = read('../../script/variant-rules.json');
+	const text = read(RULES);
 	const op = { file: 'script/variant-rules.json', path: ['labels'], name: 'buiso', value: 'buicha.social' };
 	const r = applyOpToText(text, op);
 	assert.equal(JSON.parse(r.text).labels.buiso, 'buicha.social');
@@ -54,8 +58,8 @@ test('新しい fork の op: 規則・リポジトリの規則・名前・flavor
 });
 
 test('規則の追加で、ほかのサーバーの振り分けが変わったら拾う', () => {
-	const before = JSON.parse(read('../../script/variant-rules.json'));
-	const names = JSON.parse(read('../../script/flavors.json')).flavors.map((f) => f.flavor).concat('buiso');
+	const before = JSON.parse(read(RULES));
+	const names = JSON.parse(read(FLAVORS)).flavors.map((f) => f.flavor).concat('buiso');
 	const servers = [
 		{ host: 'buicha.social', version: '2026.10.1-buiso.1' },
 		{ host: 'misskey.io', version: '2026.7.0-io.4a-0cc67fbe1c' },

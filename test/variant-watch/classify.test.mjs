@@ -1,5 +1,7 @@
 // variant-watch の分類（Plan 0010 項目 2）を、2026-12-13〜12-18 の版の不一致の実例で確かめる。実行: npm test
-// 各例は、そのときの状態（その variant がまだ無い・配っている版が古い）を ctx で再現し、実際に人が取った対応と同じ分類になるかを見る
+// 各例は、そのときの状態（その variant がまだ無い・配っている版が古い）を ctx で再現し、実際に人が取った対応と同じ分類になるかを見る。
+// 規則と flavors は test/fixtures/variant-watch/ のスナップショット（2026-12-19）を使う。実物の script/variant-rules.json・flavors.json は
+// variant-watch が行を足していくので、それを読むと実行が buiso を足した直後の verify でこのテストが落ちる（2026-12-19 の初回の実行）
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -8,8 +10,8 @@ import {
 	splitCalendarVersion, suggestFlavorName, suggestVersionRule,
 } from '../../script/variant-watch/lib/classify.mjs';
 
-const table = JSON.parse(readFileSync(new URL('../../script/variant-rules.json', import.meta.url), 'utf-8'));
-const flavorsJson = JSON.parse(readFileSync(new URL('../../script/flavors.json', import.meta.url), 'utf-8'));
+const table = JSON.parse(readFileSync(new URL('../fixtures/variant-watch/variant-rules.json', import.meta.url), 'utf-8'));
+const flavorsJson = JSON.parse(readFileSync(new URL('../fixtures/variant-watch/flavors.json', import.meta.url), 'utf-8'));
 
 /** その時点の状態: without に挙げた variant は規則・flavors・catalog から外す */
 function ctxAt({ without = [], catalog = {}, ignore = [] } = {}) {
@@ -122,8 +124,10 @@ test('12-17: ソース非公開・Misskey 以外の実装 → D（Sharkey は no
 
 test('12-18: juice +6.0 は配っている → F、hanami の新しいコミット数 → A、kinel.2 → A、buiso → C', () => {
 	assert.equal(classifyServer(server('mk-juice.dev', '2026.12.0-juice+6.0'), ctxAt({ catalog: { juice: '2026.12.0-juice+6.0-ririca.0' } })).kind, 'F');
-	assert.equal(classifyServer(server('misskey.flowers', '2026.11.1-hanami.29942+acea4e8f2c', { repositoryUrl: 'https://github.com/hanamisskey/misskey' }),
-		ctxAt({ catalog: { hanami: '2026.11.1-hanami.29936-ririca.0' } })).kind, 'A');
+	const hanami = classifyServer(server('misskey.flowers', '2026.11.1-hanami.29942+acea4e8f2c', { repositoryUrl: 'https://github.com/hanamisskey/misskey' }),
+		ctxAt({ catalog: { hanami: '2026.11.1-hanami.29936-ririca.0' } }));
+	assert.equal(hanami.kind, 'A');
+	assert.equal(hanami.matchedBy, 'version', '版の規則で選ぶ fork（作ったあと接尾辞まで揃うかを確かめる）');
 	assert.equal(classifyServer(server('misskey.niri.la', '2026.12.0-kinel.2', { repositoryUrl: 'https://github.com/niri-la/misskey.niri.la' }),
 		ctxAt({ catalog: { kinel: '2026.11.1-kinel.1-ririca.0' } })).kind, 'A');
 	const buiso = classifyServer(server('buicha.social', '2026.10.1-buiso.1', { repositoryUrl: 'https://github.com/i544c-me/buicha-social-misskey' }), ctxAt());
@@ -143,7 +147,10 @@ test('リポジトリの規則でしか見分けられない fork は、元の�
 	const resonite = server('misskey.resonite.love', '2026.11.1-resonite-love.16', { repositoryUrl: 'https://github.com/anatawa12/misskey' });
 	assert.equal(classifyServer(resonite, ctxAt({ catalog: { anatawa12: '2026.11.1-vrtl.1-ririca.0' } })).kind, 'E');
 	const newer = server('misskey.resonite.love', '2026.12.0-resonite-love.20', { repositoryUrl: 'https://github.com/anatawa12/misskey' });
-	assert.equal(classifyServer(newer, ctxAt({ catalog: { anatawa12: '2026.11.1-vrtl.1-ririca.0' } })).kind, 'A');
+	const a = classifyServer(newer, ctxAt({ catalog: { anatawa12: '2026.11.1-vrtl.1-ririca.0' } }));
+	assert.equal(a.kind, 'A');
+	assert.equal(a.matchedBy, 'repository');
+	assert.equal(planTargets([a]).targets[0].matchedBy, 'repository');
 });
 
 test('planTargets: 同じ variant を指すサーバーを 1 つにまとめ、一番新しい版を的にする', () => {

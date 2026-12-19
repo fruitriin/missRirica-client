@@ -179,7 +179,8 @@ export function classifyServer(server, ctx) {
 				return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} はリポジトリの規則で選ぶ fork で、元の本家の版は配っている版（${variantBaseVersion(deployed)}）より新しくない。記録だけ` };
 			}
 		}
-		return { ...out, kind: 'A', flavor: picked, deployed: deployed ?? null, reason: `${picked} の新しい版（配っているのは ${deployed != null ? variantBaseVersion(deployed) : 'なし'}）` };
+		// matchedBy: 作ったあとの版の照合で、リポジトリの規則でしか見分けられない fork だけ「元の本家の版が同じなら良し」とするため
+		return { ...out, kind: 'A', flavor: picked, deployed: deployed ?? null, matchedBy, reason: `${picked} の新しい版（配っているのは ${deployed != null ? variantBaseVersion(deployed) : 'なし'}）` };
 	}
 
 	const cal = splitCalendarVersion(meta.version);
@@ -289,9 +290,11 @@ export function planTargets(classified) {
 		const key = c.flavor != null ? `${c.kind === 'C' ? 'C' : 'AB'}:${c.flavor}` : `C:host:${c.host}`;
 		const t = targets.get(key);
 		if (t == null) {
-			targets.set(key, { kind: c.kind, flavor: c.flavor ?? null, servers: [c], issues: [...(c.issues ?? [])], needsConfirmation: c.needsConfirmation ?? null, source: c.source ?? null, versionRule: c.versionRule ?? null, repositoryRule: c.repositoryRule ?? null, tag: c.tag ?? null });
+			targets.set(key, { kind: c.kind, flavor: c.flavor ?? null, servers: [c], issues: [...(c.issues ?? [])], needsConfirmation: c.needsConfirmation ?? null, source: c.source ?? null, versionRule: c.versionRule ?? null, repositoryRule: c.repositoryRule ?? null, tag: c.tag ?? null, matchedBy: c.matchedBy ?? null });
 		} else {
 			t.servers.push(c);
+			// 1 台でも版の規則で当たったなら、版の接尾辞まで揃うはずの fork として扱う
+			if (c.matchedBy === 'version') t.matchedBy = 'version';
 			for (const i of c.issues ?? []) if (!t.issues.includes(i)) t.issues.push(i);
 			t.needsConfirmation ??= c.needsConfirmation ?? null;
 		}

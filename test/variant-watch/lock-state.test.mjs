@@ -131,8 +131,16 @@ test('再開の表: push の段の途中・配信待ち（コードレビュー 
 	const base = { phase: 'running', completed: ['collect', 'build', 'verify'], stage: 'push' };
 	assert.deepEqual(pick(decideRecovery({ ...base, targets: [{ status: 'pushed' }, { status: 'verified' }] })), { action: 'resume', from: 'push' });
 	assert.equal(decideRecovery({ ...base, targets: [{ status: 'verified' }] }).action, 'rollback');
-	const held = decideRecovery({ phase: 'held', resumeFrom: 'publish', heldReason: 'シェルの更新', completed: ['collect', 'build', 'verify', 'push', 'commit'] });
+	const pushed = [{ status: 'pushed' }];
+	const held = decideRecovery({ phase: 'held', resumeFrom: 'publish', heldReason: 'シェルの更新', completed: ['collect', 'build', 'verify', 'push', 'commit'], targets: pushed });
 	assert.deepEqual(pick(held), { action: 'resume', from: 'publish' });
 	assert.equal(held.held, true);
-	assert.deepEqual(pick(decideRecovery({ phase: 'held', resumeFrom: 'check', completed: ['collect', 'build', 'verify', 'push', 'commit', 'publish'] })), { action: 'resume', from: 'check' });
+	assert.deepEqual(pick(decideRecovery({ phase: 'held', resumeFrom: 'check', completed: ['collect', 'build', 'verify', 'push', 'commit', 'publish'], targets: pushed, published: [{ native: '2.0.6', version: '2.0.6+ota.0.2' }] })), { action: 'resume', from: 'check' });
+});
+
+test('再開の表: 配った版も push したものも無い配信待ちは、最初からやり直す（2026-12-19 の初回の実行）', () => {
+	const st = { phase: 'held', resumeFrom: 'check', heldReason: '/check が NG', completed: ['collect', 'build', 'verify', 'push', 'commit', 'publish'], published: [], targets: [{ status: 'failed' }, { status: 'failed' }] };
+	assert.equal(decideRecovery(st).action, 'rollback');
+	// push したものがあれば、配る前でも続きから（publish からやり直す）
+	assert.equal(decideRecovery({ ...st, resumeFrom: 'publish', targets: [{ status: 'pushed' }] }).action, 'resume');
 });

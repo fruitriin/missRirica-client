@@ -47,12 +47,24 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 - nodeinfo の `software.name` は fork でも `misskey` を名乗る（MISTEMS・io・tempura・ltn など）。CherryPick は `cherrypick`。これ以外（`sharkey`・`corpsekey`）を Misskey 以外として除外する
 - base がタグ（azkey・cherrypick・hataskey・mogestudio）や tarball の控え（`origin/base-ltn`）の variant は、作り直しても同じ版になる。自動では作らず「確認が必要」にする
 - 作ったあとは、`meta.json` の版（`-ririca.N` を外す）がサーバーの版と揃うかを `sameServerVersion` で確かめる。サーバーが別のブランチを使っている（io/io と io/main など）のを見つけられる
+- 「接尾辞が違っても元の本家の版が同じなら良し」とするのは、**リポジトリの規則でしか見分けられない fork だけ**（分類の `matchedBy: 'repository'`、版の規則の無い新しい fork）。
+  初回の本番の実行（2026-12-19）では全 fork にこの緩い比べ方を当てていて、hanami（サーバー 29942）に 29936 の版を作ったのを通していた。
+  原因は手直しコミット「版を hanami の名乗りに合わせる」が package.json の version を前回の数（29936）で埋め込んでいること。base（acea4e8f2c = 29942 件目）は正しかった。
+  手直しコミットが版を固定の値で書き換える variant は、作り直すたびに数え直しが要る（自動ではしない。確認が必要になる）
 
 ## テストを実物のデータに依存させない
 
 試しの実行で、verify の `npm test` が落ちた。原因は、除外の一覧（`script/variant-watch/ignore.json`）が空であることを前提にしたテストで、
 実行が除外を 1 行足したため。**variant-watch が書き足していくデータのファイルを、テストの入力に使わない**（固定の文字列を使う）。
 同じく、判定の確かめの例 `test/variant-watch/rule-cases.json` は「足していく」前提のテスト（各行をいまの規則で確かめる）にしてある。
+初回の本番の実行（2026-12-19）でも、`classify.test.mjs`・`data-ops.test.mjs` が実物の `script/variant-rules.json`・`flavors.json` を読んでいて、buiso を足した直後の verify で落ちた。
+分類・データの当て直しのテストは `test/fixtures/variant-watch/` のスナップショットを読む。実物を読んでよいのは「行が増えても通る」形の整合性の確かめ
+（`test/shell/variant-select.test.mjs` の固定の名前の一覧での判定、`rule-cases.test.mjs`）だけ。直したら、実行が足すデータを当てた状態で `npm test` を通してみる
+
+## 配った版が無いときの check
+
+作ったものが全部落ちても、除外の一覧（`ignore.json`）のような全体のデータはコミットされる。このとき published は空で、check は「確かめる版が無い」で NG・配信待ちにしていた（2026-12-19）。
+配った版も fork へ push したものも無ければ check は通す。そういう配信待ちが state に残っていたら、`decideRecovery` は続けずに最初からやり直す（持ち越しは history.json に書き済み）
 
 ## レビューで足した守り（2026-12-19）
 

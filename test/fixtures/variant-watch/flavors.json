@@ -1,0 +1,119 @@
+{
+	"$comment": "テスト用のスナップショット（2026-12-19 の script/flavors.json を写したもの。variant-watch は書き足さない。test/variant-watch/ の分類・データの当て直しのテストが、実物の行の増減に左右されないように使う）。元の説明: ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。",
+	"flavors": [
+		{ "flavor": "mistems", "base": "mistems/mistems-main" },
+		{
+			"flavor": "io",
+			"base": "io/main",
+			"notes": "統合後に io 独自のメール登録必須バナー（ui/_common_/announcements.vue）を MiAuth・手動トークンで出さない手直しコミット（a4690fd0c1 等）を旧 ririca-main-io から cherry-pick し直すこと（/api/i に email が含まれず常に未登録に見えるため）。続けて、standalone 配信ではタイムラインのストリームに minimize を送らない手直しコミット（components/MkStreamingNotesTimeline.vue、ブランチ ririca-io/no-minimize-standalone の先頭 e77cf96c16）も cherry-pick し直すこと（軽量通知ではノートごとに /notes/<id>.json をネイティブ通信で取り、デッキで iOS が詰まるため）。最後に、renderChunk のプラグイン（unref(i18n) の除去・CSS Modules のクラス名の展開）を magic-string で書く手直しコミット（ブランチ ririca-io/sourcemap-hires の先頭 faac89de96）も cherry-pick し直すこと（io の rolldown 1.1.x では RolldownMagicString を返すとソースマップが約 150 バイトに 1 か所まで粗くなるため。出力するコードは変わらない。io の rolldown が 1.2.16 以降に上がったら不要）。そのあと、standalone 配信ではストリームで受けたノートをまとめて一覧に入れる手直しコミット（components/MkStreamingNotesTimeline.vue と新しい utility/ririca-stream-batch.ts、ブランチ ririca-io/batch-stream-standalone の先頭 d1a049b835）も cherry-pick し直すこと（io は流量が多く、デッキでカラムごとに 1 件ずつ isTop()・再描画・TransitionGroup の位置の計算が起きて iOS の WebView が詰まるため。全カラムで共有する 1 秒のタイマーでまとめて入れる）"
+		},
+		{ "flavor": "tempura", "base": "tempura/master" },
+		{ "flavor": "taiyme", "base": "taiyme/develop" },
+		{ "flavor": "anatawa12", "base": "anatawa12/vmimi-relay-timeline/releases" },
+		{ "flavor": "yami", "base": "yami/master" },
+		{ "flavor": "shrimpia", "base": "shrimpia/empire" },
+		{ "flavor": "maniakey", "base": "maniakey/main" },
+		{
+			"flavor": "nijimiss",
+			"base": "nijimiss/nijimiss",
+			"notes": "2026.7.0 から MisskeyIO の host を取り込んでおり nijimiss.moe は emailRequiredForSignup=true。作り直し時は旧 ririca-main-nijimiss（または io の a4690fd0c1）からバナー抑止コミットを cherry-pick し直すこと"
+		},
+		{ "flavor": "ikaskey", "base": "ikaskey/ikaskey" },
+		{ "flavor": "mashiro", "base": "mashiro/main_mashiro-site" },
+		{
+			"flavor": "hanami",
+			"base": "hanami/hanami",
+			"notes": "統合後に (1) standalone で独自の LP・登録ポップアップを出さない手直しコミット、(2) package.json の版を <本家の版>-hanami.<git rev-list --count hanami/hanami> に合わせるコミット（MISSRIRICA-1Y）を旧 ririca-main-hanami から cherry-pick・数え直しすること"
+		},
+		{
+			"flavor": "juice",
+			"base": "juice/juice/main",
+			"notes": "統合後に起動ログ（#tty）を消す手直しコミットを旧 ririca-main-juice から cherry-pick し直すこと"
+		},
+		{ "flavor": "kakurega", "base": "kakurega/dev-kakurega" },
+		{ "flavor": "kinel", "base": "kinel/develop" },
+		{
+			"flavor": "pie",
+			"base": "pie/master",
+			"nodeVersion": "26.13.1",
+			"notes": ".tool-versions が古い Node 22.11.0 を指し mise が .node-version より優先するため MISE_NODE_VERSION=26.13.1 で上書きする"
+		},
+		{ "flavor": "voskey", "base": "voskey/main" },
+		{ "flavor": "design", "base": "design/main" },
+		{ "flavor": "inokashiraskey", "base": "inokashiraskey/main" },
+		{ "flavor": "haibala", "base": "haibala/master" },
+		{
+			"flavor": "square",
+			"base": "square/yuriha-master",
+			"notes": "frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので legacy-frontend-loader.mjs が差し替える"
+		},
+		{
+			"flavor": "mewl",
+			"base": "mewl-gitea/vmimi_nasubi",
+			"notes": "ベースは Gitea（mewl-gitea = https://gitea.hs-sh.net/misskey/misskey.git）。vendor/misskey-dev-emoji-assets-*.tgz は pnpm-compat-fixups.sh → stub-vendor-emoji-assets.mjs で補完。pnpm 10 系 flavor（signalsky・haibala 等）の直後に組むと packages/*/node_modules/.bin/tsc 残留で失敗するため `rm -rf misskey/node_modules misskey/packages/*/node_modules` してから build-flavor-only.sh mewl でやり直す"
+		},
+		{
+			"flavor": "signalsky",
+			"base": "signalsky/develop",
+			"notes": "二重連結で壊れている locales/index.d.ts を `node -e \"import('./locales/generateDTS.js').then(m=>m.default())\"` で再生成するコミットを統合後に積むこと（frontend-shared の tsc 通過に必要）"
+		},
+		{
+			"flavor": "mogestudio",
+			"base": "2026.10.0-mogestudio-v1.0.6",
+			"notes": "digitalsp/misskey-for-moge（もげすきー msky.crawling-with-love.com）。ベースは fork のタグ（misskey/ にリモート moge = https://github.com/digitalsp/misskey-for-moge.git が要る。タグは ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す"
+		},
+		{
+			"flavor": "azkey",
+			"base": "2026.12.0-azk.1",
+			"notes": "azuki774/azkey（あずきインターネット azkey.azuki.blue）。ベースは fork のタグ（misskey/ にリモート azkey = https://github.com/azuki774/azkey.git が要る。既定ブランチ release の先頭と同じコミット）。サーバーが新しいタグに上がったら base を差し替えて作り直す"
+		},
+		{
+			"flavor": "sushi",
+			"base": "sushi/master",
+			"notes": "mendakon/sushiski（すしすきー sushi.ski。misskey/ にリモート sushi = https://github.com/mendakon/sushiski.git が要る）。master は本番のタグ prod-YYYY-MM-DD と同じコミット。版はビルド時に scripts/build-pre.mjs が「package.json の版+sushi.<sushiski.json の版>」にするので、統合後の variant の版は 2026.11.0-ririca.0+sushi.1.1.2 になる"
+		},
+		{
+			"flavor": "nala",
+			"base": "nala/nala",
+			"notes": "t1nyb0x/misskey の nala ブランチ（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。misskey/ にリモート nala = https://github.com/t1nyb0x/misskey.git が要る）"
+		},
+		{
+			"flavor": "ltn",
+			"base": "origin/base-ltn",
+			"notes": "LIVE THE@TER NET（live-theater.net）。ソースは GitHub などに無く、サーバーの「ソースコード」から tarball で公開されている（https://live-theater.net/tarball/misskey-<版>.tar.gz。/api/meta の version がそのまま <版>）。fork の base-ltn は「本家のタグ（2026.11.1）を親に tarball の中身を重ねた 1 コミット」で、ほかの base-* と違いスナップショットではなく取得元そのもの（上書きしない）。tarball には *ignore・.gitmodules・.github などが入らないので本家のまま残し、fluent-emojis/ は入れず、packages/ の下で tarball に無いファイル（*ignore と .vscode を除く。2026.11.1-ltn.29149 では backend の移行ファイル 1 件）だけ削除として反映する。build-all-flavors.sh は origin/base-ltn から統合し直すだけなので、サーバーの版が上がったときは先に新しい tarball で base-ltn を作り直す（展開前に tar -tzf で絶対パス・.. が無いことを確かめ、親を tarball の package.json の本家の版のタグにして、GIT_INDEX_FILE を分けた一時 index に read-tree <タグ> → git --work-tree=<展開先> add -f → write-tree → commit-tree）。統合では MkCustomEmoji.vue・MkPageHeader.vue・MkPostForm.vue・settings/index.vue がぶつかる（rerere に記録済み。settings/index.vue のメール未設定の警告は LTN が MkSettingSuggestion.vue に移している）。統合後に、MkSettingSuggestion.vue でサードパーティトークンのときパスキー・メール・二段階認証の提案を出さない手直しコミットを旧 ririca-main-ltn から cherry-pick し直すこと"
+		},
+		{
+			"flavor": "type4ny",
+			"base": "origin/base-type4ny",
+			"notes": "Type4ny-project/Misskey の develop（PrisMisskey prismisskey.space。misskey/ にリモート type4ny = https://github.com/Type4ny-project/Misskey.git が要る）。/api/meta の repositoryUrl は旧リポジトリ Type4ny-project/type4ny のままなので、判定は variant-rules.json の repositoryRules。Type4ny の履歴には過去に Cloudflare の API トークンを含むファイル（packages/frontend-worker/terraform/…backup、のちに削除）があり、GitHub のプッシュ保護で fork に push できない。そのため fork の base-type4ny は「本家のタグ（2026.12.0）を親に develop の先頭のツリーを載せた 1 コミット」で、ltn と同じく取得元そのもの（上書きしない）。作り直すときは先に `git -C misskey fetch type4ny develop` → `git -C misskey commit-tree 'type4ny/develop^{tree}' -p <develop の本家のタグ>` で base-type4ny を作り直して push する。統合では main-boot.ts（ソースコードの案内のポップアップの条件に Type4ny-Project/Misskey が足されている）と about-misskey.vue（Type4ny の FANBOX の寄付リンク）がぶつかる（rerere に記録済み。どちらの寄付リンクにも v-if=\"!isStandaloneServing\"）。統合後に、開発用の mise.toml を消す手直しコミット（信頼されていない設定として mise がビルドを止める）を旧 ririca-main-type4ny から cherry-pick し直すこと"
+		},
+		{
+			"flavor": "cherrypick",
+			"base": "4.17.0",
+			"notes": "CherryPick 本流（kokonect-link/cherrypick）のタグ 4.17.0（= master の d099587187。本家 2025.10.2 ベース）。misskey/ にリモート cherrypick = https://github.com/kokonect-link/cherrypick.git が要る（tagOpt は --no-tags。CherryPick の 4.10.0〜4.15.0 などのタグは手元の別のタグとぶつかるので、使うタグだけ `git -C misskey fetch cherrypick refs/tags/<版>:refs/tags/<版>` で取る。ririca-統合.sh の fetch --all --tags では「would clobber existing tag」が出るが止まらない）。素の CherryPick 4.15 以降のサーバーと、kokonect-link/cherrypick を名乗るサーバーに当てる（variant-rules.json）。요단강 익스프레스（yodangang.express）は別の variant yodangang。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・settings/index.vue がぶつかる（rerere に記録済み。yodangang と同じ解き方で自動で通る。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない。yodangang と同じ中身）を旧 ririca-main-cherrypick（または ririca-main-yodangang）から cherry-pick し直すこと。CherryPick の新しい版（4.18 など）に上げるときは、そのタグを取って base を差し替える"
+		},
+		{
+			"flavor": "yodangang",
+			"base": "yodangang/ydg-4.17-prod",
+			"notes": "요단강 익스프레스（yodangang.express）のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。CherryPick 本流のタグ 4.17.0（d099587187）に、요단강 独自のコミット 3 つ（1bc9977493 yodangang customization・5efcdcb9cc・2385095735。匿名チャンネル〔anonymize.ts・channel-editor.vue・cherrypick-js の型〕と、ブランドの差し替え〔favicon・splash・welcome.entrance.classic.vue・visitor.vue〕）を載せたもの。版の文字列は本流と同じ 4.17.0 なので、判定は variant-rules.json の repositoryRules（/api/meta の repositoryUrl が github.com/yodangang-express/cherrypick。first: true で版の規則より先に見る）。2026-12-17 までは variant cherrypick としてこの中身を配っていた（そのときの成果物は frontends.bak/cherrypick）。統合と手直しは cherrypick と同じ（rerere に記録済み）。統合後に、CherryPick 用の手直しコミットを旧 ririca-main-yodangang から cherry-pick し直すこと"
+		},
+		{
+			"flavor": "hataskey",
+			"base": "hata-14.0",
+			"notes": "tolehata/hataskey（はたすきー misskey.hatachanoima.net。misskey/ にリモート hata = https://github.com/tolehata/hataskey.git が要る）。ベースは fork のタグ（ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す。CherryPick 系で本家 2026.11.0 ベース。統合では config.ts（ワーカーでも読めるよう hasWindow で分けた形に、apiUrl・wsOrigin を address.origin で合わせる）・MkCustomEmoji.vue・share.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・accounts.ts・settings/notifications.vue がぶつかる（rerere に記録済み）。統合後に、hataskey 用の手直しコミット（standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・寄付の導線を出さない・入口の画面 WelcomePeek のログインを Riricaメニューに任せ参加するボタンを出さない）を旧 ririca-main-hataskey から cherry-pick し直すこと"
+		},
+		{ "flavor": "2026.12.0", "base": "2026.12.0" },
+		{ "flavor": "2026.11.1", "base": "2026.11.1" },
+		{ "flavor": "2026.10.1", "base": "2026.10.1" },
+		{ "flavor": "2026.9.1", "base": "2026.9.1" },
+		{ "flavor": "2026.7.0", "base": "2026.7.0" },
+		{ "flavor": "2026.6.0", "base": "2026.6.0" },
+		{ "flavor": "2026.5.4", "base": "2026.5.4" },
+		{ "flavor": "2026.3.2", "base": "2026.3.2" },
+		{
+			"flavor": "2025.12.2",
+			"base": "2025.12.2",
+			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）"
+		}
+	]
+}

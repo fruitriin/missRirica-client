@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findHandFixes } from '../../script/variant-watch/lib/fork-git.mjs';
-import { formatReport, isShellUpdate, nextUnfinished, planResolve } from '../../script/variant-watch/lib/pipeline.mjs';
+import { builtMatchesServer, check, formatReport, isShellUpdate, matchesByCalendarOnly, nextUnfinished, planResolve } from '../../script/variant-watch/lib/pipeline.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 test('手直しは「Version updated to:」より後。印が無ければ確認が必要（コードレビュー H4）', () => {
@@ -97,5 +97,44 @@ test('いつものチェックアウトの 2.0 は、2.0 で・綺麗で・早�
 		assert.match(fastForwardMain(dir, run), /先に進んでいる（または分かれている）ので揃えない/);
 	} finally {
 		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('作った版の照合: 版の規則で選ぶ fork は接尾辞まで揃わなければ NG（2026-12-19 の hanami 29942 → 29936）', () => {
+	// hanami: サーバーは統合したコミットの数（29942）を名乗るのに、手直しコミットが前の数（29936）を埋め込んだまま
+	assert.equal(builtMatchesServer('2026.11.1-hanami.29936-ririca.0', '2026.11.1-hanami.29942+acea4e8f2c').ok, false);
+	assert.equal(builtMatchesServer('2026.11.1-hanami.29942-ririca.0', '2026.11.1-hanami.29942+acea4e8f2c').ok, true);
+	assert.equal(builtMatchesServer('2026.12.0-kinel.2-ririca.0', '2026.12.0-kinel.2').ok, true);
+	// リポジトリの規則でしか見分けられない fork（resonite.love の anatawa12 など）だけ、元の本家の版が同じなら良し
+	const repoOnly = builtMatchesServer('2026.12.0-vrtl.2-ririca.0', '2026.12.0-resonite-love.20', { calendarOnly: true });
+	assert.equal(repoOnly.ok, true);
+	assert.match(repoOnly.note, /元の本家の版は同じ/);
+	assert.equal(builtMatchesServer('2026.12.0-vrtl.2-ririca.0', '2026.12.0-resonite-love.20').ok, false);
+	assert.equal(builtMatchesServer('2026.11.1-vrtl.2-ririca.0', '2026.12.0-resonite-love.20', { calendarOnly: true }).ok, false);
+	assert.equal(matchesByCalendarOnly({ kind: 'A', matchedBy: 'repository' }), true);
+	assert.equal(matchesByCalendarOnly({ kind: 'A', matchedBy: 'version' }), false);
+	assert.equal(matchesByCalendarOnly({ kind: 'A' }), false);
+	assert.equal(matchesByCalendarOnly({ kind: 'C', versionRule: null, repositoryRule: { repository: 'r', version: 'v' } }), true);
+	assert.equal(matchesByCalendarOnly({ kind: 'C', versionRule: '-buiso([.+\\d-]|$)', repositoryRule: { repository: 'r', version: 'v' } }), false);
+});
+
+test('check: 配った版も push したものも無いなら NG にせず通す（除外の一覧だけのコミット。2026-12-19 の初回の実行）', async () => {
+	const { mkdtempSync, rmSync } = await import('node:fs');
+	const { tmpdir } = await import('node:os');
+	const { join } = await import('node:path');
+	const home = mkdtempSync(join(tmpdir(), 'vw-check-'));
+	const saved = process.env.MISSRIRICA_VW_HOME;
+	process.env.MISSRIRICA_VW_HOME = home;
+	try {
+		const state = { runId: 'test-run', published: [], targets: [{ id: 'A:kinel', status: 'failed' }, { id: 'C:buiso', status: 'failed' }], heldCount: 0 };
+		const out = await check(state, { mainRoot: home, storeVersions: { ios: '2.0.6', android: '2.0.6' }, waitMs: 0 });
+		assert.equal(out.halt, undefined);
+		assert.equal(out.held, null);
+		assert.deepEqual(out.checkResults, []);
+		assert.deepEqual(out.pendingResolve, []);
+	} finally {
+		if (saved == null) delete process.env.MISSRIRICA_VW_HOME;
+		else process.env.MISSRIRICA_VW_HOME = saved;
+		rmSync(home, { recursive: true, force: true });
 	}
 });
