@@ -29,7 +29,8 @@
 		{ "match": "-nala\\.\\d", "variant": "nala", "note": "t1nyb0x/misskey の nala（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。/api/meta の repositoryUrl もこのリポジトリ。例: 2026.12.0-nala.1）" },
 		{ "match": "^4\\.(1[5-9]|[2-9]\\d)\\.\\d", "variant": "cherrypick", "note": "CherryPick 本流（kokonect-link/cherrypick）とその fork の 4.15 以降（例: 4.17.0。CherryPick は独自の番号を名乗り、/api/meta の basedMisskeyVersion に元にした本家の版〔4.17.0 は 2025.10.2〕を載せる。variant は kokonect-link/cherrypick のタグ 4.17.0 から作っている。요단강 익스프레스〔yodangang.express〕も 4.17.0 を名乗るが、repositoryRules の first の行で先に yodangang を選ぶ。Misskey 12・13 の版〔12.x・13.x〕には当たらない）" },
 		{ "match": "-hata\\.\\d", "variant": "hataskey", "note": "tolehata/hataskey（はたすきー misskey.hatachanoima.net。/api/meta の repositoryUrl もこのリポジトリ。CherryPick 系で本家 2026.11.0 ベース。例: 2026.11.0-hata.14.0。variant はタグ hata-14.0 から作っている）" },
-		{ "match": "-ltn\\.\\d", "variant": "ltn", "note": "LIVE THE@TER NET（live-theater.net。例: 2026.11.1-ltn.29149。/api/meta の repositoryUrl は null。ソースは GitHub に無く、サーバーの「ソースコード」の tarball〔https://live-theater.net/tarball/misskey-<版>.tar.gz〕から fork の base-ltn を作っている。カスタム絵文字は表現パック〔expressions/packs/usable〕で配り、リアクションは _<ID> の名前で付くので、本家の画面では絵文字が出ない）" }
+		{ "match": "-ltn\\.\\d", "variant": "ltn", "note": "LIVE THE@TER NET（live-theater.net。例: 2026.11.1-ltn.29149。/api/meta の repositoryUrl は null。ソースは GitHub に無く、サーバーの「ソースコード」の tarball〔https://live-theater.net/tarball/misskey-<版>.tar.gz〕から fork の base-ltn を作っている。カスタム絵文字は表現パック〔expressions/packs/usable〕で配り、リアクションは _<ID> の名前で付くので、本家の画面では絵文字が出ない）" },
+		{ "match": "-buiso([.+\\d-]|$)", "variant": "buiso", "note": "variant-watch が 2026-12-19 に自動で足した（例: 2026.10.1-buiso.1、https://github.com/i544c-me/buicha-social-misskey）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/yodangang-express/cherrypick([/.?#]|$)", "version": "^4\\.\\d+\\.", "variant": "yodangang", "first": true, "note": "요단강 익스프레스（yodangang.express。/api/meta の repositoryUrl は https://github.com/yodangang-express/cherrypick）。版は CherryPick 本流と同じ 4.17.0 なので版では見分けられず、rules の cherrypick の行にも当たる。first: true で rules より先に見て yodangang を選ぶ。variant は ydg-4.17-prod から作っている〔匿名チャンネル・ブランドの差し替え〕。first を知らない古いシェル〔2026-12-17 より前〕は rules の cherrypick〔本流〕で開く" },
@@ -62,7 +63,8 @@
 		{ "repository": "github\\.com/azuki774/azkey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "azkey", "note": "版の規則で見分けている fork の保険（2026-12-18）。azkey.azuki.blue の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.12）以降のサーバーに当てる" },
 		{ "repository": "github\\.com/mendakon/sushiski([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "sushi", "note": "版の規則で見分けている fork の保険（2026-12-18）。sushi.ski の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.11）以降のサーバーに当てる" },
 		{ "repository": "github\\.com/t1nyb0x/misskey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "nala", "note": "版の規則で見分けている fork の保険（2026-12-18）。misskey.t1nyb0x.cloud の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.12）以降のサーバーに当てる" },
-		{ "repository": "github\\.com/tolehata/hataskey([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "hataskey", "note": "版の規則で見分けている fork の保険（2026-12-18）。misskey.hatachanoima.net の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.11）以降のサーバーに当てる" }
+		{ "repository": "github\\.com/tolehata/hataskey([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "hataskey", "note": "版の規則で見分けている fork の保険（2026-12-18）。misskey.hatachanoima.net の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.11）以降のサーバーに当てる" },
+		{ "repository": "github\\.com/i544c-me/buicha-social-misskey([/.?#]|$)", "version": "^(?:2026[.-](?:10|11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "buiso", "note": "variant-watch が 2026-12-19 に自動で足した（例: 2026.10.1-buiso.1、https://github.com/i544c-me/buicha-social-misskey）" }
 	],
 	"labels": {
 		"io": "misskey.io",
@@ -95,7 +97,8 @@
 		"ltn": "live-theater.net",
 		"yodangang": "yodangang.express",
 		"taiyme": "submarin.online",
-		"type4ny": "prismisskey.space"
+		"type4ny": "prismisskey.space",
+		"buiso": "buicha.social"
 	},
 	"quirks": {
 		"tempura": ["dom-content-loaded"]

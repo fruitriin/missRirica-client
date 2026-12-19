@@ -114,6 +114,7 @@
 			"flavor": "2025.12.2",
 			"base": "2025.12.2",
 			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）"
-		}
+		},
+		{ "flavor": "buiso", "base": "buiso/custom" }
 	]
 }
