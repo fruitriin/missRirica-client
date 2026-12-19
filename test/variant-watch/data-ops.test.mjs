@@ -31,7 +31,8 @@ test('オブジェクトに鍵を足す（labels）。あれば変えない', ()
 });
 
 test('空の配列にも足せる（ignore.json）', () => {
-	const text = read('../../script/variant-watch/ignore.json');
+	// 実物の ignore.json は variant-watch が足していくので、空の形を固定で使う
+	const text = '{\n\t"$comment": "除外の一覧",\n\t"entries": []\n}\n';
 	const r = applyOpToText(text, { file: 'x', path: ['entries'], key: 'host', value: { host: 'a.example', reason: 'Sharkey' } });
 	assert.deepEqual(JSON.parse(r.text).entries, [{ host: 'a.example', reason: 'Sharkey' }]);
 	assert.match(r.text, /"entries": \[\n\t\t\{ "host": "a\.example", "reason": "Sharkey" \}\n\t\]/);

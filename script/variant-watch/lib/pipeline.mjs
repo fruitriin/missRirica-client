@@ -131,6 +131,15 @@ export async function collect(state, { history, since = null }) {
 
 // ---------------------------------------------------------------- build
 
+/** fork の base の LICENSE が AGPL か（Plan 0010「確認が必要なもの」） */
+function licenseIsAgpl(dir, sha) {
+	for (const name of ['LICENSE', 'LICENSE.md', 'COPYING']) {
+		const r = git(dir, ['show', `${sha}:${name}`]);
+		if (r.ok) return /GNU AFFERO GENERAL PUBLIC LICENSE/i.test(r.stdout);
+	}
+	return false;
+}
+
 /** 統合 → 手直しの積み直し → ビルド（staging へ）。衝突は halt で止める */
 export async function build(state) {
 	let current = state;
@@ -170,6 +179,10 @@ export async function build(state) {
 		const fetched = fetchForIntegration(misskey, info);
 		if (!fetched.ok) {
 			current = patchTarget(current, target.id, { status: 'failed', note: fetched.error });
+			continue;
+		}
+		if (target.kind === 'C' && !licenseIsAgpl(misskey, fetched.sha)) {
+			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `ライセンスが AGPL と確かめられない（${base} の LICENSE）` });
 			continue;
 		}
 
