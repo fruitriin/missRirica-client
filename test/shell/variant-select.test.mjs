@@ -730,3 +730,24 @@ test('2026-12-18 C: リポジトリの規則は、版の規則で見分けてい
 		assert.doesNotThrow(() => new RegExp(rule.version), rule.variant);
 	}
 });
+
+test('2026-12-20: jiskey（jiskey.dev）は本家と同じ版を名乗るので repositoryUrl で jiskey を選び、本家の 2026.12.0 のサーバーは jiskey にしない', async () => {
+	const { recommendVariantDetail } = await import('../../src/shell/variant-select.js');
+	const names = [...CATALOG_20261218, 'jiskey'];
+	const JISKEY_REPO = 'https://github.com/jj1guj/jiskey';
+	// jiskey.dev の /api/meta（2026-12-20）: version 2026.12.0、repositoryUrl https://github.com/jj1guj/jiskey
+	assert.equal(recommendVariant('2026.12.0', shipped, names, JISKEY_REPO), 'jiskey');
+	assert.equal(recommendVariant('2027.1.0', shipped, names, JISKEY_REPO), 'jiskey');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/jj1guj/jiskey.git'), 'jiskey');
+	// 本家の 2026.12.0 のサーバー（repositoryUrl が本家・無い）は本家の 2026.12.0
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/misskey-dev/misskey'), '2026.12.0');
+	assert.equal(recommendVariant('2026.12.0', shipped, names, null), '2026.12.0');
+	// 似た名前のリポジトリには当てない
+	assert.equal(recommendVariant('2026.12.0', shipped, names, 'https://github.com/jj1guj/jiskey-fork'), '2026.12.0');
+	// variant の元の月（2026.12）より古い版には当てない
+	assert.equal(recommendVariant('2026.11.1', shipped, names, JISKEY_REPO), '2026.11.1');
+	// 版の規則が当たる fork はそのまま
+	assert.equal(recommendVariant('2026.12.0-MISTEMS.127', shipped, names, JISKEY_REPO), 'mistems');
+	// 手元に jiskey が無ければ本家の 2026.12.0 で開き、wanted に jiskey
+	assert.deepEqual(recommendVariantDetail('2026.12.0', shipped, CATALOG_20261218, JISKEY_REPO), { variant: '2026.12.0', wanted: 'jiskey' });
+});
