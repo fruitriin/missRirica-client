@@ -1408,3 +1408,11 @@ hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて�
 2.0.3/2.0.2+ota.20261219.1（ota/2.0.2-2.0.3 に 95a1c0d312 を移植 36557f12de・b3cf9df388）。/check で全 7 ビルドが新版・store 2.0.6。TODO・Plan 0023〜0025・CLAUDE.repo.md（OTA を配る相手は 2.0.6）を更新。
 **次の自分へ**: 次は Plan 0010（variant の自動更新）。OTA は 2.0 から `--native 2.0.6` だけ。ota/* の 2 ブランチと worktree 2 つ、scratchpad の aab209/ の片付けはオーナー判断。Android の差分のキャッシュの刈り込みは未着手。
 **気になっていること**: 古い版向けのお知らせは Web で確かめたが、初回の読み込みで出なかった（偽の Capacitor が置き換えられたためと見立て。実機未確認）
+
+##### 2026-12-19 — Plan 0010 の項目 1〜6・8 を実装（未 push・本番未実行）
+**やったこと**: サブエージェントが `node script/variant-watch/run.mjs`（段 collect→build→verify→push→commit→publish→check→report、鍵 ~/.cache/missririca-variant-watch/lock、state.json で再開、preflight、
+専用 worktree ../missRirica-client-wt-variant-watch、分類 A〜F の純関数、`/variant-watch` スキル、knowhow variant-watch-automation.md）を実装（54b96ec96e・51e58feed9・0e33bf4782・005ae3b56a。test 476）。
+`--dry-run --try-build kinel` で統合・ビルド・visitor の確かめまで通った（本体の frontends/ は変えていない）。コードレビューと文書レビューを並行で起動。
+**次の自分へ**: レビューの指摘を直す（とくに「2.0 への push で手元の未 push のコミットまで出す」）→ push → 項目 7（13:00 のスケジュールタスクがこのセッション〔local_68f15731…〕に `/variant-watch を実行して` を送る）→
+オーナーに許可のルール `Bash(node script/variant-watch/run.mjs *)` などを足してもらう → 初回の本番の実行は push の前で止めて様子を見る。
+**気になっていること**: 共有の misskey に vw/ririca-main-kinel とローカルタグが残っている（害なし）
