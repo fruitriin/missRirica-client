@@ -16,7 +16,7 @@ feedback_since: 2026-12-09
 
 ## 関連 Plan
 
-- [Plan 0023: ririca の機能ブランチをまとめ直す](../0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
+- [Plan 0023: ririca の機能ブランチをまとめ直す](0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。作り直しの時期を合わせられる
 - [Plan 0020: 非 Misskey コード全体の最適化](0020-codebase-optimization.md) — 同じ時期の最適化。CDN・KV・ファイルの除外はそちら。この Plan は Plan 0020 の Phase 1-A（scripts/・sf2 の除外）と Phase 3（CDN）のあとに進めると効果を測りやすい
 - [Plan 0017: ライブアップデートの自前運用](0017-self-hosted-live-update.md) — 更新サーバーと端末の取得の仕組み
 - [Plan 0019: 同梱に無い fork を初回ログインで取る](0019-first-login-fork-via-ota.md) — 取得中の「準備・取得 NN%」の表示（項目2 で使う）

@@ -22,11 +22,11 @@ feedback_since: 2026-12-18
 
 ## 関連 Plan
 
-- [Plan 0017: 自前のライブアップデート](done/0017-self-hosted-live-update.md) — 今の版名（`<ストアの版>+ota.<日付>.<連番>`）と配信の仕組みの元
-- [Plan 0022: OTA の差分を小さくする](done/0022-ota-delta-and-delivery-redesign.md) — release のメタデータを shell と variant の断片に分けた元
+- [Plan 0017: 自前のライブアップデート](0017-self-hosted-live-update.md) — 今の版名（`<ストアの版>+ota.<日付>.<連番>`）と配信の仕組みの元
+- [Plan 0022: OTA の差分を小さくする](0022-ota-delta-and-delivery-redesign.md) — release のメタデータを shell と variant の断片に分けた元
 - [Plan 0023: ririca の機能ブランチのまとめ直し](0023-squash-ririca-feature-branches.md) — 全 variant の作り直しを伴う。そのときの OTA が「フォーク・バージョンだけの更新」の典型になる
 - [Plan 0025: 案内の頻度の見直し](0025-notice-frequency.md) — 同じ日に決めた「最新の版にだけ OTA を配る」方針の上に立つ。0024 より先に出すなら今の形の版名で出す
-- [Plan 0010: variant の作り直しの自動化](0010-variant-telemetry-and-update-tickets.md) — 0024 が前提。毎日の variant だけの OTA で「アプリを更新しました」を出さないため。フォーク・バージョンの更新ログ（項目 5）は自動の作り直しの報告にも使う
+- [Plan 0010: variant の作り直しの自動化](../0010-variant-telemetry-and-update-tickets.md) — 0024 が前提。毎日の variant だけの OTA で「アプリを更新しました」を出さないため。フォーク・バージョンの更新ログ（項目 5）は自動の作り直しの報告にも使う
 
 ## 目的
 
