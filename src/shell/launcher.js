@@ -105,6 +105,7 @@ import { miauthPermissionsFor } from './miauth-permissions.js';
 import { singleFlight } from './single-flight.js';
 import { installAmbientAudioSession } from './audio-session.js';
 import { installTrackerBlock, sanitizeCachedInstance } from './tracker-block.js';
+import { LAUNCHER_VIEW_KEY, launcherViewFor } from './launcher-intent.js';
 
 // 起動トーストを最後に出した「variant@版」をサーバーごとに覚える（{ [instanceUrl]: string }）。
 // ririca: 接頭辞なのでサーバー別プロファイルの退避・復元の対象外になり、切替・再起動を跨いで残る
@@ -1679,8 +1680,11 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// listAccounts / switchAccount はアカウントメニュー（本家 accounts.ts getAccountMenu の
 		// standalone 分岐）がシェル台帳でアカウントスイッチするために使う
 		window.__ririca = {
-			openLauncher() {
+			// アカウントメニューの「アカウントを追加」から呼ばれたら、ログインの入力画面で開く（launcher-intent.js）
+			openLauncher(options) {
 				sessionStorage.setItem(FORCE_LAUNCHER_KEY, '1');
+				if (launcherViewFor(options, window.event) === 'signin') sessionStorage.setItem(LAUNCHER_VIEW_KEY, 'signin');
+				else sessionStorage.removeItem(LAUNCHER_VIEW_KEY);
 				location.reload();
 			},
 			// Misskey 側の通知設定画面からの導線（fork の standalone 分岐が呼ぶ）。
@@ -4693,6 +4697,12 @@ function startShell() {
 		if (sessionStorage.getItem(OPEN_NOTIFY_KEY) === '1') {
 			sessionStorage.removeItem(OPEN_NOTIFY_KEY);
 			openNotifySettingsFor(localStorage.getItem(ACTIVE_KEY));
+		}
+		// アカウントメニューの「アカウントを追加」からの導線: ログインのタブのサーバーの入力欄を見せる
+		if (sessionStorage.getItem(LAUNCHER_VIEW_KEY) === 'signin') {
+			sessionStorage.removeItem(LAUNCHER_VIEW_KEY);
+			selectTab('connect');
+			showConnectView('signin');
 		}
 	} else if (activeEntry != null) {
 		if (activeEntry.frontendVariant == null) {
