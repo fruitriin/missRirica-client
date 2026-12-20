@@ -1442,3 +1442,9 @@ hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて�
 visitor で 2026.12.0-ltn.29225-ririca.0 が開き、表現パックのリアクションが出る（.playwright-mcp/variant-ltn-29225-*.png）。OTA 2.0.6+ota.0.9 を production（ltn だけの更新）、/check で ios・android とも ltn が新版。variant-watch の分類は F（配信済み）になり、持ち越しは次の run で外れる。
 **次の自分へ**: 版のイベントが届いたら `npx sentry issue resolve MISSRIRICA-7T --in missririca@2.0.6+ota.0.9`。LTN の版が上がるたびに同じ手作業（flavors.json の ltn の注記）。
 **気になっていること**: visitor の画面で live-theater.net の /api/stats が CORS で失敗する（サーバー側の設定。画面の統計の 1 か所だけ）
+
+##### 2026-12-20 — 形式手法のセッションの修正（アプリの更新の案内）を 2.0 に取り込み（OTA は次のシェルの更新と一緒）
+**やったこと**: 「[missRirica-client]形式手法(TLA+/Lean)でバグ探索」のセッション（worktree ../missRirica-client-wt-formal、未コミット）の修正を 2.0 に当てた（b4865f74af）。
+noticeApplied はシェルが変わった版だけ、otaApplied と n の印をトーストの直前で書く（先に書くと、前面に出る前に終わったとき案内しないまま案内済みになる）。formal/ota-notice（TLA+・台帳）とテストも。test 506・lint・TLC 4 設定とも期待どおり。
+**次の自分へ**: オーナー判断で単独では出さない。**次にシェルを変えて OTA を出すとき（n が上がる最初の版）に一緒に入る**ので、CHANGELOG のその版の節に「アプリの更新の案内が出ないことがあったのを直した」の 1 行を足す。
+**気になっていること**: 台帳の「ドメインへの質問」2 つ（O2 の言い直し・Plan 0024 の表の「n が違う」）はオーナー未回答。worktree wt-formal の片付けはオーナー判断
