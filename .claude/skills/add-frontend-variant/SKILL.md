@@ -134,7 +134,7 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 
 - base-* は GitHub の compare リンク用スナップショット
   （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）
-- `.claude/addf/Progress.md` の日記を更新し、missRirica-client 側（rules / flavors / test / submodule pointer 等）をコミット（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）
+- 日誌（`.claude/addf/journal/`、Progress.md の運用ルール 3.5）に日記を書き、missRirica-client 側（rules / flavors / test / submodule pointer 等）をコミット（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）
 
 ## 注意
 
