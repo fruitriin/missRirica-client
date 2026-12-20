@@ -179,6 +179,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 ## TestFlight 配布（fastlane）
 
+ストアの版を出すときの順序と判断（ストアの更新が必要な変更の洗い出し・その版向けの OTA の先出し・hold・提出・取り下げ・公開）は `/store-release`（`.claude/skills/store-release/SKILL.md`）にまとめてある。
+
 - 場所: `ios/App/`（Gemfile と `fastlane/`）。Ruby は mise の ruby + bundler を使い、
   gem はリポジトリ内 `ios/App/vendor/` に閉じる（`.bundle/config` は git 管理外のため、
   path 設定は下の初回手順で毎クローン実行する）
