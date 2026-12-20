@@ -132,6 +132,8 @@ export async function collect(state, { history, since = null }) {
 		if (t.needsConfirmation != null) return { ...out, status: 'needs-confirmation', note: t.needsConfirmation };
 		if (t.kind === 'A' || t.kind === 'B') {
 			const entry = flavors.find((f) => f.flavor === t.flavor);
+			// Calckey 系（Cluckey）は ririca/* の統合では作れない。別の道具で手で作り直す（Plan 0018）
+			if (entry?.kind === 'calckey') return { ...out, base: entry.base, status: 'needs-confirmation', note: `Calckey 系の variant（kind: calckey）。node script/build-calckey-flavor.mjs ${t.flavor} --integrate で手で作り直す（script/flavors.json の注記）` };
 			const base = entry?.base ?? (t.kind === 'B' ? t.tag : null);
 			if (base == null) return { ...out, status: 'needs-confirmation', note: 'script/flavors.json に base が無い' };
 			const info = describeBase(base, remoteNames);

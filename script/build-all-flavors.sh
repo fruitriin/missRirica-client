@@ -4,7 +4,8 @@
 # 使い方: fish script/build-all-flavors.sh
 # 対象の定義と各 flavor の個別事情（Node 版・手直しコミット等）は script/flavors.json で管理する。
 
-set -l targets (node -e "const d = JSON.parse(require('fs').readFileSync('script/flavors.json', 'utf8')); for (const f of d.flavors) console.log(f.flavor + ':' + f.base);")
+# kind: calckey（Cluckey などの Calckey 系）は本家の variant と別の道具（script/build-calckey-flavor.mjs）で作るので、base の代わりに @calckey を渡す
+set -l targets (node -e "const d = JSON.parse(require('fs').readFileSync('script/flavors.json', 'utf8')); for (const f of d.flavors) console.log(f.flavor + ':' + (f.kind === 'calckey' ? '@calckey' : f.base));")
 
 set -l ok
 set -l failed
@@ -16,6 +17,16 @@ for t in $targets
     if test -d frontends/$flavor
         echo "スキップ: $flavor（frontends/$flavor が既にある）"
         set -a ok $flavor
+        continue
+    end
+    if test "$base" = '@calckey'
+        if node script/build-calckey-flavor.mjs $flavor --integrate
+            set -a ok $flavor
+        else
+            set -a failed $flavor
+            git -C misskey cherry-pick --abort 2>/dev/null
+            git -C misskey reset --hard >/dev/null 2>&1
+        end
         continue
     end
     if fish script/build-frontend-flavor.sh $flavor $base

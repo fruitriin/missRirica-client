@@ -755,3 +755,23 @@ test('2026-12-20: jiskey（jiskey.dev）は本家と同じ版を名乗るので 
 	// 手元に jiskey が無ければ本家の 2026.12.0 で開き、wanted に jiskey
 	assert.deepEqual(recommendVariantDetail('2026.12.0', shipped, CATALOG_20261218, JISKEY_REPO), { variant: '2026.12.0', wanted: 'jiskey' });
 });
+
+test('2026-12-20: Cluckey（mkkey.net）は Calckey のリポジトリと日付 + SHA の版の両方が合うときだけ cluckey を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2026.12.0', 'cluckey'];
+	const CALCKEY_REPO = 'https://codeberg.org/calckey/calckey';
+	// mkkey.net の /api/meta（2026-12-20 実測: version 2026.12.19+350c8c・repositoryUrl は Calckey 本流）
+	assert.equal(recommendVariant('2026.12.19+350c8c', shipped, names, CALCKEY_REPO), 'cluckey');
+	assert.equal(recommendVariant('2026.1.5+0a1b2c', shipped, names, 'https://github.com/emtkmkk/mkkey'), 'cluckey');
+	// 本家の開発版の形（2026.11.1+<SHA>）でも、本家のリポジトリなら cluckey にしない
+	assert.notEqual(recommendVariant('2026.11.1+abcdef', shipped, names, 'https://github.com/misskey-dev/misskey'), 'cluckey');
+	assert.notEqual(recommendVariant('2026.11.1+abcdef', shipped, names, null), 'cluckey');
+	// Calckey 本流・Firefish の版の形には当てない
+	assert.notEqual(recommendVariant('14.0.0-rc3', shipped, names, CALCKEY_REPO), 'cluckey');
+	assert.notEqual(recommendVariant('1.0.4-beta', shipped, names, 'https://git.joinfirefish.org/firefish/firefish'), 'cluckey');
+	// variant の版は 2026.12.19-ririca.0+350c8c。サーバーの 2026.12.19+350c8c と同じ版、次のコミットは別の版
+	assert.equal(variantBaseVersion('2026.12.19-ririca.0+350c8c'), '2026.12.19+350c8c');
+	assert.equal(sameServerVersion('2026.12.19+350c8c', variantBaseVersion('2026.12.19-ririca.0+350c8c')), true);
+	assert.equal(sameServerVersion('2026.12.20+1b2c3d', variantBaseVersion('2026.12.19-ririca.0+350c8c')), false);
+});

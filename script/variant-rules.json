@@ -67,7 +67,8 @@
 		{ "repository": "github\\.com/t1nyb0x/misskey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "nala", "note": "版の規則で見分けている fork の保険（2026-12-18）。misskey.t1nyb0x.cloud の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.12）以降のサーバーに当てる" },
 		{ "repository": "github\\.com/tolehata/hataskey([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "hataskey", "note": "版の規則で見分けている fork の保険（2026-12-18）。misskey.hatachanoima.net の /api/meta の repositoryUrl。fork が版の形を変えて版の規則に当たらなくなっても選べるようにする。variant の元の版の月（2026.11）以降のサーバーに当てる" },
 		{ "repository": "github\\.com/i544c-me/buicha-social-misskey([/.?#]|$)", "version": "^(?:2026[.-](?:10|11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "buiso", "note": "variant-watch が 2026-12-19 に自動で足した（例: 2026.10.1-buiso.1、https://github.com/i544c-me/buicha-social-misskey）" },
-		{ "repository": "github\\.com/uboar/nicomedkey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "nicomedkey", "note": "variant-watch が 2026-12-20 に自動で足した（例: 2026.12.0-nicomedkey、https://github.com/uboar/nicomedkey）" }
+		{ "repository": "github\\.com/uboar/nicomedkey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "nicomedkey", "note": "variant-watch が 2026-12-20 に自動で足した（例: 2026.12.0-nicomedkey、https://github.com/uboar/nicomedkey）" },
+		{ "repository": "^https?://(?:codeberg\\.org/calckey/calckey|github\\.com/emtkmkk/mkkey)(?:\\.git)?/?$", "version": "^\\d{4}\\.\\d{1,2}\\.\\d{1,2}\\+[0-9a-f]{6}$", "variant": "cluckey", "note": "Cluckey（もこきー mkkey.net、emtkmkk/mkkey。Calckey 2023-05 系の別の土台）。/api/meta の repositoryUrl は Calckey 本流の https://codeberg.org/calckey/calckey のまま。版はビルドの元のコミットの日付 + SHA の先頭 6 文字（例: 2026.12.19+350c8c。月日はゼロ埋めなし）。本家の開発版も 2026.11.1+abcdef の形を名乗りうるので版の規則にはせず、Calckey のリポジトリと版の形の両方が合うときだけ当てる（Calckey 本流・Firefish の 1.x などの版には当たらない）。variant は script/build-calckey-flavor.mjs で作る（Plan 0018）" }
 	],
 	"labels": {
 		"io": "misskey.io",
@@ -103,7 +104,8 @@
 		"type4ny": "prismisskey.space",
 		"buiso": "buicha.social",
 		"jiskey": "jiskey.dev",
-		"nicomedkey": "nicomedkey.cc"
+		"nicomedkey": "nicomedkey.cc",
+		"cluckey": "mkkey.net"
 	},
 	"quirks": {
 		"tempura": ["dom-content-loaded"]
