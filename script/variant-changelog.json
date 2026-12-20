@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.0.5"
+			"2.0.6+ota.0.6"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -128,6 +128,10 @@
 				"version": "2026.12.0-nala.1-ririca.0",
 				"part": "37d70a5482abe89b8937874a3656d9d79e2ea19a3e82333b4917e12d57e069cd"
 			},
+			"nicomedkey": {
+				"version": "2026.12.0-nicomedkey-ririca.0",
+				"part": "18b8ce56d5dd0cae497147898195d226de660b67c8d2ab012e015783dee34f9f"
+			},
 			"nijimiss": {
 				"version": "2026.7.0-nijimiss.1-ririca.0",
 				"part": "44d558f48ef8d19c00c4c8e3d67fc357b8cb28b3dee2fd579b712935930a74d0"
@@ -165,8 +169,8 @@
 				"part": "a2c101e9cdf96697bbd200b32543290c94690a08667add3a3ae3649c8c2bb1eb"
 			},
 			"voskey": {
-				"version": "2026.11.1-voskey-ririca.0",
-				"part": "47d0ecda15f233170c955b321be6dbb38b101ddbd391635039e213cc6e03b4f3"
+				"version": "2026.12.0-voskey-ririca.0",
+				"part": "af06d61ae41766eed6161f23d9f6195521ffe2141e1f58f58c7bff6b4fbff31b"
 			},
 			"yami": {
 				"version": "2026.11.1-yami-1.9.41-ririca.0",
@@ -179,6 +183,25 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-20",
+			"versions": [
+				"2.0.6+ota.0.6"
+			],
+			"changes": [
+				{
+					"variant": "nicomedkey",
+					"change": "added",
+					"to": "2026.12.0-nicomedkey-ririca.0"
+				},
+				{
+					"variant": "voskey",
+					"change": "updated",
+					"from": "2026.11.1-voskey-ririca.0",
+					"to": "2026.12.0-voskey-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-20",
 			"versions": [
