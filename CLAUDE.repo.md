@@ -373,6 +373,10 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   1. 審査に出す前に `publish --remote --native <新しい版> --promote` で、その版向けの OTA（全 variant）を production に出す
   2. 審査に出したら `config --hold ios:<ビルド番号> --remote`（Android も）。審査の端末は同梱の 3 本だけで動く（審査用アカウントは mistems）
   3. 公開の操作の直前に hold を外す（App Store は「手動でリリース」、Play は管理対象の公開をオンにしておき、hold を外してから公開する）
+  - **既定（`default`）を上げる時機**（2026-12-20 オーナーの決定）: 本家のその月の最初のリリース（例 2026.12.0）は公開から 14 日たってから、
+    その月の 2 回目以降のリリース（例 2026.12.1）はいつでも上げてよい。ただし切り替えるのはストアの版を出すときだけで、既定を上げるためだけにストアの版は出さない
+    （14 日はストアの版を組む日で数える。判断は `/store-release` の段 0）。既定は OTA の catalog にも載るので、書き換えたコミットから出す OTA は古いストアの版の端末の既定も変える。
+    2026.12.0 は 2026-12-12 に公開されたので、2026-12-26 以降に組むストアの版（2.0.7 の見込み）で上げられる
 - 手元での確認: `cd updater && npm run dev -- --persist-to <scratchpad> --var ADMIN_TOKEN:<トークン>` →
   `RIRICA_UPDATER_URL=http://localhost:8787 node script/build-shell.mjs --variants 2026.11.1`（ストアの版に見立てて variant を絞る）→
   `npx cap sync && node script/fix-capapp-spm.mjs`。capacitor.config.json に一時的に `"httpsOnly": false` を足す（http の localhost のため。
