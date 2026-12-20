@@ -90,7 +90,7 @@ const OTA_LOG_KEY = 'ririca:otaLog'; // 直近 30 件の OTA の記録（パン�
 const REPORTED_KEY = 'ririca:otaReported'; // { '<段階>|<版>|<分類>': 送った時刻 } … 同じ失敗を 24 時間に 1 回だけ送る（2.0.4）
 
 const CHECK_INTERVAL_MS = 60 * 60 * 1000;
-const VARIANT_GRACE_MS = 30 * 24 * 60 * 60 * 1000; // 使わなくなってから 30 日は手元に残す
+const VARIANT_GRACE_MS = 14 * 24 * 60 * 60 * 1000; // 使わなくなってから 14 日は手元に残す（2026-12-20 オーナーの決定で 30 日から短くした。Plan 0026）
 
 const updater = () => window.Capacitor?.Plugins?.CapacitorUpdater ?? null;
 const appPlugin = () => window.Capacitor?.Plugins?.App ?? null;
@@ -266,7 +266,7 @@ export async function bundleInfo() {
 	}
 }
 
-/** variant を使った記録（使わなくなった variant を 30 日後に次の版から外すため） */
+/** variant を使った記録（使わなくなった variant を 14 日後に次の版から外すため） */
 export function markVariantUsed(name) {
 	if (typeof name !== 'string') return;
 	const usage = readJson(VARIANT_USAGE_KEY, {});
@@ -274,7 +274,7 @@ export function markVariantUsed(name) {
 	writeJson(VARIANT_USAGE_KEY, usage);
 }
 
-/** この端末が使う variant（台帳のアカウントの variant・30 日以内に使ったもの・既定） */
+/** この端末が使う variant（台帳のアカウントの variant・14 日以内に使ったもの・既定） */
 export function neededVariants(extra = []) {
 	const names = new Set(extra);
 	for (const entry of deps?.loadAccounts?.() ?? []) {
@@ -297,7 +297,7 @@ export function neededVariants(extra = []) {
 	return [...names].sort();
 }
 
-/** この端末が実際に使っている variant（台帳のアカウントと 30 日以内に使ったもの。既定は数えない）。フォーク・バージョンの更新の控えに使う */
+/** この端末が実際に使っている variant（台帳のアカウントと 14 日以内に使ったもの。既定は数えない）。フォーク・バージョンの更新の控えに使う */
 function usedVariants() {
 	const names = new Set();
 	for (const entry of deps?.loadAccounts?.() ?? []) {

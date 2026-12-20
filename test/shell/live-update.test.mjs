@@ -246,3 +246,17 @@ test('サーバーの名前の表: 同梱の規則の名前の行に、署名を
 	store.set('ririca:otaVerifiedRules', JSON.stringify({ version: '2.0.5+ota.20261217.3', rules: [{ match: 'MISTEMS', variant: 'mistems' }] }));
 	assert.deepEqual(lu.variantServerLabels(), { io: 'misskey.io' });
 });
+
+// ---- 使わなくなった variant の猶予（14 日。2026-12-20 オーナーの決定、Plan 0026 項目6） ----
+
+test('使わなくなった variant は 14 日を過ぎると取る variant から外れ、記録も消える', () => {
+	const day = 24 * 60 * 60 * 1000;
+	const now = Date.now();
+	store.set('ririca:variantLastUsed', JSON.stringify({ mistems: now - 13 * day, tempura: now - 15 * day }));
+	const names = lu.neededVariants();
+	assert.ok(names.includes('mistems'), '13 日前に使った variant は残す');
+	assert.ok(!names.includes('tempura'), '15 日前に使った variant は外す');
+	assert.ok(names.includes('io'), '台帳のアカウントの variant は猶予と関係なく取る');
+	assert.ok(names.includes('2026.11.1'), '既定は猶予と関係なく取る');
+	assert.deepEqual(Object.keys(JSON.parse(store.get('ririca:variantLastUsed'))), ['mistems']);
+});
