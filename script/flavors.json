@@ -117,6 +117,7 @@
 			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）"
 		},
 		{ "flavor": "buiso", "base": "buiso/custom" },
-		{ "flavor": "jiskey", "base": "jiskey/master", "notes": "jj1guj/jiskey（jiskey.dev。misskey/ にリモート jiskey = https://github.com/jj1guj/jiskey.git が要る）。サーバーは本家と同じ版（2026.12.0）を名乗るので、判定は variant-rules.json の repositoryRules。jiskey はリリースのたびにタグ jiskey_<版> を master に打ち、Docker イメージもそのタグから作る（.github/workflows/jiskey_docker.yml）ので、base は master（既定ブランチ jiskey_develop と同じツリー。develop は本家の develop の写し）。2026-12-20 の統合はコンフリクトなし" }
+		{ "flavor": "jiskey", "base": "jiskey/master", "notes": "jj1guj/jiskey（jiskey.dev。misskey/ にリモート jiskey = https://github.com/jj1guj/jiskey.git が要る）。サーバーは本家と同じ版（2026.12.0）を名乗るので、判定は variant-rules.json の repositoryRules。jiskey はリリースのたびにタグ jiskey_<版> を master に打ち、Docker イメージもそのタグから作る（.github/workflows/jiskey_docker.yml）ので、base は master（既定ブランチ jiskey_develop と同じツリー。develop は本家の develop の写し）。2026-12-20 の統合はコンフリクトなし" },
+		{ "flavor": "nicomedkey", "base": "nicomedkey/main" }
 	]
 }
