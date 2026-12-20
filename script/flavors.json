@@ -1,5 +1,5 @@
 {
-	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
+	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{
@@ -7,7 +7,11 @@
 			"base": "io/main",
 			"notes": "統合後に io 独自のメール登録必須バナー（ui/_common_/announcements.vue）を MiAuth・手動トークンで出さない手直しコミット（a4690fd0c1 等）を旧 ririca-main-io から cherry-pick し直すこと（/api/i に email が含まれず常に未登録に見えるため）。続けて、standalone 配信ではタイムラインのストリームに minimize を送らない手直しコミット（components/MkStreamingNotesTimeline.vue、ブランチ ririca-io/no-minimize-standalone の先頭 e77cf96c16）も cherry-pick し直すこと（軽量通知ではノートごとに /notes/<id>.json をネイティブ通信で取り、デッキで iOS が詰まるため）。最後に、renderChunk のプラグイン（unref(i18n) の除去・CSS Modules のクラス名の展開）を magic-string で書く手直しコミット（ブランチ ririca-io/sourcemap-hires の先頭 faac89de96）も cherry-pick し直すこと（io の rolldown 1.1.x では RolldownMagicString を返すとソースマップが約 150 バイトに 1 か所まで粗くなるため。出力するコードは変わらない。io の rolldown が 1.2.16 以降に上がったら不要）。そのあと、standalone 配信ではストリームで受けたノートをまとめて一覧に入れる手直しコミット（components/MkStreamingNotesTimeline.vue と新しい utility/ririca-stream-batch.ts、ブランチ ririca-io/batch-stream-standalone の先頭 d1a049b835）も cherry-pick し直すこと（io は流量が多く、デッキでカラムごとに 1 件ずつ isTop()・再描画・TransitionGroup の位置の計算が起きて iOS の WebView が詰まるため。全カラムで共有する 1 秒のタイマーでまとめて入れる）"
 		},
-		{ "flavor": "tempura", "base": "tempura/master" },
+		{
+			"flavor": "tempura",
+			"base": "tempura/master",
+			"notes": "統合後に、standalone 配信では起動時の PWA インストールの案内（boot/main-boot.ts の suggestPwaInstall、MkPwaInstallSuggestion.vue。tempura 2.0.31 で追加）を出さない手直しコミット（ブランチ ririca-tempura/no-pwa-suggestion-standalone の先頭 4da63d913a）を旧 ririca-main-tempura から cherry-pick し直すこと（アプリの WebView では display-mode: standalone も navigator.standalone も false で isSecureContext は true のため、ログインした利用者にアプリの中で PWA のインストールを勧めてしまう）"
+		},
 		{ "flavor": "taiyme", "base": "taiyme/develop" },
 		{ "flavor": "anatawa12", "base": "anatawa12/vmimi-relay-timeline/releases" },
 		{ "flavor": "yami", "base": "yami/master" },
