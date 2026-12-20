@@ -49,11 +49,6 @@ See `.claude/addf/guides/codex-setup.md` for detailed Codex setup instructions.
 - Quality gate process (manual execution of review steps)
 - Progress tracking (`.claude/addf/Progress.md`)
 
-### Note for ADDF framework development
-
-This repository (ADDF itself) is primarily developed with Claude Code.
-If you're contributing to ADDF, Claude Code is recommended.
-
 ### What requires Claude Code
 
 - Skills (`/addf-*` commands) — Codex skills use a different format (`.agents/skills/`)
