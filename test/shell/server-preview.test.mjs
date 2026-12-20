@@ -199,3 +199,26 @@ test('画面の fetch が TypeError なら corsBlocked、時間切れは数え�
 	assert.equal((await createRequest(slow.win)({ url: 'https://s.example/api/meta', timeoutMs: 1000 })).corsBlocked, false);
 });
 
+
+test('2026-12-20: 古い /api/signin のサーバー（signin-flow の前の Misskey・Calckey 系）を見分ける（Plan 0018）', async () => {
+	const { isBeforeSigninFlow, metaUsesLegacySignin, summarizeMeta } = await import('../../src/shell/server-preview.js');
+	assert.equal(isBeforeSigninFlow('2024.9.0'), true);
+	assert.equal(isBeforeSigninFlow('2024.10.0'), false);
+	assert.equal(isBeforeSigninFlow('2026.11.1-io.3a'), false);
+	assert.equal(isBeforeSigninFlow('13.14.2'), true);
+	assert.equal(isBeforeSigninFlow('2023.12.2'), true);
+	// CherryPick は basedMisskeyVersion で見る。読めなければ false
+	assert.equal(isBeforeSigninFlow('4.17.0', '2025.10.2'), false);
+	assert.equal(isBeforeSigninFlow('4.11.0', '2024.5.0'), true);
+	assert.equal(isBeforeSigninFlow('4.17.0'), false);
+	assert.equal(isBeforeSigninFlow(null), false);
+	// mkkey.net（Cluckey）: 版は日付の形で Misskey 2026.12 と紛れるが、Calckey のリポジトリで見分ける
+	const mkkey = META({ version: '2026.12.19+350c8c', repositoryUrl: 'https://codeberg.org/calckey/calckey', enableRecaptcha: true });
+	assert.equal(metaUsesLegacySignin(mkkey), true);
+	const summary = summarizeMeta(mkkey, 'https://mkkey.net');
+	assert.equal(summary.captcha, true);
+	assert.equal(summary.legacySignin, true);
+	assert.equal(metaUsesLegacySignin(META({ version: '2026.1.5+0a1b2c', repositoryUrl: 'https://github.com/emtkmkk/mkkey' })), true);
+	assert.equal(metaUsesLegacySignin(META({ version: '2026.11.1', repositoryUrl: 'https://github.com/misskey-dev/misskey' })), false);
+	assert.equal(metaUsesLegacySignin(META({ version: '2026.11.1', repositoryUrl: 'https://github.com/emtkmkk/mkkey-fork' })), false);
+});

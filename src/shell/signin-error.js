@@ -17,6 +17,10 @@ const ID_WRONG_TOTP = 'cdf1235b-ac71-46d4-a3a6-84ccce48df6f';
 const ID_NO_SUCH_USER = '6cc579cc-885d-43d8-95c2-b8c7fc963280';
 const ID_SUSPENDED = 'e03a5f46-d309-4865-9b69-56282d94e1eb';
 const ID_RATE_LIMIT = '22d05606-fbcf-421a-a2db-b32610dcfd1b';
+// 古い /api/signin（Misskey 2024.9 まで・Calckey 系の Cluckey）だけが返すもの
+const ID_TWO_FACTOR_NO_KEY = 'f27fd449-9af4-4841-9249-1f989b9fa4a4'; // 2 段階認証が有効で確認コードが無く、セキュリティキーも無い（Cluckey）
+const ID_USAGE_PAUSED = 'c9a4e2b1-7f3d-4a2e-9e1c-0d5b8a4e6f2a'; // 利用を一時停止している（Cluckey）
+const ID_DELETED = 'b8f1a6c2-3d47-4e59-9a0b-2c7e5d4f8a13'; // 削除したアカウント（Cluckey）
 
 // captcha の失敗の文言の手がかり（CaptchaError、または各 captcha の名前）
 const CAPTCHA_RE = /captcha|turnstile/i;
@@ -83,6 +87,12 @@ export function describeSigninFailure({ status, json, otpSent = false }) {
 	if (errorId === ID_SUSPENDED) {
 		return { kind: 'suspended', message: 'このアカウントは凍結されているため、ログインできません。' };
 	}
+	if (errorId === ID_USAGE_PAUSED) {
+		return { kind: 'suspended', message: 'このアカウントは利用を一時停止しているため、ログインできません。サーバーの Web サイトで再開してください。' };
+	}
+	if (errorId === ID_DELETED) {
+		return { kind: 'suspended', message: 'このアカウントは削除されているため、ログインできません。' };
+	}
 	const detail = detailOf(json);
 	if (typeof status === 'number' && status >= 500) {
 		return {
@@ -110,4 +120,34 @@ export const CAPTCHA_GUIDE = Object.freeze({
 /** 2 段階認証を設定する画面（サーバーの設定 → セキュリティ）の URL */
 export function securitySettingsUrl(instanceUrl) {
 	return new URL('/settings/security', instanceUrl).href;
+}
+
+/**
+ * サーバーに /api/signin-flow が無いか（2026-12-20、Plan 0018）。
+ * signin-flow は Misskey 2024.10.0 で入った。それより前の Misskey と Calckey 系（Cluckey〔mkkey.net〕など）は
+ * 古い /api/signin だけを持ち、signin-flow には 404 を返す（mkkey.net は本文が JSON でない "Not Found"）。
+ * signin-flow の「ユーザーがいない」も 404 だが、こちらは error.id を持つので見分けられる
+ */
+export function isSigninFlowMissing(status, json) {
+	if (status !== 404) return false;
+	const id = json?.error != null && typeof json.error === 'object' ? json.error.id : null;
+	return typeof id !== 'string' || id === '';
+}
+
+/**
+ * 古い /api/signin の応答を読む（2026-12-20、Plan 0018）。戻り値の kind:
+ *   'ok'        … token にアクセストークン（応答の i）
+ *   'need-code' … 2 段階認証の確認コードが要る。古い /api/signin は確認コードが無いと、セキュリティキーの
+ *                 チャレンジ（200、i なし）か、キーが無い印（403 f27fd449）を返す。アプリはセキュリティキーを使えないので、
+ *                 確認コードを打ってもらって送り直す
+ *   'failure'   … それ以外。failure に describeSigninFailure の結果
+ * 古い /api/signin は captcha を確かめない（signin の captcha も Misskey 2024.10.0 から）
+ */
+export function interpretLegacySignin({ status, json, otpSent = false }) {
+	if (status === 200 && json != null && typeof json === 'object') {
+		if (typeof json.i === 'string' && json.i !== '') return { kind: 'ok', token: json.i };
+		if (!otpSent) return { kind: 'need-code' };
+	}
+	if (!otpSent && json?.error?.id === ID_TWO_FACTOR_NO_KEY) return { kind: 'need-code' };
+	return { kind: 'failure', failure: describeSigninFailure({ status, json, otpSent }) };
 }

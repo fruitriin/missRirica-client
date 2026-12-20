@@ -127,6 +127,37 @@ export function metaRequiresCaptcha(meta) {
 		.some((key) => meta[key] === true);
 }
 
+// /api/signin-flow を持たない Calckey 系のリポジトリ（/api/meta の repositoryUrl）。Cluckey〔mkkey.net〕は
+// Calckey 本流の codeberg.org/calckey/calckey を名乗り、版は日付の形（2026.12.19+350c8c）で Misskey の版と紛れる
+const LEGACY_SIGNIN_REPO_RE = /^https?:\/\/(?:codeberg\.org\/calckey\/|git\.joinfirefish\.org\/|github\.com\/emtkmkk\/mkkey(?:[/.?#]|$))/i;
+
+/**
+ * パスワードログインが古い /api/signin（captcha を確かめない）になるサーバーか（2026-12-20、Plan 0018）。
+ * signin-flow と signin の captcha はどちらも Misskey 2024.10.0 で入ったので、それより前の Misskey と、
+ * Calckey 系（Cluckey など）は captcha が有効でも、2 段階認証なしのパスワードでログインできる。
+ * 版を読めない（CherryPick 4.x で basedMisskeyVersion が無いなど）ときは false（signin-flow の前提のまま）
+ */
+export function metaUsesLegacySignin(meta) {
+	if (meta == null || typeof meta !== 'object') return false;
+	if (typeof meta.repositoryUrl === 'string' && LEGACY_SIGNIN_REPO_RE.test(meta.repositoryUrl.trim())) return true;
+	return isBeforeSigninFlow(meta.version, meta.basedMisskeyVersion);
+}
+
+/** Misskey の版が signin-flow（2024.10.0）より前か。basedMisskeyVersion が読めればそちらで判定する */
+export function isBeforeSigninFlow(version, basedMisskeyVersion = null) {
+	if (typeof basedMisskeyVersion === 'string' && /^\d{4}\.\d+\./.test(basedMisskeyVersion.trim())) {
+		return isBeforeSigninFlow(basedMisskeyVersion);
+	}
+	if (typeof version !== 'string') return false;
+	const m = /^(\d+)\.(\d+)\./.exec(version.trim());
+	if (m == null) return false;
+	const major = Number(m[1]);
+	const minor = Number(m[2]);
+	if (major < 10) return false;
+	if (major < 2000) return true; // 12.x・13.x
+	return major < 2024 || (major === 2024 && minor < 10);
+}
+
 /** meta から画面に出す分だけを取り出す（アイコンは相対パスでも絶対 URL にする） */
 export function summarizeMeta(meta, origin) {
 	if (meta == null) return null;
@@ -141,6 +172,8 @@ export function summarizeMeta(meta, origin) {
 		fallbackIconUrl: `${origin}/favicon.ico`,
 		// captcha が有効なサーバーでは、2 段階認証なしのパスワードログインが captcha で止まる
 		captcha: metaRequiresCaptcha(meta),
+		// パスワードログインが古い /api/signin になる（captcha を確かめない）サーバーか
+		legacySignin: metaUsesLegacySignin(meta),
 		version: typeof meta.version === 'string' ? meta.version : null,
 		basedMisskeyVersion: typeof meta.basedMisskeyVersion === 'string' ? meta.basedMisskeyVersion : null,
 	};

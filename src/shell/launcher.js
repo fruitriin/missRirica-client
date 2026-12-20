@@ -26,7 +26,7 @@ import { withParticle } from './ja-particle.js';
 import { shareHandoff } from './share-dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
-import { CAPTCHA_GUIDE, describeSigninFailure, securitySettingsUrl } from './signin-error.js';
+import { CAPTCHA_GUIDE, describeSigninFailure, interpretLegacySignin, isSigninFlowMissing, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
 import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage } from './boot-network.js';
@@ -115,8 +115,9 @@ const VERSION_MISMATCH_SHOWN_KEY = 'ririca:versionMismatchShown';
 const FORCE_LAUNCHER_KEY = 'ririca:forceLauncher'; // __ririca.openLauncher() が立てるフラグ
 const OPEN_NOTIFY_KEY = 'ririca:openNotifySettings'; // __ririca.openNotificationSettings() が立てるフラグ
 const LAST_BOOT_KEY = 'ririca:lastBootOrigin';
-// variant の画面の描画先の要素 id。CherryPick 系（kokonect-link/cherrypick・hataskey）は #cherrypick_app に描く（2026-12-17）
-const APP_MOUNT_IDS = ['misskey_app', 'cherrypick_app'];
+// variant の画面の描画先の要素 id。CherryPick 系（kokonect-link/cherrypick・hataskey）は #cherrypick_app に描く（2026-12-17）。
+// Cluckey（Calckey 系）は #cluckey_app（古い版は #calckey_app）に描く（2026-12-20、Plan 0018）
+const APP_MOUNT_IDS = ['misskey_app', 'cherrypick_app', 'cluckey_app', 'calckey_app'];
 const ERROR_REPORTING_KEY = 'ririca:errorReporting'; // 'off' のとき以外は Sentry へ送る（既定オン）
 const ERROR_REPORTING_NOTICE_KEY = 'ririca:errorReportingNotice'; // 既定オンの案内を出したか（一度だけ出す）
 const LAUNCH_COUNT_KEY = 'ririca:launchCount'; // 起動回数（不具合の報告先の案内を 20 回に 1 回出す）
@@ -1958,7 +1959,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		// /client-assets/ は www に同梱している（build-shell）が、サーバー独自の素材など同梱に無いものはここで救う
 		// サーバーアイコンが未設定のサーバーでは、画面が代わりに /favicon.ico を出す（サイドバー・サーバー情報・
 		// インスタンスのティッカーなど）。これも接続先の同じパスで救う（2026-12-16 利用者の報告、crafters.aosankaku.net）
-		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/blobmoji/') || p.startsWith('/noto-emoji/') || p.startsWith('/emoji/') || p.startsWith('/avatar/') || p.startsWith('/client-assets/') || p === '/favicon.ico';
+		// Cluckey（Calckey 系）の画面は、素材を /static-assets/（バッジ・不明なユーザーの画像など）に、
+		// 画像の中継を /proxy/ に、どちらもルート相対で置く（2026-12-20、Plan 0018）
+		const isEmojiAssetPath = (p) => p.startsWith('/twemoji/') || p.startsWith('/fluent-emoji/') || p.startsWith('/blobmoji/') || p.startsWith('/noto-emoji/') || p.startsWith('/emoji/') || p.startsWith('/avatar/') || p.startsWith('/client-assets/') || p.startsWith('/static-assets/') || p.startsWith('/proxy/') || p === '/favicon.ico';
 		window.addEventListener('error', (e) => {
 			const img = e.target;
 			if (img == null || img.tagName !== 'IMG') return;
@@ -2923,7 +2926,8 @@ function renderServerPreview(result, parsed) {
 
 /** 下見の結果が captcha の有効なサーバーか */
 function isCaptchaServer(result) {
-	return (result?.state === 'ok' || result?.state === 'moved') && result.server?.captcha === true;
+	// 古い /api/signin のサーバー（Misskey 2024.9 まで・Cluckey などの Calckey 系）は captcha を確かめないので、確認コードを求めない
+	return (result?.state === 'ok' || result?.state === 'moved') && result.server?.captcha === true && result.server?.legacySignin !== true;
 }
 
 async function runServerPreview() {
@@ -3807,6 +3811,13 @@ async function signinFlowRequest(instanceUrl, body) {
 	return shellPost({ url: `${instanceUrl}/api/signin-flow`, body, label: 'ログイン（/api/signin-flow）' });
 }
 
+// 古い /api/signin（signin-flow の無いサーバー。Misskey 2024.9 まで・Cluckey などの Calckey 系。2026-12-20、Plan 0018）
+async function legacySigninRequest(instanceUrl, body) {
+	return shellPost({ url: `${instanceUrl}/api/signin`, body, label: 'ログイン（/api/signin）' });
+}
+
+const TWO_FACTOR_CODE_MESSAGE = '2 段階認証の確認コードを入力して、もう一度「ログイン」を押してください。';
+
 // 失敗のあと、この時間はログインを送らない（連打で signin-flow の回数制限 — IP ごとに 1 時間 10 回・
 // 1 秒に 1 回。成功も数える — を使い切らないように）。失敗しても自動では送り直さない
 const SIGNIN_COOLDOWN_MS = 1500;
@@ -3911,6 +3922,23 @@ async function handlePasswordSignin() {
 
 		const { status, json } = await signinFlowRequest(instanceUrl, body);
 		cooldown = true;
+		if (isSigninFlowMissing(status, json)) {
+			// signin-flow の無いサーバーは古い /api/signin で送り直す（同じ username・password・token。captcha は確かめられない）
+			const legacy = interpretLegacySignin({ ...(await legacySigninRequest(instanceUrl, body)), otpSent: otp !== '' });
+			if (legacy.kind === 'ok') {
+				cooldown = false;
+				await loginWithToken(instanceUrl, legacy.token, 'native');
+				location.reload();
+				return;
+			}
+			if (legacy.kind === 'need-code') {
+				cooldown = false;
+				signinOtpRow.hidden = false;
+				signinOtpInput.focus();
+				throw new Error(TWO_FACTOR_CODE_MESSAGE);
+			}
+			throw new Error(legacy.failure.message);
+		}
 		if (json?.finished === true && typeof json.i === 'string') {
 			cooldown = false;
 			await loginWithToken(instanceUrl, json.i, 'native');
@@ -3928,7 +3956,7 @@ async function handlePasswordSignin() {
 			signinOtpInput.focus();
 			throw new Error(json.next === 'passkey'
 				? 'このアカウントにはパスキーが登録されています。アプリではパスキーを使えないため、認証アプリの確認コード（またはバックアップコード）を入力して、もう一度「ログイン」を押してください。'
-				: '2 段階認証の確認コードを入力して、もう一度「ログイン」を押してください。');
+				: TWO_FACTOR_CODE_MESSAGE);
 		}
 		// 失敗を言葉にする（error.id・最上位の message・error.message を見る。signin-error.js）。
 		// captcha に引っかかったときは、2 段階認証の設定と MiAuth の案内を出す

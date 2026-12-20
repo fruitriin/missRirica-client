@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import {
 	CAPTCHA_GUIDE,
 	describeSigninFailure,
+	interpretLegacySignin,
 	isCaptchaFailure,
+	isSigninFlowMissing,
 	securitySettingsUrl,
 	signinErrorMessages,
 } from '../../src/shell/signin-error.js';
@@ -71,4 +73,31 @@ test('describeSigninFailure: 知らない失敗は最上位の message か error
 test('securitySettingsUrl: サーバーのセキュリティ設定の URL', () => {
 	assert.equal(securitySettingsUrl('https://misskey.systems'), 'https://misskey.systems/settings/security');
 	assert.equal(securitySettingsUrl('http://dev1.localhost:3080/'), 'http://dev1.localhost:3080/settings/security');
+});
+
+test('isSigninFlowMissing: signin-flow の無いサーバー（404・error.id なし）を見分ける（2026-12-20、Plan 0018）', () => {
+	// mkkey.net（Cluckey）: 本文が JSON でない "Not Found"
+	assert.equal(isSigninFlowMissing(404, null), true);
+	// Fastify の既定の 404
+	assert.equal(isSigninFlowMissing(404, { message: 'Route POST:/api/signin-flow not found', error: 'Not Found', statusCode: 404 }), true);
+	// signin-flow の「ユーザーがいない」は error.id を持つ
+	assert.equal(isSigninFlowMissing(404, { error: { id: '6cc579cc-885d-43d8-95c2-b8c7fc963280' } }), false);
+	assert.equal(isSigninFlowMissing(400, null), false);
+	assert.equal(isSigninFlowMissing(200, { finished: true, i: 'x' }), false);
+});
+
+test('interpretLegacySignin: 古い /api/signin の成功・確認コードの要求・失敗（2026-12-20、Plan 0018）', () => {
+	assert.deepEqual(interpretLegacySignin({ status: 200, json: { id: 'u1', i: 'tok' } }), { kind: 'ok', token: 'tok' });
+	// 2 段階認証で確認コードが無い: セキュリティキーのチャレンジ（Misskey 2024.9 まで・Cluckey）か、キーが無い印（Cluckey）
+	assert.deepEqual(interpretLegacySignin({ status: 200, json: { challenge: 'c', challengeId: 'id', securityKeys: [] } }), { kind: 'need-code' });
+	assert.deepEqual(interpretLegacySignin({ status: 403, json: { error: { id: 'f27fd449-9af4-4841-9249-1f989b9fa4a4' } } }), { kind: 'need-code' });
+	// 確認コードを送ったのに i が無ければ失敗
+	assert.equal(interpretLegacySignin({ status: 200, json: { challenge: 'c' }, otpSent: true }).kind, 'failure');
+	const wrong = interpretLegacySignin({ status: 403, json: { error: { id: '932c904e-9460-45b7-9ce6-7ed33be7eb2c' } } });
+	assert.equal(wrong.kind, 'failure');
+	assert.equal(wrong.failure.kind, 'wrong-password');
+	assert.equal(interpretLegacySignin({ status: 403, json: { error: { id: 'cdf1235b-ac71-46d4-a3a6-84ccce48df6f' } }, otpSent: true }).failure.kind, 'wrong-code');
+	assert.equal(interpretLegacySignin({ status: 404, json: { error: { id: '6cc579cc-885d-43d8-95c2-b8c7fc963280' } } }).failure.kind, 'no-user');
+	assert.equal(interpretLegacySignin({ status: 403, json: { error: { id: 'c9a4e2b1-7f3d-4a2e-9e1c-0d5b8a4e6f2a' } } }).failure.kind, 'suspended');
+	assert.equal(interpretLegacySignin({ status: 429, json: { error: { id: '22d05606-fbcf-421a-a2db-b32610dcfd1b' } } }).failure.kind, 'rate-limit');
 });
