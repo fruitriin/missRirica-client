@@ -1,0 +1,17 @@
+{
+	"$comment": "variant-watch の「依存・ビルドの入口の変更」（lib/trust.mjs）を人が確かめた fork の commit。flavor ごとに、ここに書いた commit と同じ中身の項目は数えない（そこからの増分だけを数える）。fork がさらに入口を変えれば、また確認が必要になる。commit は 40 桁で書く。追記の手順は .claude/skills/variant-watch/SKILL.md の「確認が必要を外す」",
+	"entries": [
+		{
+			"flavor": "shrimpia",
+			"commit": "1076d945c777a8a844a6278a9901c5fe035b6114",
+			"date": "2026-12-20",
+			"reason": "scripts/check-version.mjs の追加だけ。package.json と packages/misskey-js/package.json の version を読んで形を確かめるだけで、ネットワーク・書き込み・秘密の読み出しは無い。GitHub Actions（build-check・docker-publish）からしか呼ばれず、MissRirica のビルドでは動かない"
+		},
+		{
+			"flavor": "tempura",
+			"commit": "ebecf113593661290df4b96f5048439aef6c798e",
+			"date": "2026-12-20",
+			"reason": "backend の deep-email-validator を外し（lockfile から deep-email-validator・disposable-email-domains・mailcheck が消えた）、frontend に html-to-image 1.11.13 を足した（npm レジストリ、MIT、bubkoo/html-to-image。lockfile の integrity は npm の dist.integrity と一致。使い道は年末の振り返り画像の書き出し utility/capture-element.ts）。scripts/build-pre.mjs は built/meta.json に packageVersion を足しただけ、scripts/tempura-release.json は公開済みの版の更新"
+		}
+	]
+}

@@ -84,6 +84,19 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 - fork への push が GitHub の push の保護に当たった、または作っているあいだに別の手で更新された（`--force-with-lease` が外れた）
 - 同じ variant が 3 回続けて見送りになった（報告に「n 回続けて見送り」と出る）
 
+### 確認が必要を外す（依存・ビルドの入口の変更）
+
+「依存・ビルドの入口の変更が増えた」「fork が本家に対して依存・ビルドの入口を変えている」は、中身を人が確かめてから外す。
+
+1. 報告に出た項目の差分を全部読む。既知の variant は `git -C misskey diff origin/base-<flavor> <新しい commit> -- <項目>`、新しい fork は本家のタグとの差分。
+   新しい commit は `git -C misskey fetch --no-tags <remote> <branch>` のあとの `refs/remotes/<flavor の base>`（`script/flavors.json`）。zsh では `"${sha}:<path>"` と波括弧で書く（`$sha:s…` が置換の修飾子になる）
+2. 見る観点: ビルド時に動くコード（`scripts/`・`*.config.*`・package.json の scripts）にネットワークへの送信・秘密の読み出し・リポジトリの外への書き込みが無いか。
+   足された・上がった依存は名前・版・入手元（npm レジストリ以外の git・tarball の URL でないか）、lockfile の integrity が `npm view <名前>@<版> dist.integrity` と一致するか、本家の同じ版の lockfile にもあるか。
+   frontend の依存は画面に入るので、何に使われているか（`git grep <名前> <commit> -- packages/frontend/src`）も見る。怪しければ外さずにオーナーへ報告する
+3. 問題が無ければ `script/variant-watch/reviewed-bases.json` の `entries` に `{ "flavor", "commit"（40 桁）, "date", "reason" }` を足す。
+   `lib/trust.mjs` は、この commit と同じ中身の項目を数えない（そこからの増分だけを数える）。fork がさらに入口を変えれば、また確認が必要になる。手元に無い commit（fork が履歴を書き換えた）は使われない
+4. `npm test`・`npm run lint` を通してコミットし、`git push origin 2.0`（variant-watch は origin/2.0 を土台にする）。次の `run` で、history.json の持ち越しから候補に戻る
+
 次の 2 つは「配信待ち」として残り、次の `run` がその段からやり直す（毎回報告に出る）。
 
 - OTA の版名がシェルの更新（`+ota.<n>.0`）になる＝フォーク・バージョン以外の変更が 2.0 に混ざっている。配らない。シェルの更新を出したあとの実行で配られる

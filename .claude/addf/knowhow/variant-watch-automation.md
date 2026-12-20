@@ -86,3 +86,5 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
   push した直後に落ちて記録できなかったときは、origin がもう新しい統合を指しているかで見分ける
 - 外へ出す段（OTA・push）は、成功の直後に state を書き、再開では外の状態（`/check` の production・origin の ref）を見て二度やらない
 - `MISSRIRICA_VW_DRY_BASE=refs/heads/2.0` は試しの実行だけに効く。まだ push していないスクリプトの変更を `--dry-run --try-build` で試すときに使う
+- 入口の変更を人が確かめたら、`script/variant-watch/reviewed-bases.json` に flavor と commit（40 桁）を記録する（2026-12-20、shrimpia・tempura で初回）。
+  trust.mjs は「前回の base」と「確かめ済みの commit」のどちらかと同じ path・digest の項目を数えない。digest は中身で決まるので、fork がさらに変えればまた確認が必要になる

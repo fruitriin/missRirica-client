@@ -65,8 +65,28 @@ export function keyDivergence(beforeValue, afterValue) {
  * 既知の variant で「前回のビルドから増えた」入口の変更を見つけるのに使う
  */
 export function newRiskyItems(prevItems, nextItems) {
-	const prev = new Map((prevItems ?? []).map((i) => [i.path, i.digest]));
-	return (nextItems ?? []).filter((i) => prev.get(i.path) !== i.digest);
+	return newRiskyItemsAgainst([prevItems], nextItems);
+}
+
+/**
+ * 項目の一覧の差（基準が複数）: next にあって、どの基準にも同じ path・digest の無いもの。純関数。
+ * 基準は「前回のビルドの base」と「人が中身を確かめた commit」（script/variant-watch/reviewed-bases.json）
+ */
+export function newRiskyItemsAgainst(baselines, nextItems) {
+	const seen = new Set();
+	for (const list of baselines ?? []) for (const i of list ?? []) seen.add(`${i.path}\0${i.digest}`);
+	return (nextItems ?? []).filter((i) => !seen.has(`${i.path}\0${i.digest}`));
+}
+
+/**
+ * 確かめ済みの一覧（reviewed-bases.json の entries）から、flavor の commit を新しい順に。純関数。
+ * commit は 40 桁の 16 進だけを受け付ける（短い形は別の commit に当たりうるため）
+ */
+export function reviewedCommitsFor(entries, flavor) {
+	return (entries ?? [])
+		.filter((e) => e?.flavor === flavor && typeof e.commit === 'string' && /^[0-9a-f]{40}$/.test(e.commit))
+		.sort((a, b) => String(b.date ?? '').localeCompare(String(a.date ?? '')))
+		.map((e) => e.commit);
 }
 
 /**
@@ -115,11 +135,14 @@ export function upstreamTagRef(dir, calendarBase) {
 }
 
 /**
- * ビルドしてよいか（純関数）。新しい fork は入口の変更が 1 つでもあれば確認が必要、既知の variant は前回から増えたら確認が必要
+ * ビルドしてよいか（純関数）。新しい fork は入口の変更が 1 つでもあれば確認が必要、既知の variant は前回から増えたら確認が必要。
+ * どちらも、確かめ済みの commit（reviewedItems）と同じ中身の項目は数えない
  * @returns {{ ok: boolean, note?: string, items: object[] }}
  */
-export function judgeBuildTrust({ isNewFork, nextItems, prevItems }) {
-	const items = isNewFork ? nextItems : newRiskyItems(prevItems, nextItems);
+export function judgeBuildTrust({ isNewFork, nextItems, prevItems, reviewedItems = [] }) {
+	// reviewedItems: 人が中身を確かめた commit ごとの項目の一覧（reviewed-bases.json）。そこからの増分だけを数える
+	const baselines = isNewFork ? reviewedItems : [prevItems, ...reviewedItems];
+	const items = baselines.length === 0 ? (nextItems ?? []) : newRiskyItemsAgainst(baselines, nextItems);
 	if (items.length === 0) return { ok: true, items };
 	const list = items.slice(0, 8).map((i) => i.path).join('、') + (items.length > 8 ? ` ほか ${items.length - 8} 件` : '');
 	return {

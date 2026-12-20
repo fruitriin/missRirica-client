@@ -10,7 +10,7 @@ import { INTEGRATION_BRANCH_PREFIX, SENTRY_RELEASE_PREFIX, logsDir } from './pat
 import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
 import { routingChanges } from './rules-impact.mjs';
 import { safeError, safeText } from './text.mjs';
-import { judgeBuildTrust, riskyItemsOf, upstreamTagRef } from './trust.mjs';
+import { judgeBuildTrust, reviewedCommitsFor, riskyItemsOf, upstreamTagRef } from './trust.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
@@ -161,16 +161,43 @@ function buildTrust(misskey, state, target, sha) {
 	const nextRef = ensureUpstreamTag(misskey, calendar(target.targetVersion));
 	const next = riskyItemsOf(misskey, sha, nextRef);
 	if (!next.ok) return { ok: false, note: `依存・ビルドの入口の変更を確かめられない（${next.error}）`, items: [] };
-	if (target.kind === 'C') return judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [] });
+	const reviewedItems = reviewedItemsFor(misskey, state, target, nextRef);
+	if (target.kind === 'C') return judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [], reviewedItems });
 	const prevSha = gitLine(misskey, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/base-${target.flavor}^{commit}`]);
 	if (prevSha == null) {
-		const j = judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [] });
+		const j = judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [], reviewedItems });
 		return j.ok ? j : { ...j, note: `前回のビルドの base（origin/base-${target.flavor}）が無いので比べられない。${j.note}` };
 	}
 	if (prevSha === sha) return { ok: true, items: next.items };
 	const prev = riskyItemsOf(misskey, prevSha, ensureUpstreamTag(misskey, calendar(state.catalog?.[target.flavor])) ?? nextRef);
 	if (!prev.ok) return { ok: false, note: `前回のビルドの base と比べられない（${prev.error}）`, items: [] };
-	return judgeBuildTrust({ isNewFork: false, nextItems: next.items, prevItems: prev.items });
+	return judgeBuildTrust({ isNewFork: false, nextItems: next.items, prevItems: prev.items, reviewedItems });
+}
+
+/**
+ * 人が中身を確かめた commit（script/variant-watch/reviewed-bases.json）ごとの、依存・ビルドの入口の項目。
+ * 手元に無い commit（fork が履歴を書き換えたなど）は使わない（確かめ済みとして扱わず、確認が必要のままにする）
+ */
+function reviewedItemsFor(misskey, state, target, upstreamRef) {
+	const path = join(state.wt, 'script', 'variant-watch', 'reviewed-bases.json');
+	if (!existsSync(path)) return [];
+	let entries;
+	try {
+		entries = readJson(path).entries;
+	} catch {
+		log(state, `build: ${path} を読めない。確かめ済みの記録を使わない`);
+		return [];
+	}
+	const lists = [];
+	for (const commit of reviewedCommitsFor(entries, target.flavor)) {
+		if (gitLine(misskey, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]) == null) {
+			log(state, `build: ${target.flavor} の確かめ済みの commit ${commit.slice(0, 10)} が手元に無い。使わない`);
+			continue;
+		}
+		const r = riskyItemsOf(misskey, commit, upstreamRef);
+		if (r.ok) lists.push(r.items);
+	}
+	return lists;
 }
 
 /** 本家のタグを手元に用意して ref を返す（無ければ null。riskyItemsOf は upstream/develop との共通の祖先で比べる） */

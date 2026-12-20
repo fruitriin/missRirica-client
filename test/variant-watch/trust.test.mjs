@@ -1,7 +1,7 @@
 // ビルドの信頼境界（fork のソースが依存・ビルドの入口を変えていないか。コードレビュー C1）の判定。実行: npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { judgeBuildTrust, keyDivergence, newRiskyItems, riskyPackageKeys, riskyPaths } from '../../script/variant-watch/lib/trust.mjs';
+import { judgeBuildTrust, keyDivergence, newRiskyItems, newRiskyItemsAgainst, reviewedCommitsFor, riskyPackageKeys, riskyPaths } from '../../script/variant-watch/lib/trust.mjs';
 
 test('ビルドの入口に当たるファイル', () => {
 	assert.deepEqual(
@@ -51,4 +51,35 @@ test('新しい fork は入口の変更が 1 つでもあれば確認が必要�
 	assert.equal(grown.ok, false);
 	assert.match(grown.note, /前回のビルドから.*package\.json#scripts/);
 	assert.deepEqual(newRiskyItems(prev, [{ path: 'scripts/check-spdx.mjs', digest: 'p2' }]).map((i) => i.path), ['scripts/check-spdx.mjs'], '中身が変われば増えたとみなす');
+});
+
+test('確かめ済みの commit と同じ中身の項目は数えず、そこからの増分だけを数える', () => {
+	const prev = [{ path: 'scripts/check-spdx.mjs', digest: 'p1' }];
+	const reviewed = [...prev, { path: 'scripts/check-version.mjs', digest: 'v1' }];
+	const next = [...reviewed];
+	assert.equal(judgeBuildTrust({ isNewFork: false, nextItems: next, prevItems: prev }).ok, false, '記録が無ければ確認が必要');
+	assert.equal(judgeBuildTrust({ isNewFork: false, nextItems: next, prevItems: prev, reviewedItems: [reviewed] }).ok, true, '確かめ済みなら作り直してよい');
+	const changedAgain = judgeBuildTrust({ isNewFork: false, nextItems: [prev[0], { path: 'scripts/check-version.mjs', digest: 'v2' }], prevItems: prev, reviewedItems: [reviewed] });
+	assert.equal(changedAgain.ok, false, '確かめたあとで中身が変われば、また確認が必要');
+	assert.deepEqual(changedAgain.items.map((i) => i.path), ['scripts/check-version.mjs']);
+	const grown = judgeBuildTrust({ isNewFork: false, nextItems: [...next, { path: 'pnpm-lock.yaml', digest: 'l1' }], prevItems: prev, reviewedItems: [reviewed] });
+	assert.deepEqual(grown.items.map((i) => i.path), ['pnpm-lock.yaml'], '増えた分だけを数える');
+	assert.equal(judgeBuildTrust({ isNewFork: true, nextItems: next, prevItems: [], reviewedItems: [reviewed] }).ok, true, '新しい fork も確かめ済みなら作ってよい');
+	assert.equal(judgeBuildTrust({ isNewFork: true, nextItems: next, prevItems: [], reviewedItems: [] }).ok, false);
+	assert.deepEqual(newRiskyItemsAgainst([prev, [{ path: 'a', digest: '1' }]], [{ path: 'a', digest: '1' }, { path: 'b', digest: '1' }]).map((i) => i.path), ['b']);
+});
+
+test('確かめ済みの一覧から flavor の commit を新しい順に（40 桁だけ）', () => {
+	const a = 'a'.repeat(40);
+	const b = 'b'.repeat(40);
+	const entries = [
+		{ flavor: 'tempura', commit: a, date: '2026-12-20' },
+		{ flavor: 'tempura', commit: b, date: '2026-12-21' },
+		{ flavor: 'tempura', commit: 'abc1234', date: '2026-12-22' },
+		{ flavor: 'shrimpia', commit: 'c'.repeat(40), date: '2026-12-20' },
+		null,
+	];
+	assert.deepEqual(reviewedCommitsFor(entries, 'tempura'), [b, a]);
+	assert.deepEqual(reviewedCommitsFor(entries, 'io'), []);
+	assert.deepEqual(reviewedCommitsFor(undefined, 'tempura'), []);
 });
