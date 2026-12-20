@@ -140,3 +140,12 @@
 **今の見立て**: 通信の失敗の culprit が `window.fetch(launcher)` になるのは、Sentry のサーバー（processing.py の is_in_app）が app: のフレームを in_app: true にし直すためで、端末側では直せない。プロジェクトのスタックトレースのルールで直る見込み（確信度 8 割。ルールが in_app の上書きの後に当たる前提）。
 **次の自分へ**: オーナーの了承が出たら Plan 0015 の「Sentry 側で変えたいこと」のルールを `npx sentry api` で groupingEnhancements に足し、次のイベントの culprit を見る。
 **気になっていること**: API のエラーは SDK だけのスタックを消しているので layer が unknown になりやすい
+
+##### 2026-12-20 18:50 — Plan 0018: Cluckey（mkkey.net）の variant と古い /api/signin への切り替え
+**やったこと**: オーナー判断で着手（サブエージェント、鍵 manual・cluckey）。fork に `ririca-cluckey/standalone`（Calckey の packages/client 向けの改造 5 コミット）・`ririca-main-cluckey`・`base-cluckey`（mkkey/develop 350c8c65b4）を push。
+`script/build-calckey-flavor.mjs`（pnpm 8・--frozen-lockfile --ignore-scripts、loader と locale.json を足して frontends/cluckey へ）、flavors.json の `kind: calckey`、variant-rules.json の repositoryRules と labels、
+シェルは signin-flow が 404 なら古い `/api/signin` に送り直す・Calckey 系と 2024.10 より前の Misskey では captcha でも確認コードを求めない・描画の検知に `#cluckey_app`・画像の救済に `/static-assets/`・`/proxy/`。
+Web の visitor で mkkey.net が Cluckey 2026.12.19+350c8c の画面で開くことを確認（.playwright-mcp/variant-cluckey-*.png）。OTA は未配信（--dry-run で 2.0.6+ota.2.0）。
+**今の見立て**: 画面は動く。ログインは単体テストだけで、実機は未確認（Web は mkkey.net の CORS で試せない）。
+**次の自分へ**: OTA の配信後、実機で mkkey.net にパスワードでログイン → アカウントメニュー・通知の設定の導線・通知の到達を見る。作り直しは `node script/build-calckey-flavor.mjs cluckey --integrate`（variant-watch は見送る）。
+**気になっていること**: もこきーは毎日版が変わるので、作り直しの頻度はオーナーに決めてもらう。Calckey の Web Push が relay で読めるかは未確認
