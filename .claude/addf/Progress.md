@@ -1429,3 +1429,9 @@ hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて�
 オーナー「b で」で、flavors.json の `versionFromCommitCount`（ririca-統合.sh が base のコミット数で版を付け直す、script/lib/flavor-version.mjs）を作り cd68f24190 を外した（ebe45f4ac3）。本番 run 20261219-140609 で hanami 29942 を 2.0.6+ota.0.4、7M・7J は自動で解決。
 **次の自分へ**: Plan 0010 の残りの完了条件: 13:00 の呼び出しからの完走（明日）、作りかけが残らないこと、対話のセッションとの鍵の衝突なし。7C は次の実行で解決される。
 **気になっていること**: スケジュールタスクに許可のモードが保存されていない（明日 13:00 に確認で止まるかを見る）
+
+##### 2026-12-20 13:30 — 13:00 の呼び出しから variant-watch が完走（2.0.6+ota.0.6）
+**やったこと**: 12-19 夜に jiskey を手で追加（84c93f3564、2.0.6+ota.0.5）。12-20 13:00 の呼び出しで run 20261220-131443: voskey（作り直し）・nicomedkey（新しい fork）を 2.0.6+ota.0.6 で production、7C を自動で解決。
+確認が必要: ltn（tarball）・shrimpia（scripts/check-version.mjs が増えた）・tempura（lockfile・scripts・依存が増えた）。inokashiraskey は上限で次回。鍵は空き、state は done。Plan 0010 の完了条件は残り 1 つ（対話のセッションとの鍵の衝突）。
+**次の自分へ**: オーナーに shrimpia・tempura の依存の差分を確かめるか聞く。ltn は新しい tarball から base-ltn を作り直す手作業
+**気になっていること**: なし
