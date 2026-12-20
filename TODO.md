@@ -16,8 +16,8 @@
 | 中 | - | [0026-android-ota-cache-pruning.md](.claude/addf/plans/0026-android-ota-cache-pruning.md) | 着手（2026-12-20。ブランチ release/2.0.7 で実装中。案 A〔ネイティブの patch で、どの版も参照しない控えを消す〕・猶予 14 日に決定。2.0.7 に入れる） |
 | 中 | - | [0027-ios-chat-room-notification-grouping.md](.claude/addf/plans/0027-ios-chat-room-notification-grouping.md) | 未着手（2026-12-20 起案。iOS でチャットルームの通知が送り主との 1 対 1 の会話として扱われる件。オーナー判断で 2.0.7 に混ぜる〔ストアの更新と実機の確かめが要る〕。要オーナー確認 3 点） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
-| 中 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | 着手（2026-12-20。端末側〔タグ layer・network_endpoint・breadcrumb を伏せる〕は 52bc7d7234 で実装、次のシェルの OTA で配る。残: Sentry 側のスタックのルール 2 行〔オーナーの了承待ち〕） |
-| 中 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 着手（2026-12-20。オーナー判断「CherryPick に対応したので Cluckey も対応してよい」。古いログインの入口・Cluckey の variant を実施中） |
+| 中 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | 実装済み（2026-12-20。端末側〔タグ layer・network_endpoint・breadcrumb を伏せる〕は 52bc7d7234、次のシェルの OTA で配る。Sentry 側のスタックのルール 2 行は設定済み） |
+| 中 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 実装済み・配信前（2026-12-20。古いログインの入口〔1127f4985c〕と Cluckey の variant〔fc82916eb1〕。次の OTA で配り、実機でログイン・通知を確かめる。要オーナー確認: 作り直しの頻度） |
 
 オーナーリクエスト:
 タスクが無くなったら以下に取り組んでください
