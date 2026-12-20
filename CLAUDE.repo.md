@@ -359,7 +359,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   足りない variant を取りに行くときも、端末は保存したカタログではなくその場の `/check` の結果に従う
 - 端末の動き: 起動時と前面に戻ったときに確認（応答を得てから 1 時間は確かめない）。Riricaメニューの「アプリの版」を押すとすぐ確認する。
   取得した版はアプリが裏に回ったときに切り替わる（Misskey の画面では「今すぐ再読み込み」も出す）。
-  端末が使う variant（台帳のアカウント・30 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
+  端末が使う variant（台帳のアカウント・14 日以内に使ったもの・既定）だけを取得し、今の版とひとつ前の版だけを残す
 - **同梱に無い fork を初回ログインで選ぶ**: variant の判定の規則は、`ota-publish.mjs` が OTA の署名鍵で署名して
   catalog の `signedRules`（`{ keyId, body, sig }`。RSASSA-PKCS1-v1_5 / SHA-256）に載せる。シェルは ririca-assets.json の
   `rulesPublicKey`（build-shell が capacitor.config.json の publicKey を SPKI にしたもの）で確かめ、通ったときだけ今の版より新しい規則として使う
@@ -386,7 +386,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - Android の取得の進み具合（`DownloadService.calcTotalPercent`）も同じ patch で、10〜70 に丸める（70 で止まる）のを iOS と同じ線形に直している（ネイティブ 2.0.5 から）。
   シェルは `src/shell/ota-state.js` の `progressIsLinear` でネイティブの版を見て読み方を変える。提案の下書きは `docs/upstream/capgo-progress-scale.md`
 - ストアの更新（ネイティブのビルドの変化）で差分のキャッシュ `capgo_downloads` を消さないのも同じ patch（ネイティブ 2.0.6 から）。新しいストアの版向けの OTA で、同梱に無い variant を取り直さずに済む。
-  iOS は manifest の取得のあとに、どのバンドルからもハードリンクされていないキャッシュを消す。Android はハードリンクを作れないので刈り込まない。詳細は knowhow、提案の下書きは `docs/upstream/capgo-keep-cache-across-native-update.md`
+  iOS は manifest の取得のあとに、どのバンドルからもハードリンクされていないキャッシュを消す。Android はハードリンクを作れないので、バンドルごとの記録で刈り込む（ネイティブ 2.0.7 から、Plan 0026）。
+  取得のときに使うキャッシュの名前を `files/ririca_cache_refs/<id>.attempt` に書き、PENDING になったら `<id>.refs` にする。取得の成功後とアプリの `delete()` の後に、残っているバンドル（と current・next・fallback、24 時間以内の取得の途中）の記録に無いキャッシュを消す
+  （実装は patch が足す `RiricaCachePruner.java`。ほかの取得が続いている・記録の無いバンドルがあるときは何も消さない。10 分以内に書かれたファイルは消さない）。ログは logcat の `RiricaCachePrune`。詳細は knowhow、提案の下書きは `docs/upstream/capgo-keep-cache-across-native-update.md`
 
 ## 既知の制約（~/.claude/my-environment.md も参照）
 

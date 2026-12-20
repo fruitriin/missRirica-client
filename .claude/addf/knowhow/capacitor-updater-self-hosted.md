@@ -1,7 +1,7 @@
 ---
 title: @capgo/capacitor-updater 9 を自前のサーバーで使う（manifest 方式の差分更新・署名・容量・本実装の落とし穴）
 created: 2026-12-04
-last_verified: 2026-12-18
+last_verified: 2026-12-20
 depends_on:
   - file: .claude/addf/plans/done/0017-self-hosted-live-update.md
   - file: src/shell/live-update.js
@@ -10,6 +10,7 @@ depends_on:
   - file: patches/@capgo+capacitor-updater+9.0.1.patch
   - file: src/shell/ota-version.js
   - file: script/lib/ota-numbering.mjs
+  - file: .claude/addf/plans/0026-android-ota-cache-pruning.md
 status: active
 ---
 
@@ -142,7 +143,7 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - **手当て**（patch-package）: 両 OS とも `cleanupObsoleteVersions` から `cleanupDeltaCache` の呼び出しを外した（バンドルの削除・同梱に戻す処理・版の下限は変えない）。
   iOS だけ、manifest の取得が成功した直後（PENDING を保存した直後）に `pruneUnreferencedDeltaCache` を呼び、名前が `^[0-9a-f]{64}_` でリンク数が 1 のファイル
   （どのバンドルからも参照されていない）を消す。Android はリンク数が常に 1 なので、この刈り込みを入れると取ったばかりのキャッシュまで全部消える
-  （試しに入れて「kept 0, removed 4」になった）。Android は刈り込みなしで、キャッシュは増え続ける（OS が容量の逼迫時に cacheDir を消すことはある）
+  （試しに入れて「kept 0, removed 4」になった）。Android は刈り込みなしで、キャッシュは増え続ける（OS が容量の逼迫時に cacheDir を消すことはある）。ネイティブ 2.0.7 からは、バンドルごとの記録で刈り込む（下の「Android の差分のキャッシュをバンドルごとの記録で刈り込む」）
 - **確かめた結果**（手元の updater・開発用の鍵・`--variants 2026.11.1,mistems`、同梱は 2026.11.1 だけ。mistems は localStorage の `ririca:variantLastUsed` に書いて「使う」状態にした）:
   - iOS（iPhone 17 Pro シミュレータ、iOS 26.5）: ビルド 1 で mistems を取得（ダウンロード 799 件。刈り込み kept 801・removed 0）→ ビルド 2 を上書きインストール
     （古いバンドルは消え、キャッシュ 801 件は残った）→ 新しい OTA を取得: ダウンロード **3 件**・`copy from cache` 800 件・刈り込み kept 803・removed 1（前の版の ririca-assets.json）。
@@ -154,6 +155,25 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 - 試し方のこつ: WKWebView の localStorage は `Library/WebKit/<bundle id>/WebsiteData/Default/<salt>/<salt>/LocalStorage/localstorage.sqlite3` の `ItemTable`
   （value は UTF-16LE の BLOB）。アプリを止めてから書く。Android は Debug ビルドの WebView に CDP（`adb forward tcp:<port> localabstract:webview_devtools_remote_<pid>`）で入り、
   `Runtime.evaluate` で書く。シミュレータで裏に回すには、別のアプリ（設定）を `simctl launch` する
+
+### Android の差分のキャッシュをバンドルごとの記録で刈り込む（2026-12-20、ネイティブ 2.0.7 から、Plan 0026）
+- **仕組み**（patch が足す `RiricaCachePruner.java`）: manifest の取得でエントリを検証し終えた直後（何も取りに行く前）に、使うキャッシュの名前を
+  `files/ririca_cache_refs/<id>.attempt` に書く。PENDING で保存したら `<id>.refs` に変える。取得の成功後とプラグインの `delete()` の成功後に、3 秒待ってまとめて 1 回刈り込む。
+  残すのは `list(false)`（ディスクにあるバンドル。取得に失敗した版はディレクトリが作られないので出てこない）と current・next・fallback の記録、24 時間以内の `.attempt`（取得の途中で落ちた版。取り直しで使う）の和。
+  ほかの取得が続いている（WorkManager の `capacitor_updater_download` に未完了の仕事がある）・ディスクにバンドルが無い・記録の無いバンドルがある・10 分以内に書かれたファイル、のときは消さない。ログは logcat の `RiricaCachePrune`
+- **記録は取得の開始時に書く**（Plan の案は PENDING の後だった）。取得の途中のバンドルにも記録があるので、途中で落ちた取得のキャッシュを取り直しで使え（211 件取って落ちた取得の取り直しが 320 件で済んだ）、
+  取得中に別の刈り込みが走っても消さない
+- **ストアの更新の直後に刈り込むと、使い回すはずのキャッシュが全部消える**: `cleanupObsoleteVersions` がバンドルを全部消したあと、シェルの片付けの `delete()` が刈り込みを予約し、
+  残すバンドルが 0 件の状態で走った（このときは 24 時間以内の `.attempt` の記録のおかげでたまたま残った）。「ディスクにバンドルが 1 つも無ければ何も消さない」で防いだ
+- **ストアの更新で next の版は消えないことがある**: versionCode を変えて上書きしたとき、今の版は `Deleting obsolete bundle` で消えたが、pending の next（古いネイティブ向けに取った版）は残り、裏に回ると適用された（9.0.1 の挙動。next が無い状態なら全部消えた）
+- **10 分の猶予のため、短い間隔の試験では消えない**: 使わなくなった variant のファイルが 10 分以内に書かれていると、記録から外れても残る。試験では 10 分待ってから次の版を出す
+- **確かめた数字**（OTA 11 本、mistems・io を使う状態、同梱は 2026.11.1 だけ）: io を外したあと io を含む最後のバンドルを片付けた時点で 1,262 件・14.5MB を消し、キャッシュは 807 件・13.8MB（残っているバンドルが使う分）。
+  mistems の版上げでは、古い版を使うバンドル（今の版・ロールバック先）が残る間は古いファイルが残った。ロールバック・プロセスの停止・ストアの更新のあとも、vite/ のファイルのハッシュは manifest と一致し、取り直しはダウンロード 0〜1 件だった
+- リリース版（R8）はビルドが通り、`RiricaCachePruner` は難読化されて残る（リフレクションは使わない）。リリース版は `network_security_config` が http の localhost を許さないので、手元の更新サーバーでは動かせない（debug の res に localhost の許可がある）
+- **patch を作り直す前にプラグインの `android/build` を消す**: gradle でビルドすると `node_modules/@capgo/capacitor-updater/android/build` ができ、`npx patch-package @capgo/capacitor-updater` がその 1,600 ファイルを patch に取り込んだ（5 万行）。作り直したら `grep '^diff --git' patches/...` で対象が src のファイルだけか確かめる
+- 試し方: エミュレータのデバッグビルドに `adb reverse tcp:8787 tcp:8787`、`RIRICA_UPDATER_URL=http://localhost:8787` の www。`run-as space.riinswork.missririca ls cache/capgo_downloads` で数え、
+  プラグインの一覧は CDP で `Capacitor.Plugins.CapacitorUpdater.list()`。取得させるには localStorage の `ririca:otaLastCheck` を消して HOME → 起動し直す（裏に回ると next が適用され、起動の確認で次の版を取る）。
+  ダウンロードの件数は wrangler dev のログの `GET /files` を数える
 
 ## 注意点・落とし穴
 - `next()` の切り替えは裏に回ったときなので、戻ってきた利用者は Misskey の画面の位置を失う（本実装では受け入れ、
