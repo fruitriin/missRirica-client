@@ -9,7 +9,7 @@ description: MissRirica 2.0.x の新しいストアの版（App Store・Google P
 （「テスト（ビルド・Lint）」の sync:store、「TestFlight 配布（fastlane）」、「Android の署名とテスト配布」、「ライブアップデート」）と、
 App Store Connect の操作は `/asc`（`.claude/skills/asc/SKILL.md`）を正とします。ここでは重ねて書きません。
 
-2.0.4〜2.0.6 の実際の流れは `.claude/addf/Progress.md` の日記（2026-12-10、2026-12-16、2026-12-18〜12-19）にあります。
+2.0.4〜2.0.6 の実際の流れは日誌 `.claude/addf/journal/2026-12-01.md`（12-10）と `2026-12-11.md`（12-16、12-18〜12-19）にあります。
 
 ## 決まり（必ず守る）
 
@@ -73,11 +73,14 @@ grep -nE "$PAT" TODO.md .claude/addf/plans/*.md docs/upstream/*.md
   「ネイティブの変更なのでストアの版で配る」と書かれた未着手・作りかけの Plan が候補になる
 - `docs/upstream/*.md` は 2 つの欄を見る。冒頭の「手元の手当て」（patches/ の中身。Capgo に取り込まれたらプラグインを上げて手当てを外す＝ネイティブの変更）と、
   「未確認（ネイティブ X で確かめる）」のような次のビルドで確かめる約束
-- Progress.md は、直前のストアの版を出した日（0-1 の `recordedAt`）以降の日記の「次の自分へ」と「気になっていること」を読む。
+- 日誌（`.claude/addf/journal/`）と Progress.md は、直前のストアの版を出した日（0-1 の `recordedAt`）以降の日記の「次の自分へ」と「気になっていること」を読む。
 
 ```bash
-START=$(grep -n '^##### 2026-12-18' .claude/addf/Progress.md | head -1 | cut -d: -f1)   # 日付は直前のストアの版の日に置き換える
-sed -n "${START},\$p" .claude/addf/Progress.md | grep -nE '次の自分へ|気になっていること' | grep -E "$PAT|ストア|ネイティブ|同梱"
+# 直前のストアの版の日（YYYY-MM-DD）以降の日記を、日誌と Progress.md から拾う。日誌は 10 日ごとのファイルなので、その日を含むファイルから後ろを読む
+SINCE=2026-12-18   # 直前のストアの版の日に置き換える
+for f in .claude/addf/journal/*.md .claude/addf/Progress.md; do
+  awk -v s="##### $SINCE" 'index($0,"##### ")==1 && $0>=s {on=1} on' "$f"
+done | grep -nE '次の自分へ|気になっていること' | grep -E "$PAT|ストア|ネイティブ|同梱"
 ```
 
 grep に当たったものは候補にすぎない。前後を読み、もう済んでいるもの（例: 2.0.4 で入れた share-timeline）を外す。

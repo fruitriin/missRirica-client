@@ -13,7 +13,7 @@ On session start, read these files in order:
    - 1.7. If `.claude/addf/DashboardComments.json` exists and contains comments with `status: "unresolved"`, read them — anchor comments the owner left on the HTML dashboard (owner-initiated contextual feedback). Decide and execute a response, write it to `resolution`, and update `status` to `"resolved"`. If a comment amounts to an answer to an open Question, transcribe it to the Answer field in Questions.md before resolving (Questions.md is always the source of truth — avoid dual channels). Comments with `status: "draft"` are the owner's unsubmitted review drafts — do not read or touch them
 2. `TODO.md` — Review task backlog and priorities
 3. `.claude/addf/Progress.md` — Continue in-progress tasks or select next
-   - If the in-progress task has a diary (日記) section, read the last 3 entries to pick up the predecessor's situation, judgments, and concerns before starting (see Progress.md operating rules for the diary format)
+   - If the in-progress task has a diary (日記) section, read the last 3 entries (for work outside a plan, the last 3 entries of the newest journal file in `.claude/addf/journal/`) to pick up the predecessor's situation, judgments, and concerns before starting (see Progress.md operating rules for the diary format)
 4. If no pending tasks:
    - If `.claude/addf/plans/` has no plan files (first-time project): scan the project, then ask the owner to choose: (A) guided Q&A (what to build, pain points, target platform, why existing tools don't work) or (B) free-form explanation. Create 2-3 initial plan files (following `.claude/addf/templates/PlanTemplate.md`), register in TODO.md, and generate project-specific `CLAUDE.repo.md` (as downstream "ADDF利用プロジェクト")
    - Otherwise: ask the owner for the next task
@@ -48,11 +48,6 @@ See `.claude/addf/guides/codex-setup.md` for detailed Codex setup instructions.
 - Knowhow system (`.claude/addf/knowhow/` — plain Markdown files)
 - Quality gate process (manual execution of review steps)
 - Progress tracking (`.claude/addf/Progress.md`)
-
-### Note for ADDF framework development
-
-This repository (ADDF itself) is primarily developed with Claude Code.
-If you're contributing to ADDF, Claude Code is recommended.
 
 ### What requires Claude Code
 

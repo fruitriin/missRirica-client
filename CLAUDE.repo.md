@@ -244,7 +244,7 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - **起動エラーの救済**: frontend の boot.js が「読み込みに失敗しました」を出したら、シェルが
   「保存データを消して開き直す／Riricaメニューに戻る」と「詳細」（エラーの型・プロパティ・cause・
   IndexedDB の状態・直前の通信）を重ねる。エラー報告がオンなら同じ内容を Sentry に送る
-- **Sentry**: エラー報告（オプトイン）の内容は `npx sentry issue list` / `issue view <ID>` で読める（上の Sentry の項）
+- **Sentry**: エラー報告（既定でオン。Riricaメニューでオフにできる）の内容は `npx sentry issue list` / `issue view <ID>` で読める（上の Sentry の項）
 
 ## Android の署名とテスト配布（2026-12-02 整備）
 
