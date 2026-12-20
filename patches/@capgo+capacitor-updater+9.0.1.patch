@@ -1,5 +1,5 @@
 diff --git a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapacitorUpdaterPlugin.java b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapacitorUpdaterPlugin.java
-index 8fd99fd..9815188 100644
+index 8fd99fd..b0f3ed4 100644
 --- a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapacitorUpdaterPlugin.java
 +++ b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapacitorUpdaterPlugin.java
 @@ -3108,7 +3108,14 @@ public class CapacitorUpdaterPlugin extends Plugin {
@@ -18,8 +18,35 @@ index 8fd99fd..9815188 100644
                          }
  
                          // Resume any DELETING leftovers from prior kills, one-by-one.
+@@ -4861,6 +4868,9 @@ public class CapacitorUpdaterPlugin extends Plugin {
+         try {
+             final Boolean res = this.implementation.delete(id);
+             if (res) {
++                // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch, Plan 0026): after the app removes an old
++                // bundle, prune the delta cache entries only that bundle used (runs once for several deletes in a row).
++                RiricaCachePruner.schedule(this.implementation, this.getContext(), "delete");
+                 call.resolve();
+             } else {
+                 logger.error("Delete failed, id " + id + " does not exist");
+diff --git a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapgoUpdater.java b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapgoUpdater.java
+index d576542..15eb356 100644
+--- a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapgoUpdater.java
++++ b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/CapgoUpdater.java
+@@ -1900,6 +1900,12 @@ public class CapgoUpdater {
+                 this.saveBundleInfo(id, null);
+                 this.saveBundleInfo(id, next);
+             }
++            if (isManifest) {
++                // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch, Plan 0026): the bundle exists now, so its
++                // record of cache entries becomes final, and the delta cache is pruned to what the remaining bundles use.
++                RiricaCachePruner.markComplete(this.context(), id);
++                RiricaCachePruner.schedule(this, this.context(), "download");
++            }
+             this.notifyDownload(id, 100);
+ 
+             final Map<String, Object> ret = new HashMap<>();
 diff --git a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
-index 5f82e5b..15b9677 100644
+index 5f82e5b..557ad8a 100644
 --- a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
 +++ b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/DownloadService.java
 @@ -787,10 +787,11 @@ public class DownloadService extends Worker {
@@ -38,6 +65,348 @@ index 5f82e5b..15b9677 100644
      }
  
      private void sendStatsAsync(String action, String version) {
+@@ -996,6 +997,19 @@ public class DownloadService extends Worker {
+                 throw new IOException("Manifest contains invalid or duplicate file paths");
+             }
+ 
++            // MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch, Plan 0026): record the cache entries
++            // this bundle uses before fetching anything, so RiricaCachePruner can prune capgo_downloads by bundle.
++            final List<String> cacheRefs = new ArrayList<>();
++            for (final ManifestDownloadTask task : tasks) {
++                if (task.cacheFile != null) {
++                    cacheRefs.add(task.cacheFile.getName() + "\t" + task.fileName);
++                }
++                if (task.legacyCacheFile != null) {
++                    cacheRefs.add(task.legacyCacheFile.getName() + "\t" + task.fileName);
++                }
++            }
++            RiricaCachePruner.writeAttempt(getApplicationContext(), id, cacheRefs);
++
+             for (final ManifestDownloadTask task : tasks) {
+                 if (!Objects.requireNonNull(task.targetFile.getParentFile()).exists() && !task.targetFile.getParentFile().mkdirs()) {
+                     logger.error("Failed to create parent directory for: " + task.targetFile.getAbsolutePath());
+diff --git a/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/RiricaCachePruner.java b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/RiricaCachePruner.java
+new file mode 100644
+index 0000000..9f69575
+--- /dev/null
++++ b/node_modules/@capgo/capacitor-updater/android/src/main/java/ee/forgr/capacitor_updater/RiricaCachePruner.java
+@@ -0,0 +1,316 @@
++package ee.forgr.capacitor_updater;
++
++import android.content.Context;
++import android.util.Log;
++import androidx.work.WorkInfo;
++import androidx.work.WorkManager;
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStreamReader;
++import java.io.OutputStreamWriter;
++import java.io.Writer;
++import java.nio.charset.StandardCharsets;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++import java.util.concurrent.Executors;
++import java.util.concurrent.ScheduledExecutorService;
++import java.util.concurrent.TimeUnit;
++import java.util.concurrent.atomic.AtomicBoolean;
++
++/**
++ * MissRirica patch (patches/@capgo+capacitor-updater+9.0.1.patch, Plan 0026).
++ *
++ * Prunes the Android delta cache (cacheDir/capgo_downloads) by per-bundle records, because the
++ * iOS approach (drop cache entries whose link count is 1) does not work here: apps cannot create
++ * hard links on Android (SELinux), so every cache entry is a copy with a link count of 1.
++ *
++ * - When a manifest download starts, DownloadService writes the cache entry names it uses
++ *   (<plain sha256>_<name>, plus the brotli legacy name) to filesDir/ririca_cache_refs/<id>.attempt.
++ * - When the bundle is saved as PENDING, CapgoUpdater renames it to <id>.refs and schedules a prune.
++ *   The plugin's delete() also schedules a prune (after the app removes old bundles).
++ * - The prune keeps every cache entry referenced by the record of a bundle that still exists
++ *   (list(false), and current/next/fallback), and by recent unfinished attempts (a failed download
++ *   keeps its files for the retry for 24h). Everything else matching ^[0-9a-f]{64}_ is removed.
++ * - Nothing is removed when another download is running, when no downloaded bundle exists (right after a
++ *   native update, so the first download for the new build can reuse the cache), or when an existing bundle
++ *   has no record (downloaded before this patch). Files modified in the last 10 minutes are never removed.
++ * - Only cache entries and records are removed; bundles are never touched. The cache is a copy of
++ *   the bundle files, so a removed entry only means the next download fetches that file again.
++ */
++final class RiricaCachePruner {
++
++    static final String TAG = "RiricaCachePrune";
++    static final String REFS_DIR = "ririca_cache_refs";
++    private static final String REFS_SUFFIX = ".refs";
++    private static final String ATTEMPT_SUFFIX = ".attempt";
++    private static final String HEADER = "#ririca-cache-refs 1";
++    private static final long ATTEMPT_KEEP_MS = 24L * 60L * 60L * 1000L;
++    private static final long RECENT_FILE_MS = 10L * 60L * 1000L;
++    private static final long DEBOUNCE_MS = 3000L;
++
++    private static final ScheduledExecutorService executor = Executors.newSingleThreadScheduledExecutor((r) -> {
++        final Thread t = new Thread(r, "ririca-cache-prune");
++        t.setDaemon(true);
++        return t;
++    });
++    private static final AtomicBoolean scheduled = new AtomicBoolean(false);
++
++    private RiricaCachePruner() {}
++
++    static boolean isBundleId(final String id) {
++        return id != null && id.matches("[0-9A-Za-z]{10}");
++    }
++
++    static boolean isPrunableCacheName(final String name) {
++        if (name == null || name.length() <= 65 || name.charAt(64) != '_') {
++            return false;
++        }
++        for (int i = 0; i < 64; i++) {
++            final char c = name.charAt(i);
++            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) {
++                return false;
++            }
++        }
++        return true;
++    }
++
++    static File refsDir(final Context context) {
++        return new File(context.getFilesDir(), REFS_DIR);
++    }
++
++    /** Called by DownloadService before a manifest download fetches anything. lines: "<cache name>\t<file name>". */
++    static void writeAttempt(final Context context, final String id, final List<String> lines) {
++        if (context == null || !isBundleId(id)) {
++            return;
++        }
++        try {
++            final File dir = refsDir(context);
++            if (!dir.isDirectory() && !dir.mkdirs()) {
++                throw new IOException("cannot create " + dir);
++            }
++            final File target = new File(dir, id + ATTEMPT_SUFFIX);
++            final File temp = new File(dir, id + ATTEMPT_SUFFIX + ".tmp");
++            try (Writer out = new OutputStreamWriter(new FileOutputStream(temp), StandardCharsets.UTF_8)) {
++                out.write(HEADER);
++                out.write('\n');
++                for (final String line : lines) {
++                    out.write(line);
++                    out.write('\n');
++                }
++            }
++            if (!temp.renameTo(target)) {
++                temp.delete();
++                throw new IOException("cannot rename " + temp);
++            }
++            Log.i(TAG, "recorded " + lines.size() + " cache entries for bundle " + id);
++        } catch (Exception e) {
++            // Without a record the bundle blocks pruning (safe side), so the download goes on.
++            Log.e(TAG, "failed to record cache entries for bundle " + id + ": " + e.getMessage());
++        }
++    }
++
++    /** Called by CapgoUpdater once the bundle is saved as PENDING. */
++    static void markComplete(final Context context, final String id) {
++        if (context == null || !isBundleId(id)) {
++            return;
++        }
++        final File dir = refsDir(context);
++        final File attempt = new File(dir, id + ATTEMPT_SUFFIX);
++        final File done = new File(dir, id + REFS_SUFFIX);
++        if (attempt.isFile() && !attempt.renameTo(done)) {
++            Log.e(TAG, "failed to mark the record of bundle " + id + " complete");
++        }
++    }
++
++    /** Runs a prune a few seconds later on its own thread. Several requests in a row run once. */
++    static void schedule(final CapgoUpdater updater, final Context context, final String reason) {
++        if (updater == null || context == null) {
++            return;
++        }
++        final Context app = context.getApplicationContext() != null ? context.getApplicationContext() : context;
++        if (!scheduled.compareAndSet(false, true)) {
++            return;
++        }
++        try {
++            executor.schedule(
++                () -> {
++                    scheduled.set(false);
++                    try {
++                        prune(updater, app, reason);
++                    } catch (Throwable e) {
++                        Log.e(TAG, "prune failed: " + e.getMessage());
++                    }
++                },
++                DEBOUNCE_MS,
++                TimeUnit.MILLISECONDS
++            );
++        } catch (Exception e) {
++            scheduled.set(false);
++            Log.e(TAG, "failed to schedule prune: " + e.getMessage());
++        }
++    }
++
++    private static boolean otherDownloadRunning(final Context context) {
++        try {
++            final List<WorkInfo> infos = WorkManager.getInstance(context).getWorkInfosByTag("capacitor_updater_download").get();
++            for (final WorkInfo info : infos) {
++                if (!info.getState().isFinished()) {
++                    return true;
++                }
++            }
++            return false;
++        } catch (Exception e) {
++            Log.e(TAG, "cannot check running downloads: " + e.getMessage());
++            return true;
++        }
++    }
++
++    private static void addId(final Set<String> ids, final BundleInfo bundle) {
++        if (bundle == null || bundle.isBuiltin() || bundle.isUnknown()) {
++            return;
++        }
++        final String id = bundle.getId();
++        if (isBundleId(id)) {
++            ids.add(id);
++        }
++    }
++
++    private static boolean readRecord(final File file, final Set<String> into) {
++        try (
++            BufferedReader in = new BufferedReader(new InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))
++        ) {
++            final String header = in.readLine();
++            if (!HEADER.equals(header)) {
++                return false;
++            }
++            String line;
++            while ((line = in.readLine()) != null) {
++                final int tab = line.indexOf('\t');
++                final String name = tab >= 0 ? line.substring(0, tab) : line;
++                if (!name.isEmpty()) {
++                    into.add(name);
++                }
++            }
++            return true;
++        } catch (IOException e) {
++            Log.e(TAG, "cannot read " + file.getName() + ": " + e.getMessage());
++            return false;
++        }
++    }
++
++    static synchronized void prune(final CapgoUpdater updater, final Context context, final String reason) {
++        final File cacheFolder = new File(context.getCacheDir(), "capgo_downloads");
++        final File dir = refsDir(context);
++        if (otherDownloadRunning(context)) {
++            Log.i(TAG, "skip (" + reason + "): a download is running");
++            return;
++        }
++
++        // Bundles that exist on disk must have a record; current/next/fallback are kept when they have one.
++        final Set<String> required = new HashSet<>();
++        for (final BundleInfo bundle : updater.list(false)) {
++            addId(required, bundle);
++        }
++        if (required.isEmpty()) {
++            // No downloaded bundle is left: right after a native update (cleanupObsoleteVersions removed them all) or a
++            // reset. The cache is what the next download reuses, so keep everything until a bundle exists again.
++            Log.i(TAG, "skip (" + reason + "): no downloaded bundle");
++            return;
++        }
++        final Set<String> keep = new HashSet<>(required);
++        addId(keep, updater.getCurrentBundle());
++        addId(keep, updater.getNextBundle());
++        addId(keep, updater.getFallbackBundle());
++
++        final File[] recordFiles = dir.isDirectory() ? dir.listFiles() : null;
++        final Set<String> referenced = new HashSet<>();
++        final Set<String> recorded = new HashSet<>();
++        final Set<File> dropRecords = new HashSet<>();
++        final long now = System.currentTimeMillis();
++        if (recordFiles != null) {
++            for (final File file : recordFiles) {
++                final String name = file.getName();
++                final boolean done = name.endsWith(REFS_SUFFIX);
++                final boolean attempt = name.endsWith(ATTEMPT_SUFFIX);
++                if (!done && !attempt) {
++                    if (name.endsWith(".tmp") && now - file.lastModified() > RECENT_FILE_MS) {
++                        dropRecords.add(file);
++                    }
++                    continue;
++                }
++                final String id = name.substring(0, name.length() - (done ? REFS_SUFFIX.length() : ATTEMPT_SUFFIX.length()));
++                final boolean kept = keep.contains(id);
++                final boolean recentAttempt = attempt && now - file.lastModified() < ATTEMPT_KEEP_MS;
++                if (kept || recentAttempt) {
++                    if (readRecord(file, referenced)) {
++                        recorded.add(id);
++                    } else if (kept) {
++                        // Unreadable record of an existing bundle: treat as missing (below).
++                        continue;
++                    }
++                } else {
++                    dropRecords.add(file);
++                }
++            }
++        }
++        for (final String id : required) {
++            if (!recorded.contains(id)) {
++                Log.i(TAG, "skip (" + reason + "): no record for bundle " + id);
++                return;
++            }
++        }
++
++        int kept = 0;
++        int removed = 0;
++        int failed = 0;
++        long removedBytes = 0;
++        final File[] entries = cacheFolder.isDirectory() ? cacheFolder.listFiles() : null;
++        if (entries != null) {
++            for (final File entry : entries) {
++                final String name = entry.getName();
++                if (!isPrunableCacheName(name) || !entry.isFile()) {
++                    continue;
++                }
++                if (referenced.contains(name) || now - entry.lastModified() < RECENT_FILE_MS) {
++                    kept++;
++                    continue;
++                }
++                final long size = entry.length();
++                if (entry.delete()) {
++                    removed++;
++                    removedBytes += size;
++                } else {
++                    failed++;
++                }
++            }
++        }
++        for (final File file : dropRecords) {
++            file.delete();
++        }
++        Log.i(
++            TAG,
++            "pruned (" +
++                reason +
++                "): bundles " +
++                required.size() +
++                ", records " +
++                recorded.size() +
++                ", referenced " +
++                referenced.size() +
++                ", kept " +
++                kept +
++                ", removed " +
++                removed +
++                " (" +
++                (removedBytes / 1024) +
++                " KB), failed " +
++                failed +
++                ", dropped records " +
++                dropRecords.size()
++        );
++    }
++}
 diff --git a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift b/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
 index e143865..ac6e34a 100644
 --- a/node_modules/@capgo/capacitor-updater/ios/Sources/CapacitorUpdaterPlugin/CapacitorUpdaterPlugin.swift
