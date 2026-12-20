@@ -359,7 +359,7 @@ async function runLocked({ dryRun, tryBuild, lockRunId }) {
 			base,
 			natives,
 			storeVersions,
-			maxBuilds: tryBuild != null ? 1 : dryRun ? 0 : Number(opts['max-builds'] ?? 4),
+			maxBuilds: tryBuild != null ? 1 : dryRun ? 0 : opts['max-builds'] != null ? Number(opts['max-builds']) : null, // null は上限なし（時間の上限だけ）
 			targets: [],
 		};
 	}

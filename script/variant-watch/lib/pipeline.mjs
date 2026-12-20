@@ -18,7 +18,11 @@ import { sameServerVersion } from '../../../src/shell/variant-select.js';
 import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
 
 export const LIMITS = {
-	maxBuilds: 4,
+	// 1 回で作る本数の上限。既定は無し（null）で、時間の上限（deadlineMs）だけで区切る。
+	// 見送りになる target（確認が必要・失敗）が枠を使い切って、作れるものが次の日に回るのを避け、
+	// その日に更新が入ったフォークを 1 回の OTA にまとめて配るため（2026-12-20 オーナー方針）。
+	// 実測ではビルドは 1 本 1〜5 分で、Plan 0010 の見積もり（10〜20 分）より短い
+	maxBuilds: null,
 	deadlineMs: 3 * 60 * 60_000,
 	hostsPerIssue: 5,
 	firstRunDays: 7,
@@ -34,6 +38,20 @@ function log(state, line) {
 	const text = `[${new Date().toISOString()}] ${line}`;
 	writeFileSync(join(dir, 'run.log'), `${text}\n`, { flag: 'a' });
 	console.log(text);
+}
+
+/**
+ * 作るもの（status が planned）に本数の上限を当てる（純関数）。
+ * 作る順は報告の多い順。上限（--max-builds）を指定したときだけ、超えた分を次の実行へ（deferred）回す。
+ * 指定が無ければ全部を作り、時間の上限（build の overDeadline）だけで区切る
+ */
+export function applyBuildCap(targets, { maxBuilds = null, dryRun = false } = {}) {
+	const cap = Number.isInteger(maxBuilds) ? maxBuilds : LIMITS.maxBuilds;
+	if (cap == null) return targets;
+	const buildable = targets.filter((t) => t.status === 'planned').sort((a, b) => b.issues.length - a.issues.length || a.order - b.order);
+	const deferred = new Set(buildable.slice(cap).map((t) => t.id));
+	const note = dryRun && cap === 0 ? '試しの実行（--dry-run）なので作らない' : `1 回の実行で作るのは ${cap} 本まで（--max-builds）。次の実行で作る`;
+	return targets.map((t) => (deferred.has(t.id) ? { ...t, status: 'deferred', note } : t));
 }
 
 function overDeadline(state) {
@@ -123,11 +141,7 @@ export async function collect(state, { history, since = null }) {
 		}
 		return out; // C（新しい fork）。base は build で remote を用意してから決める
 	});
-	// 作るものは報告の多い順に最大 maxBuilds 本。残りは次の実行へ
-	const buildable = targets.filter((t) => t.status === 'planned').sort((a, b) => b.issues.length - a.issues.length || a.order - b.order);
-	const deferred = new Set(buildable.slice(state.maxBuilds ?? LIMITS.maxBuilds).map((t) => t.id));
-	const limitNote = state.dryRun && state.maxBuilds === 0 ? '試しの実行（--dry-run）なので作らない' : `1 回の実行で作るのは ${state.maxBuilds ?? LIMITS.maxBuilds} 本まで。次の実行で作る`;
-	const finalTargets = targets.map((t) => (deferred.has(t.id) ? { ...t, status: 'deferred', note: limitNote } : t));
+	const finalTargets = applyBuildCap(targets, { maxBuilds: state.maxBuilds, dryRun: state.dryRun });
 
 	log(state, `collect: issue ${fetched.issues.length} 件・サーバー ${servers.length} 件 → 作る ${finalTargets.filter((t) => t.status === 'planned').length} 本`);
 	return {

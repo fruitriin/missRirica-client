@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findHandFixes } from '../../script/variant-watch/lib/fork-git.mjs';
-import { builtMatchesServer, check, formatReport, isShellUpdate, matchesByCalendarOnly, nextUnfinished, planResolve } from '../../script/variant-watch/lib/pipeline.mjs';
+import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, matchesByCalendarOnly, nextUnfinished, planResolve } from '../../script/variant-watch/lib/pipeline.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 test('手直しは「Version updated to:」より後。印が無ければ確認が必要（コードレビュー H4）', () => {
@@ -137,4 +137,16 @@ test('check: 配った版も push したものも無いなら NG にせず通す
 		else process.env.MISSRIRICA_VW_HOME = saved;
 		rmSync(home, { recursive: true, force: true });
 	}
+});
+
+test('本数の上限: 既定は上限なしで全部作る。--max-builds を指定したときだけ報告の多い順に残して次の実行へ回す（2026-12-20）', () => {
+	const t = (id, n, order, status = 'planned') => ({ id, status, issues: Array.from({ length: n }, (_, i) => `I${i}`), order });
+	const targets = [t('a', 1, 0), t('b', 3, 1), t('c', 2, 2), t('d', 1, 3, 'needs-confirmation'), t('e', 1, 4), t('f', 1, 5)];
+	assert.deepEqual(applyBuildCap(targets, {}).map((x) => x.status), ['planned', 'planned', 'planned', 'needs-confirmation', 'planned', 'planned'], '既定（state.maxBuilds が null）は全部');
+	assert.deepEqual(applyBuildCap(targets, { maxBuilds: null }), targets);
+	const capped = applyBuildCap(targets, { maxBuilds: 2 });
+	assert.deepEqual(capped.filter((x) => x.status === 'planned').map((x) => x.id), ['b', 'c'], '報告の多い順に 2 本');
+	assert.deepEqual(capped.filter((x) => x.status === 'deferred').map((x) => x.id), ['a', 'e', 'f']);
+	assert.equal(capped.find((x) => x.id === 'd').status, 'needs-confirmation', '確認が必要なものは枠を使わない');
+	assert.match(applyBuildCap(targets, { maxBuilds: 0, dryRun: true })[0].note, /試しの実行/);
 });
