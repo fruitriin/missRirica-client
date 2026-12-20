@@ -417,6 +417,10 @@ test('2026-12-17: LIVE THE@TER NET（live-theater.net）の「-ltn.」の版で 
 	assert.equal(variantBaseVersion('2026.11.1-ltn.29149-ririca.0'), '2026.11.1-ltn.29149');
 	assert.equal(sameServerVersion('2026.11.1-ltn.29149', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), true);
 	assert.equal(sameServerVersion('2026.11.1-ltn.29150', variantBaseVersion('2026.11.1-ltn.29149-ririca.0')), false);
+	// 2026-12-20: 本家 2026.12.0 の上の tarball（2026.12.0-ltn.29225）で作り直した
+	assert.equal(recommendVariant('2026.12.0-ltn.29225', table.rules, names), 'ltn');
+	assert.equal(recommendVariant('2026.12.0-ltn.29225', shipped, names, null), 'ltn');
+	assert.equal(sameServerVersion('2026.12.0-ltn.29225', variantBaseVersion('2026.12.0-ltn.29225-ririca.0')), true);
 });
 
 test('2026-12-17: io の新しい版（サーバー io.4・io/main mhq.4a）も io を選ぶ', async () => {

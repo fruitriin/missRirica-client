@@ -12,6 +12,12 @@
 			"commit": "ebecf113593661290df4b96f5048439aef6c798e",
 			"date": "2026-12-20",
 			"reason": "backend の deep-email-validator を外し（lockfile から deep-email-validator・disposable-email-domains・mailcheck が消えた）、frontend に html-to-image 1.11.13 を足した（npm レジストリ、MIT、bubkoo/html-to-image。lockfile の integrity は npm の dist.integrity と一致。使い道は年末の振り返り画像の書き出し utility/capture-element.ts）。scripts/build-pre.mjs は built/meta.json に packageVersion を足しただけ、scripts/tempura-release.json は公開済みの版の更新"
+		},
+		{
+			"flavor": "ltn",
+			"commit": "82720dde99f5e91805375403d2a841bc1a6c0880",
+			"date": "2026-12-20",
+			"reason": "live-theater.net の tarball（misskey-2026.12.0-ltn.29225.tar.gz、sha256 8ac9ec26…）を本家 2026.12.0 の上に 1 コミットで載せた base-ltn。依存・ビルドの入口（package.json・pnpm-lock.yaml・scripts/・*.config.*）の本家 2026.12.0 との差分は、前回人が確かめた 2026.11.1-ltn.29149（base-ltn a8f341b1dd と本家 2026.11.1 の差分）と同じ（clean-old-dist.mjs・vite.config.ts の手直し・backend の test:migration と big-integer・pg-query-stream、frontend の aaguids・cbor2。足された依存の lockfile の integrity は npm の dist.integrity と一致）。新しく違うのは lockfile の storybook-addon-misskey-theme（本家と同じ codeload の commit・integrity）の peerDependencies の react の記述が無いことだけ"
 		}
 	]
 }
