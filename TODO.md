@@ -13,6 +13,7 @@
 |---|---|---|---|
 | 高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し・加工・フィーチャー グラフィック・掲載後の追跡） |
 | 高 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 実装済み・試運転待ち（2026-12-19。項目 1〜6・8 を実装し、`run --dry-run --try-build` まで確かめた。本番の段〔fork への push・2.0 への push・OTA・Sentry の解決・Slack〕は未実行。項目 7〔13:00 の呼び出し役〕は親のセッションが作る。Sentry の版の不一致を毎日拾い、variant の作り直し・新しい fork の追加・確かめ・OTA の production まで無人で完走させる） |
+| 中 | - | [0026-android-ota-cache-pruning.md](.claude/addf/plans/0026-android-ota-cache-pruning.md) | 未着手（2026-12-20 起案。Android の OTA の差分のキャッシュ capgo_downloads が増え続ける件。残っているバンドルの manifest が参照するファイルだけを残す。ネイティブの patch なので次のストアの版〔2.0.7〕の候補。要オーナー確認: 案 A/B・30 日の猶予）|
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
 | 低 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | まだ着手しない（2026-12-03 起案。URL の統一・in-app の範囲・まとめ方・送る前の加工の残り） |
 | 低 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 保留（2026-12-04 起案。Cluckey〔mkkey.net、Calckey 系・Misskey 13 相当〕への対応。オーナー判断で対応しない。Sentry に Cluckey 由来の失敗が溜まってきたら見直す） |
