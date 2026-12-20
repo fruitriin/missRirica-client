@@ -1435,3 +1435,10 @@ hold ios:32・android:20009 → App Store 2.0.6 にビルド 32 を紐付けて�
 確認が必要: ltn（tarball）・shrimpia（scripts/check-version.mjs が増えた）・tempura（lockfile・scripts・依存が増えた）。inokashiraskey は上限で次回。鍵は空き、state は done。Plan 0010 の完了条件は残り 1 つ（対話のセッションとの鍵の衝突）。
 **次の自分へ**: オーナーに shrimpia・tempura の依存の差分を確かめるか聞く。ltn は新しい tarball から base-ltn を作り直す手作業
 **気になっていること**: なし
+
+##### 2026-12-20 15:10 — ltn を 2026.12.0-ltn.29225 の tarball で作り直し（2.0.6+ota.0.9）
+**やったこと**: 鍵（manual、ltn-rebuild）を取り、live-theater.net の tarball（misskey-2026.12.0-ltn.29225.tar.gz、sha256 8ac9ec26…）を本家 2026.12.0 と比べた。依存・ビルドの入口の差分は前回（2026.11.1-ltn.29149）と同じで、違いは lockfile の storybook-addon-misskey-theme の peerDependencies の記述だけ。
+本家 2026.12.0 の上に 1 コミットの base-ltn（82720dde99）→ 統合（rerere で自動、ririca の差分は前回と同じ）→ 手直し 2184ef2197 を積み直し（ririca-main-ltn b1a0bda111）→ ビルド・push。reviewed-bases.json に記録（425aeaf1a6）。
+visitor で 2026.12.0-ltn.29225-ririca.0 が開き、表現パックのリアクションが出る（.playwright-mcp/variant-ltn-29225-*.png）。OTA 2.0.6+ota.0.9 を production（ltn だけの更新）、/check で ios・android とも ltn が新版。variant-watch の分類は F（配信済み）になり、持ち越しは次の run で外れる。
+**次の自分へ**: 版のイベントが届いたら `npx sentry issue resolve MISSRIRICA-7T --in missririca@2.0.6+ota.0.9`。LTN の版が上がるたびに同じ手作業（flavors.json の ltn の注記）。
+**気になっていること**: visitor の画面で live-theater.net の /api/stats が CORS で失敗する（サーバー側の設定。画面の統計の 1 か所だけ）
