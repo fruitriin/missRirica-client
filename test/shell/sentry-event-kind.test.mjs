@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-	adjustInAppFrames, classifyKind, describeNonErrorValue, hasExplicitFingerprint, isCapacitorException, isMinifiedName,
+	adjustInAppFrames, classifyKind, describeNonErrorValue, hasExplicitFingerprint, isCapacitorException, isMinifiedName, layerOf,
 	prefixTitle, rewriteMeaninglessTitle, topInAppFrame,
 } from '../../src/shell-sentry/event-kind.js';
 
@@ -195,4 +195,27 @@ test('classifyKind: プラグインの失敗は native、シェルで起きた�
 	const screen = exceptionEvent('TypeError', 'x', { frames: [frame('app:///launcher.js', 'bootApp'), frame('app:///vite/io/a.js', 'a')] });
 	assert.equal(classifyKind(screen, new TypeError('x')), 'screen');
 	assert.equal(classifyKind({}, undefined), 'screen');
+});
+
+test('layerOf: 出どころを frontend / shell / native / unknown で返す', () => {
+	const viteThenFetch = exceptionEvent('TypeError', 'Failed to fetch', { frames: [
+		frame('app:///vite/mistems/ja-JP/a.js', 'misskeyApi'),
+		frame('app:///launcher.js', 'window.fetch'),
+	] });
+	adjustInAppFrames(viteThenFetch, { network: true });
+	assert.equal(layerOf(viteThenFetch, 'network'), 'frontend');
+	const shellOnly = exceptionEvent('TypeError', 'Failed to fetch', { frames: [
+		frame('app:///launcher.js', 'loadCatalog'),
+		frame('app:///launcher.js', 'window.fetch'),
+	] });
+	adjustInAppFrames(shellOnly, { network: true });
+	assert.equal(layerOf(shellOnly, 'network'), 'shell');
+	const sentryOnly = exceptionEvent('Error', 'x', { frames: [frame('app:///sentry.js', null)] });
+	assert.equal(layerOf(sentryOnly, 'screen'), 'unknown');
+	assert.equal(layerOf(exceptionEvent('Error', 'x'), 'api'), 'unknown');
+	assert.equal(layerOf({ message: 'x' }, 'boot-error'), 'shell');
+	assert.equal(layerOf({ message: 'x' }, 'ota'), 'shell');
+	assert.equal(layerOf(viteThenFetch, 'native'), 'native');
+	const anon = exceptionEvent('TypeError', 'x', { frames: [frame('app:///vite/io/ja-JP/b.js', 'f'), frame('<anonymous>', 'new Promise')] });
+	assert.equal(layerOf(anon, 'screen'), 'frontend');
 });

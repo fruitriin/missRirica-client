@@ -228,3 +228,33 @@ export function classifyKind(event, reason, { capacitorException } = {}) {
 	if (top != null && isShellFrame(top)) return 'shell';
 	return 'screen';
 }
+
+// 送る側（launcher.js・live-update.js）が作る報告の種類。シェル自身の報告なので layer は shell
+const SHELL_REPORT_KINDS = new Set(['boot-error', 'version-mismatch', 'ota', 'test']);
+
+/**
+ * どこで起きたか（タグ layer: 'frontend' | 'shell' | 'native' | 'unknown'。2026-12-20、Plan 0015 項目 2）。
+ * kind は報告の種類（通信・API・画面のエラーなど）で、layer は出どころ。通信の失敗と API のエラーでも、
+ * Misskey の画面（frontend）が呼んだのか、シェル（Riricaメニュー・ログイン・通知など）が呼んだのかを一覧で絞れるようにする。
+ *   - 送る側でタグを付けたシェルの報告（起動・版の不一致・OTA・テスト）→ shell
+ *   - プラグインの呼び出しの失敗（kind: native）→ native
+ *   - それ以外は、主な例外のスタックを例外の起きた側から見て、in_app のフレームが Misskey のコード（app:///vite/…）なら frontend、
+ *     シェルの同梱のファイルなら shell。adjustInAppFrames のあとに呼ぶ（シェルの fetch の包みは in_app から外れていて、
+ *     通信の失敗では呼び出し元を見る）
+ *   - スタックが無い（Error でない値・SDK だけのスタックを消した API のエラーなど）→ unknown
+ * Sentry のサーバーは app:// のフレームを in_app にし直すので（sentry/lang/javascript/processing.py の is_in_app）、
+ * 一覧の culprit はシェルの fetch の包みを指すことがある。layer は端末側で決めるのでその影響を受けない
+ */
+export function layerOf(event, kind) {
+	if (SHELL_REPORT_KINDS.has(kind)) return 'shell';
+	if (kind === 'native') return 'native';
+	const frames = mainException(event)?.stacktrace?.frames;
+	if (!Array.isArray(frames)) return 'unknown';
+	for (let i = frames.length - 1; i >= 0; i--) {
+		const f = frames[i];
+		if (f == null || f.in_app === false || isSentryBundleFrame(f)) continue;
+		if (typeof f.filename === 'string' && VITE_FILE_RE.test(f.filename)) return 'frontend';
+		if (isShellFrame(f)) return 'shell';
+	}
+	return 'unknown';
+}

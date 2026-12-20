@@ -34,9 +34,25 @@ test('scrubBreadcrumb: console は捨て、UI のメッセージを消し、URL 
 	});
 	assert.deepEqual(http.data, { url: 'https://misskey.io/url', method: 'GET', status_code: 200 });
 	const nav = scrubBreadcrumb({ category: 'navigation', data: { from: '/search?q=secret', to: '/notes/abc?x=1' } });
-	assert.deepEqual(nav.data, { from: '/search', to: '/notes/abc' });
+	// 画面遷移はタグ screen と同じルートの形にする（2026-12-20、Plan 0015 項目 4）
+	assert.deepEqual(nav.data, { from: '/search', to: '/notes/:id' });
 	const fetchCrumb = scrubBreadcrumb({ category: 'fetch', data: { url: '/url?url=https%3A%2F%2Fb.example', status_code: 404 } });
 	assert.equal(fetchCrumb.data.url, '/url');
+});
+
+test('scrubBreadcrumb: 通信のパスのユーザー名・id と、画面遷移のユーザー名を伏せる（API の名前は残す）', () => {
+	const avatar = scrubBreadcrumb({ category: 'fetch', data: { url: 'https://misskey.io/avatar/@alice@misskey.io?x=1', status_code: 404 } });
+	assert.equal(avatar.data.url, 'https://misskey.io/avatar/@:user');
+	const note = scrubBreadcrumb({ category: 'xhr', data: { url: 'https://misskey.io/notes/9xyz1abc2d.json' } });
+	assert.equal(note.data.url, 'https://misskey.io/notes/:id.json');
+	const api = scrubBreadcrumb({ category: 'fetch', data: { url: 'https://misskey.io/api/i/registry/get-all', status_code: 200 } });
+	assert.equal(api.data.url, 'https://misskey.io/api/i/registry/get-all');
+	const http = scrubBreadcrumb({ category: 'http', data: { url: 'https://misskey.io/files/webpublic-0a1b2c3d-4e5f' } });
+	assert.equal(http.data.url, 'https://misskey.io/files/:id');
+	const nav = scrubBreadcrumb({ category: 'navigation', data: { from: '/@alice@misskey.io', to: 'capacitor://localhost/@bob/notes' } });
+	assert.deepEqual(nav.data, { from: '/@:user', to: 'capacitor://localhost/@:user/notes' });
+	// スキームの // が無い値は URL として扱わない（コードレビュー L3）
+	assert.equal(scrubBreadcrumb({ category: 'navigation', data: { to: 'foo:bar' } }).data.to, 'foo:bar');
 });
 
 test('scrubEventBreadcrumbs: イベントに混ざったネイティブのパンくずも伏せる', () => {

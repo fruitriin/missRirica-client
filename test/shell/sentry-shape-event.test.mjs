@@ -30,6 +30,9 @@ test('通信の失敗（MISSRIRICA-2Q の形）: [通信]・warning・ホスト�
 	assert.equal(out.tags.kind, 'network');
 	assert.equal(out.tags.network_host, 'misskey.systems');
 	assert.equal(out.tags.screen, '/notes/:id');
+	// 出どころは Misskey の画面（2026-12-20、Plan 0015）。breadcrumb が無いので失敗した API は unknown
+	assert.equal(out.tags.layer, 'frontend');
+	assert.equal(out.tags.network_endpoint, 'unknown');
 });
 
 test('通信の失敗: オフライン・裏・前面に戻った直後は送らない', () => {

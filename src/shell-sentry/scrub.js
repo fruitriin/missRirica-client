@@ -2,6 +2,9 @@
 // entry.js の beforeSend / beforeBreadcrumb から使う。Sentry の SDK に依存しない部分だけを置き、
 // node --test で確かめる（test/shell/sentry-scrub.test.mjs）
 
+import { shapeRequestUrl } from './request-path.js';
+import { routeShape } from './screen-route.js';
+
 // トークン類（Misskey の i、Authorization など）を伏せる対象のキー名
 const SECRET_KEY_RE = /^(i|token|authorization|password|secret|deletetoken|x-delete-token|fcmtoken|auth|p256dh)$/i;
 
@@ -48,7 +51,10 @@ export function scrubObject(value, depth = 0, seen = new WeakSet()) {
  * パンくずを送れる形にする。送らないものは null。
  * 画面のテキスト（ノート本文など）を拾う console・UI クリックのメッセージは捨て、
  * 通信と画面遷移の記録だけ残す（URL はクエリを落とす）。
- * ネイティブの通信のパンくず（category http）は data の http.query・http.fragment にクエリを別に持つので消す
+ * ネイティブの通信のパンくず（category http）は data の http.query・http.fragment にクエリを別に持つので消す。
+ * 2026-12-20（Plan 0015 項目 4）から、通信の URL のパスにあるユーザー名・id を伏せ（request-path.js。/api/… の名前は残す）、
+ * 画面遷移（from・to）はタグ screen と同じルートの形にする（screen-route.js。/@alice → /@:user）。
+ * どのユーザー・どの投稿を見ていたかを送らないため
  */
 export function scrubBreadcrumb(breadcrumb) {
 	if (breadcrumb == null || typeof breadcrumb !== 'object') return breadcrumb;
@@ -58,13 +64,29 @@ export function scrubBreadcrumb(breadcrumb) {
 	}
 	const data = breadcrumb.data;
 	if (data != null && typeof data === 'object') {
-		for (const key of ['url', 'from', 'to']) {
-			if (key in data) data[key] = scrubUrl(data[key]);
+		if ('url' in data) data.url = shapeRequestUrl(scrubUrl(data.url));
+		for (const key of ['from', 'to']) {
+			if (typeof data[key] === 'string') data[key] = shapeNavigation(data[key]);
+			else if (key in data) data[key] = scrubUrl(data[key]);
 		}
 		delete data['http.query'];
 		delete data['http.fragment'];
 	}
 	return breadcrumb;
+}
+
+/** 画面遷移の from・to（パスか URL）を、ルートの形にする。URL ならスキームとホストは残す */
+function shapeNavigation(value) {
+	const scrubbed = scrubUrl(value);
+	if (/^[a-z][a-z0-9+.-]*:\/\//i.test(scrubbed)) {
+		try {
+			const u = new URL(scrubbed);
+			return `${u.protocol}//${u.host}${routeShape(u.pathname)}`;
+		} catch {
+			return scrubbed;
+		}
+	}
+	return scrubbed.startsWith('/') ? routeShape(scrubbed) : scrubbed;
 }
 
 /** イベントの request から、Cookie・ヘッダ・本文・クエリを落とし、URL はホストとパスだけにする */

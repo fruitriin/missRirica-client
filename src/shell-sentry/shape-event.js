@@ -9,8 +9,9 @@
 //   network [通信] … 通信そのものの失敗（network-failure.js。端末の状態によるものは送らない）
 //   screen [画面のエラー] / shell / native … それ以外（event-kind.js の classifyKind）
 // 題名の先頭の種類は、まとめ方（fingerprint）を明示した報告と、題名を作り直した報告にだけ付ける（event-kind.js の冒頭の説明）
+// 全イベントにタグ layer（出どころ: frontend / shell / native / unknown。2026-12-20、Plan 0015）も付ける
 
-import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
+import { adjustInAppFrames, classifyKind, hasExplicitFingerprint, layerOf, prefixTitle, rewriteMeaninglessTitle } from './event-kind.js';
 import { apiEndpointOf, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from './misskey-api-error.js';
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
@@ -91,7 +92,8 @@ export function shapeEvent(event, hint, env) {
 	adjustInAppFrames(event, { network: kind === 'network' });
 	kind ??= classifyKind(event, reason, { capacitorException: env.capacitorException });
 	if (retitled === 'non-error' || retitled === 'minified-type' || hasExplicitFingerprint(event)) prefixTitle(event, kind);
-	event.tags = { ...event.tags, kind, screen: routeShape(env.pathname) };
+	// layer は出どころ（frontend / shell / native / unknown。event-kind.js の layerOf）
+	event.tags = { ...event.tags, kind, layer: layerOf(event, kind), screen: routeShape(env.pathname) };
 	// 同じエラーはページの読み込みごとに数件まで（起動エラー・版の不一致・テスト送信・フィードバックは数えない）
 	if (env.repeatLimiter != null && !env.repeatLimiter.allow(event)) return null;
 	return event;

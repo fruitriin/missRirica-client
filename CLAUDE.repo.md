@@ -155,7 +155,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   - **Sentry チェックの進め方**（2026-12-06 時点の運用をまとめたもの）:
     - 報告では、issue 番号ごとに「何のエラーか」を一言添える（番号だけではオーナーが中身を思い出せない）
     - 各イベントの release を必ず見る。同梱（`missririca@2.0.x`）か OTA（`+ota.…`）か、修正の前か後かで扱いが変わる。
-      タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`screen`・`shell_rev`（版名の n。シェルの更新の番号）で切り分ける
+      タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`layer`（出どころ: frontend / shell / native / unknown）・`screen`・`shell_rev`（版名の n。シェルの更新の番号）で切り分ける。
+      通信の失敗は `network_host`・`network_endpoint`（最後に失敗した通信のパス）・`network_scope`（one-endpoint なら特定の API だけ、many-endpoints ならサーバーに届かない）で、どの API かを見る（Plan 0015）
     - 扱いは 4 つ。直したら次の版で解決（`issue resolve <ID> --in missririca@<版>`。その版のイベントが届いて release ができるまでは失敗する）、
       MissRirica で直せない・直さないものはアーカイブ、原因が一過性（オフライン・裏での起動）なら解決、判断がつかないものは観察として残す
     - Misskey 本体の画面の不具合は、本家への Issue の下書きを `docs/upstream/` に置く（起票はオーナー）

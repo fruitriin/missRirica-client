@@ -122,3 +122,21 @@
 #### 日記
 
 これまでの経過は `.claude/addf/journal/2026-12-01.md` の 12-03 の項目を参照。
+
+### 現在のタスク: Plan 0015 — Sentry のスタックトレースのカスタマイズ
+
+#### サブタスクチェックリスト
+
+- [x] 済み・残りの洗い出しと、Sentry の 60 件の観察（Plan 0015 に記録）
+- [x] タグ layer・network_endpoint・network_scope、breadcrumb のパスと画面遷移を伏せる（端末側。OTA で配れる）
+- [x] テスト・lint・build:shell・Web での確かめ（送信は Playwright で横取りし、Sentry には送っていない）・コードレビュー（M1〜M3・L1・L3 に対応）
+- [ ] Sentry 側のスタックトレースのルール（launcher.js の fetch の包みを -app。オーナーの了承待ち）
+- [ ] 次の OTA（2.0.6+ota.2 の見込み）のあと、新しいタグが一覧で使えるかを確かめる
+
+#### 日記
+
+##### 2026-12-20 — 端末側を実装、Sentry のサーバーが app:// の in_app を上書きすると判明
+**やったこと**: 起案時の項目 1・4 と 3 の大半は済んでいた（6749a59856・e7d1a16822・dc042f84d8）。残りとして、出どころのタグ layer、通信の失敗のタグ network_endpoint・network_scope（fingerprint は変えない）、breadcrumb の URL のユーザー名・id と画面遷移のユーザー名を伏せる処理を足した。CHANGELOG に `### アプリ 2.0.6+ota.2` を書いた（ota-publish の dry-run で次は 2.0.6+ota.2.0 と確認）。OTA は親が出す。
+**今の見立て**: 通信の失敗の culprit が `window.fetch(launcher)` になるのは、Sentry のサーバー（processing.py の is_in_app）が app: のフレームを in_app: true にし直すためで、端末側では直せない。プロジェクトのスタックトレースのルールで直る見込み（確信度 8 割。ルールが in_app の上書きの後に当たる前提）。
+**次の自分へ**: オーナーの了承が出たら Plan 0015 の「Sentry 側で変えたいこと」のルールを `npx sentry api` で groupingEnhancements に足し、次のイベントの culprit を見る。
+**気になっていること**: API のエラーは SDK だけのスタックを消しているので layer が unknown になりやすい

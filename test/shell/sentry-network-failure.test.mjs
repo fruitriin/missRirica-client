@@ -82,3 +82,48 @@ test('shouldDropNetworkFailure: オフライン・裏・前面に戻った直後
 	assert.equal(shouldDropNetworkFailure({ online: undefined, visibilityState: undefined }), false);
 	assert.equal(shouldDropNetworkFailure(), false);
 });
+
+test('failedRequestsTo / rewriteNetworkFailureEvent: 失敗した API のパスと広がりをタグに載せ、fingerprint は変えない（MISSRIRICA-7D の形）', async () => {
+	const { failedRequestsTo, networkFailureScope } = await import('../../src/shell-sentry/network-failure.js');
+	const crumbs = [
+		{ category: 'fetch', data: { method: 'GET', url: 'https://misskey.flowers/api/emojis', status_code: 200 } },
+		{ category: 'fetch', level: 'error', data: { method: 'POST', url: 'https://misskey.flowers/api/meta' } },
+		{ category: 'fetch', level: 'error', data: { method: 'POST', url: 'https://misskey.flowers/api/meta' } },
+		{ category: 'fetch', level: 'error', data: { method: 'POST', url: 'https://other.example/api/meta' } },
+		{ category: 'fetch', level: 'error', data: { method: 'POST', url: 'https://misskey.flowers/api/i' } },
+	];
+	const r = failedRequestsTo(crumbs, 'misskey.flowers');
+	assert.equal(r.last, '/api/i');
+	assert.deepEqual(r.counts, { '/api/i': 1, '/api/meta': 2 });
+	assert.equal(r.distinct, 2);
+	assert.equal(failedRequestsTo(crumbs, 'unknown').distinct, 2);
+	assert.deepEqual(failedRequestsTo(undefined, 'x'), { last: null, counts: {}, distinct: 0 });
+	assert.equal(networkFailureScope(0), 'unknown');
+	assert.equal(networkFailureScope(1), 'one-endpoint');
+	assert.equal(networkFailureScope(3), 'many-endpoints');
+
+	const event = eventOf('TypeError', 'Failed to fetch (misskey.flowers)', { breadcrumbs: crumbs });
+	rewriteNetworkFailureEvent(event, { variant: 'hanami' });
+	assert.deepEqual(event.fingerprint, ['network', 'misskey.flowers', 'hanami']);
+	assert.equal(event.tags.network_endpoint, '/api/i');
+	assert.equal(event.tags.network_scope, 'many-endpoints');
+	assert.deepEqual(event.extra.network_failures, { '/api/i': 1, '/api/meta': 2 });
+
+	// io の /api/usage だけが落ちる（MISSRIRICA-1Q の形）
+	const usage = eventOf('TypeError', 'Load failed (misskey.io)', { breadcrumbs: [
+		{ category: 'fetch', data: { url: 'https://misskey.io/api/meta', status_code: 200 } },
+		{ category: 'fetch', data: { url: 'https://misskey.io/api/usage' } },
+	] });
+	rewriteNetworkFailureEvent(usage, { variant: 'io' });
+	assert.equal(usage.tags.network_endpoint, '/api/usage');
+	assert.equal(usage.tags.network_scope, 'one-endpoint');
+
+	// 記録に失敗が無い（MISSRIRICA-7X の形）
+	const none = eventOf('TypeError', 'Load failed', { tags: { server_host: 'voskey.icalo.net' }, breadcrumbs: [
+		{ category: 'fetch', data: { url: 'https://voskey.icalo.net/api/i', status_code: 200 } },
+	] });
+	rewriteNetworkFailureEvent(none, { variant: 'voskey' });
+	assert.equal(none.tags.network_endpoint, 'unknown');
+	assert.equal(none.tags.network_scope, 'unknown');
+	assert.equal(none.extra, undefined);
+});
