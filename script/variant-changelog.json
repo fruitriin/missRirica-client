@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.0.6"
+			"2.0.6+ota.0.7"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -77,8 +77,8 @@
 				"part": "fe5982ad0dc4aa672eb446920ae7d1dfe666505c09f68461054dec9f6ad40481"
 			},
 			"inokashiraskey": {
-				"version": "2026.11.1-inokashiraskey.1-ririca.0",
-				"part": "931f7adf3cd4893e223f236118577d800ff0a9c8f26edfea535e94bb92fe46ee"
+				"version": "2026.12.0-inokashiraskey.2-ririca.0",
+				"part": "80ce0058af550e3444c1ba2a57e3775671f91350e1960ba388e993b1e95f76a5"
 			},
 			"io": {
 				"version": "2026.7.0-mhq.4a-ririca.0",
@@ -141,8 +141,8 @@
 				"part": "1b691630d29e48d3702af4b55402da4ff788d8d843de8aff6358be80a302e9d0"
 			},
 			"shrimpia": {
-				"version": "2026.11.1.sh-1-ririca.0",
-				"part": "605b2dd752b61f8f5015bbb97d7fe1e2a206cb3d612e69ccd8b287c7ba07ff3a"
+				"version": "2026.12.0-sh.1-ririca.0",
+				"part": "996b83e647fb46e2bcfa39b25966235057578c10c393e9d3fa6c0453409420de"
 			},
 			"signalsky": {
 				"version": "2025-9.0-Fix0-ririca.0",
@@ -161,8 +161,8 @@
 				"part": "ca18ce4409e307aa1664ce209b4d59228a72c032f80d37b3380a56fa455d1d7f"
 			},
 			"tempura": {
-				"version": "2026.12.0-tempura-2.0.30-ririca.0",
-				"part": "47efaf934ad31b84ee351e899fe961c73e6c80bb306c353dbe9869023c1412c1"
+				"version": "2026.12.0-tempura-2.0.31-ririca.0",
+				"part": "f19b80059df750cd0df175b922235215987e4e10a0f5d8a9e9cb203f06753940"
 			},
 			"type4ny": {
 				"version": "2026.12.0-ririca.0",
@@ -183,6 +183,32 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-20",
+			"versions": [
+				"2.0.6+ota.0.7"
+			],
+			"changes": [
+				{
+					"variant": "inokashiraskey",
+					"change": "updated",
+					"from": "2026.11.1-inokashiraskey.1-ririca.0",
+					"to": "2026.12.0-inokashiraskey.2-ririca.0"
+				},
+				{
+					"variant": "shrimpia",
+					"change": "updated",
+					"from": "2026.11.1.sh-1-ririca.0",
+					"to": "2026.12.0-sh.1-ririca.0"
+				},
+				{
+					"variant": "tempura",
+					"change": "updated",
+					"from": "2026.12.0-tempura-2.0.30-ririca.0",
+					"to": "2026.12.0-tempura-2.0.31-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-20",
 			"versions": [
