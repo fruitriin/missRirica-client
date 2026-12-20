@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.0.7"
+			"2.0.6+ota.0.8"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -162,7 +162,7 @@
 			},
 			"tempura": {
 				"version": "2026.12.0-tempura-2.0.31-ririca.0",
-				"part": "f19b80059df750cd0df175b922235215987e4e10a0f5d8a9e9cb203f06753940"
+				"part": "c9c5ed0020c900c35164190753a394b3757339689df2ced7f2919f11708cf0b5"
 			},
 			"type4ny": {
 				"version": "2026.12.0-ririca.0",
@@ -183,6 +183,19 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-20",
+			"versions": [
+				"2.0.6+ota.0.8"
+			],
+			"changes": [
+				{
+					"variant": "tempura",
+					"change": "rebuilt",
+					"version": "2026.12.0-tempura-2.0.31-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-20",
 			"versions": [
