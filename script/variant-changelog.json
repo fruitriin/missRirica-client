@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.1.0"
+			"2.0.6+ota.2.0"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -55,6 +55,10 @@
 			"cherrypick": {
 				"version": "4.17.0-ririca.0",
 				"part": "db60612e0bf638bf4e271816ef9cc479035d6216d56e2ac90c0ada85c60666de"
+			},
+			"cluckey": {
+				"version": "2026.12.19-ririca.0+350c8c",
+				"part": "a160fe87562478c066fa60603f6fb523167409f004787fb265148e2ee8ce28d2"
 			},
 			"design": {
 				"version": "2026.11.1.md-2.3-ririca.0",
@@ -183,6 +187,19 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-20",
+			"versions": [
+				"2.0.6+ota.2.0"
+			],
+			"changes": [
+				{
+					"variant": "cluckey",
+					"change": "added",
+					"to": "2026.12.19-ririca.0+350c8c"
+				}
+			]
+		},
 		{
 			"date": "2026-12-20",
 			"versions": [
