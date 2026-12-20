@@ -1,0 +1,45 @@
+{
+  "baseline": { "cmd": "cd ../.. && node --test test/shell/ota-notice-formal.test.mjs test/shell/live-update.test.mjs test/shell/ota-version.test.mjs" },
+  "classes": [
+    {
+      "class": "O1/O3: 同じシェルの案内の重複・同梱と同じシェルでの案内",
+      "mutants": [
+        {
+          "name": "impl/no-mark-check（noticeApplied の印による抑止を外す）",
+          "cmd": "cd ../.. && $FM/fm-mutate src/shell/live-update.js --from \"if (current.kind === 'ota' && notice === 'shell' && !isNewShellRevision(readMark(SHELL_APPLIED_MARK_KEY), version)) notice = 'none';\" --to '' -- node --test test/shell/ota-notice-formal.test.mjs",
+          "detectWhen": { "exit": [1], "output": "O1:|O3:" }
+        },
+        {
+          "name": "impl/n0-not-guarded（isNewShellRevision の n = 0 の判定を外す）",
+          "cmd": "cd ../.. && $FM/fm-mutate src/shell/ota-version.js --after 'export function isNewShellRevision' --from '\tif (parsed.n === 0) return false;\n' --to '' -- node --test test/shell/ota-notice-formal.test.mjs",
+          "detectWhen": { "exit": [1], "output": "O3:" }
+        },
+        {
+          "name": "model/no_mark_check",
+          "cmd": "$FM/fm-tlc OtaNotice.tla -c mutant-no-mark-check.cfg -q",
+          "detectWhen": { "exit": [1], "output": "NoNoticeForBundleShell が破れた|NoDuplicateShellNotice が破れた" }
+        }
+      ]
+    },
+    {
+      "class": "O2: 新しいシェルの案内の出し忘れ",
+      "mutants": [
+        {
+          "name": "impl/record-before-show（修正前と同じく、記録を先に書く）",
+          "cmd": "cd ../.. && $FM/fm-mutate src/shell/live-update.js --from '\t\twhenVisible(() => window.setTimeout(() => {\n\t\t\tremember();' --to '\t\tremember();\n\t\twriteMark(SHELL_APPLIED_MARK_KEY, version);\n\t\twhenVisible(() => window.setTimeout(() => {' -- node --test test/shell/ota-notice-formal.test.mjs",
+          "detectWhen": { "exit": [1], "output": "O2:" }
+        },
+        {
+          "name": "impl/decide-ignores-n（前の版が新しい形なら n を見ずに「variants」）",
+          "cmd": "cd ../.. && $FM/fm-mutate src/shell/ota-version.js --from \"if (prev.form === 'rev') return prev.n === cur.n ? 'variants' : 'shell';\" --to \"if (prev.form === 'rev') return 'variants';\" -- node --test test/shell/ota-notice-formal.test.mjs",
+          "detectWhen": { "exit": [1], "output": "O2:" }
+        },
+        {
+          "name": "model/current（修正前の実装のモデル）",
+          "cmd": "$FM/fm-tlc OtaNotice.tla -c current-told.cfg -q",
+          "detectWhen": { "exit": [1], "output": "ToldAboutRunningShell が破れた" }
+        }
+      ]
+    }
+  ]
+}

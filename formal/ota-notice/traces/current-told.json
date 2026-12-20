@@ -1,0 +1,135 @@
+{
+  "spec": "OtaNotice.tla",
+  "config": "current-told.cfg",
+  "result": "violation",
+  "kind": "invariant",
+  "violated": "ToldAboutRunningShell",
+  "distinctStates": 27,
+  "states": [
+    {
+      "pending": {
+        "native": "",
+        "form": "none",
+        "n": 0,
+        "m": 0
+      },
+      "mark": {
+        "native": "",
+        "n": 0
+      },
+      "applied": {
+        "native": "",
+        "form": "none",
+        "n": 0,
+        "m": 0
+      },
+      "shown": {
+        "<<\"2.0.6\", 0>>": 0,
+        "<<\"2.0.6\", 1>>": 0,
+        "<<\"2.0.6\", 2>>": 0,
+        "<<\"2.0.7\", 0>>": 0,
+        "<<\"2.0.7\", 1>>": 0,
+        "<<\"2.0.7\", 2>>": 0
+      },
+      "action": [
+        "Init"
+      ],
+      "running": {
+        "native": "",
+        "form": "none",
+        "n": 0,
+        "m": 0
+      },
+      "installed": 1,
+      "visible": false
+    },
+    {
+      "pending": {
+        "native": "2.0.6",
+        "form": "rev",
+        "n": 1,
+        "m": 0
+      },
+      "mark": {
+        "native": "2.0.6",
+        "n": 1
+      },
+      "applied": {
+        "native": "2.0.6",
+        "form": "rev",
+        "n": 1,
+        "m": 0
+      },
+      "shown": {
+        "<<\"2.0.6\", 0>>": 0,
+        "<<\"2.0.6\", 1>>": 0,
+        "<<\"2.0.6\", 2>>": 0,
+        "<<\"2.0.7\", 0>>": 0,
+        "<<\"2.0.7\", 1>>": 0,
+        "<<\"2.0.7\", 2>>": 0
+      },
+      "action": [
+        "Launch",
+        {
+          "native": "2.0.6",
+          "form": "rev",
+          "n": 1,
+          "m": 0
+        },
+        false
+      ],
+      "running": {
+        "native": "2.0.6",
+        "form": "rev",
+        "n": 1,
+        "m": 0
+      },
+      "installed": 1,
+      "visible": false
+    },
+    {
+      "pending": {
+        "native": "",
+        "form": "none",
+        "n": 0,
+        "m": 0
+      },
+      "mark": {
+        "native": "2.0.6",
+        "n": 1
+      },
+      "applied": {
+        "native": "2.0.6",
+        "form": "rev",
+        "n": 1,
+        "m": 0
+      },
+      "shown": {
+        "<<\"2.0.6\", 0>>": 0,
+        "<<\"2.0.6\", 1>>": 0,
+        "<<\"2.0.6\", 2>>": 0,
+        "<<\"2.0.7\", 0>>": 0,
+        "<<\"2.0.7\", 1>>": 0,
+        "<<\"2.0.7\", 2>>": 0
+      },
+      "action": [
+        "Launch",
+        {
+          "native": "2.0.6",
+          "form": "rev",
+          "n": 1,
+          "m": 0
+        },
+        true
+      ],
+      "running": {
+        "native": "2.0.6",
+        "form": "rev",
+        "n": 1,
+        "m": 0
+      },
+      "installed": 1,
+      "visible": true
+    }
+  ]
+}

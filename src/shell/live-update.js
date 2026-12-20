@@ -1042,17 +1042,30 @@ export function noticeApplied(current) {
 	const previous = localStorage.getItem(APPLIED_KEY);
 	if (previous === version) return;
 	let notice = decideUpdateNotice(previous, version);
-	try { localStorage.setItem(APPLIED_KEY, version); } catch { /* 覚えられなければ次の起動でもう一度判定する */ }
-	if (current.kind !== 'ota') return;
 	// ロールバック・取り下げ・同梱に戻ったあとで、すでに案内した n の版にまた来たときは知らせない
-	if (notice === 'shell' && !isNewShellRevision(readMark(SHELL_APPLIED_MARK_KEY), version)) notice = 'none';
+	if (current.kind === 'ota' && notice === 'shell' && !isNewShellRevision(readMark(SHELL_APPLIED_MARK_KEY), version)) notice = 'none';
+	const remember = () => {
+		try { localStorage.setItem(APPLIED_KEY, version); } catch { /* 覚えられなければ次の起動でもう一度判定する */ }
+	};
+	if (current.kind !== 'ota') {
+		remember();
+		return;
+	}
 	trail('applied', { version, notice });
 	if (notice === 'shell') {
-		writeMark(SHELL_APPLIED_MARK_KEY, version);
 		// next() の版はアプリが裏に回ったときに読み直されるので、この起動は画面に出ていないことが多い。
-		// 前面に出てから知らせる
-		whenVisible(() => window.setTimeout(() => deps.toast(`アプリを更新しました（${shellDisplayVersion(version)}）`, { version }), 1200));
-	} else if (notice === 'variants') {
+		// 前面に出てから知らせる。案内済みの記録（otaApplied と印）はトーストを出すときに書く。
+		// 先に書くと、前面に出る前にアプリが終わった・読み直されたときに、案内しないまま「案内済み」になる
+		// （formal/ota-notice の反例。印があるので、同じ n の m だけの更新でも二度と案内されない）
+		whenVisible(() => window.setTimeout(() => {
+			remember();
+			writeMark(SHELL_APPLIED_MARK_KEY, version);
+			deps.toast(`アプリを更新しました（${shellDisplayVersion(version)}）`, { version });
+		}, 1200));
+		return;
+	}
+	remember();
+	if (notice === 'variants') {
 		recordVariantUpdate(previous, version).catch(() => { /* 控えが残せなくても続ける */ });
 	}
 }
