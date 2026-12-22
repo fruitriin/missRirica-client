@@ -19,6 +19,7 @@ owner_feedback: 済
 - [Plan 0024: 版名を 2 段の番号にし、案内と更新ログを分ける](done/0024-shell-and-variant-versioning.md) — **前提**。0024 が無いと、毎日の variant だけの OTA のたびに利用者へ「アプリを更新しました」が出る。フォーク・バージョンの更新ログの自動生成もここで使う
 - [Plan 0023: ririca の機能ブランチのまとめ直し](done/0023-squash-ririca-feature-branches.md) — 統合の衝突が減り、自動の作り直しが止まりにくくなる（必須ではない）
 - [Plan 0018: Cluckey への対応](0018-cluckey-variant.md) — Misskey 以外の実装は自動の対象外。除外の一覧に入れる
+- [Plan 0028: 変わった variant だけで OTA を配る](0028-ota-partial-variant-publish.md) — 毎日の作り直しを、作った variant だけで配れるようにする（全 variant を並べて www を組む手順をやめる）
 - [Plan 0009: マルチ frontend 同梱](done/0009-multi-frontend-variants.md)・[Plan 0017: ライブアップデート](done/0017-self-hosted-live-update.md)・[Plan 0019: 初回ログインで fork を取得](done/0019-first-login-fork-via-ota.md) — variant の統合・配信・判定の規則の仕組みの元
 
 ## 目的
