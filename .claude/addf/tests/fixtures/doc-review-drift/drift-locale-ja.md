@@ -6,4 +6,4 @@
 - `--output <path>`: 出力ファイルパス
 
 （注: 英語版には `--verbose` が追加されているが日本語版にはない。
-addf-doc-review-agent は片方だけに追加された節として観点3で Warning 指摘すべき）
+addf-doc-review-agent は片方だけに追加された節として観点3で Medium 指摘すべき）

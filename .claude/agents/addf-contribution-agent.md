@@ -27,7 +27,7 @@ model: sonnet
 ## ADD フレームワークの識別基準
 
 以下は ADD フレームワーク由来のファイル・コードです:
-- `.claude/` 配下の全ファイル（agents, commands, templates, addfTools, hooks, tests 等）
+- `.claude/` 配下のうち ADDF が配布するもの（`addf-` プレフィックスの agents・commands、`.claude/addf/` の templates・addfTools・guides・tests、`.claude/hooks/`）。`.claude/skills/` のプロジェクト独自のスキルは含まない
 - `CLAUDE.md` のブートシーケンス・並列実装方針・コントリビューションモデル
 - `TODO.md` の構造・運用ルール
 - `CONTRIBUTING.md` の計画駆動モデル
@@ -93,4 +93,4 @@ model: sonnet
 ```
 
 ## 知見の蓄積
-ADD フレームワークの識別パターンや判断基準の改善点を発見したら、`/addf-knowhow` で `.claude/addf/knowhow/ADDF/` に記録する。
+ADD フレームワークの識別パターンや判断基準の改善点を発見したら、報告に「knowhow 化候補（ADDF/）」として書き添える（記録は起動側が行う）。

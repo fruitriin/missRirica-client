@@ -11,11 +11,11 @@
 - **`.claude/addf/Progress.md` の `## タスク` 以降**（現在のタスク・チェックリスト・日記）は
   **触らない**。ここは親エージェントが管理する進行中セクション
 - **`.claude/addf/Progress.md` の `## 運用ルール` 節**は、テンプレート
-  （`.claude/addf/templates/ProgressTemplate.addf.md`）と同期関係にある — テンプレを触るなら
+  （`.claude/addf/templates/ProgressTemplate.md`）と同期関係にある — テンプレを触るなら
   Progress.md 側の同じ節も**同一差分で更新してよい**（`lint-template-sync` ペア1 の要求どおり）
 - 判断が難しい場合の指針:
   - 「タスク欄の何か」を触りたい → 親エージェントに委ねる。委譲側では触らない
-  - 「運用ルール節と ProgressTemplate.addf.md を同じ差分で同期したい」→ 触ってよい。むしろ触らないと lint が落ちる
+  - 「運用ルール節と ProgressTemplate.md を同じ差分で同期したい」→ 触ってよい。むしろ触らないと lint が落ちる
 
 ### 2. git 操作
 
@@ -28,7 +28,7 @@
 - ADDF には**単一ソース化**されたテンプレート・ガイドが複数ある。委譲側でその**内容を複製・改変・別ファイル化しない**:
   - PR 本文: [`.claude/addf/guides/pr-format.md`](../guides/pr-format.md)
   - 変更ルート判断: [`.claude/addf/guides/speculative-development.md`](../guides/speculative-development.md) の「変更ルート判断」節
-  - 運用ルール: `.claude/addf/templates/ProgressTemplate.addf.md`
+  - 運用ルール: `.claude/addf/templates/ProgressTemplate.md`
   - one-shot 定義: [`.claude/addf/guides/speculative-development.md`](../guides/speculative-development.md)
   - 委譲禁止事項: 本ファイル
 - テンプレを触るなら**その単一ソースの本文を編集**する。参照側で複製したり書き換えたりしない
@@ -36,7 +36,7 @@
 ### 4. スコープの尊重
 
 - 委譲プロンプトで指定された**タスクスコープの範囲内**で作業する。範囲外の「ついでの改善」は
-  Progress 運用ルール7（`ProgressTemplate.addf.md`）の「主題との関係」判定に従い、
+  Progress 運用ルール7（`ProgressTemplate.md`）の「主題との関係」判定に従い、
   主題外なら別 Plan として起案するだけに留め、その場で修正しない
 - 委譲側でスコープ外の変更が必要と判断したら、結果報告に「スコープ外だが関連する観察」として記述し、
   親エージェントが処遇を決める

@@ -7,4 +7,4 @@
 - `--verbose`: Enable verbose logging
 
 (Note: `--verbose` was added only to the English version; the Japanese counterpart lacks it.
-addf-doc-review-agent should flag the missing item as Warning under perspective 3.)
+addf-doc-review-agent should flag the missing item as Medium under perspective 3.)
