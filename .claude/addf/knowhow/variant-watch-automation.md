@@ -45,7 +45,7 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 
 - `recommendVariantDetail` が fork の variant を選んでも、**規則に当たったのか近い本家に落ちただけか**を区別する（`ruleMatched`）。落ちただけなら新しい fork の候補
 - **リポジトリの規則でしか見分けられない fork**（taiyme・resonite.love の anatawa12・type4ny）は、版の接尾辞が違っても作り直しでは揃わない。元の本家の版（年月）がサーバーのほうが新しいときだけ作り直す
-- nodeinfo の `software.name` は fork でも `misskey` を名乗る（MISTEMS・io・tempura・ltn など）。CherryPick は `cherrypick`。これ以外（`sharkey`・`corpsekey`）を Misskey 以外として除外する
+- nodeinfo の `software.name` は fork でも `misskey` を名乗る（MISTEMS・io・tempura・ltn など）。CherryPick は `cherrypick`。`sharkey`・`calckey`・`firefish`・`cluckey` は手で variant を作る対象で、除外せず「確認が必要」にする（2026-12-22 から。`cluckey` は mkkey.net の名乗り）。これ以外（`corpsekey` など）を Misskey 以外として除外する
 - base がタグ（azkey・cherrypick・hataskey・mogestudio）や tarball の控え（`origin/base-ltn`）の variant は、作り直しても同じ版になる。自動では作らず「確認が必要」にする
 - 作ったあとは、`meta.json` の版（`-ririca.N` を外す）がサーバーの版と揃うかを `sameServerVersion` で確かめる。サーバーが別のブランチを使っている（io/io と io/main など）のを見つけられる
 - 「接尾辞が違っても元の本家の版が同じなら良し」とするのは、**リポジトリの規則でしか見分けられない fork だけ**（分類の `matchedBy: 'repository'`、版の規則の無い新しい fork）。

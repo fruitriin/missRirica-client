@@ -113,10 +113,34 @@ test('12-17: CherryPick 4.17.0（年月の版でない）→ C、確認が要る
 	assert.equal(classifyServer(kokonect, ctxAt({ catalog: { cherrypick: '4.17.0-ririca.0' } })).kind, 'F');
 });
 
-test('12-17: ソース非公開・Misskey 以外の実装 → D（Sharkey は nodeinfo で見分けて除外の一覧へ）', () => {
+test('12-22: Sharkey・Calckey 系は除外せず、確認が必要な C にする。配っている Cluckey は F・新しい版は A', () => {
 	const sharkey = classifyServer({ host: 'shark.example', software: 'sharkey', meta: { version: '2025.4.7', repositoryUrl: 'https://activitypub.software/TransFem-org/Sharkey' } }, ctxAt());
-	assert.equal(sharkey.kind, 'D');
-	assert.deepEqual(sharkey.ignoreEntry.host, 'shark.example');
+	assert.equal(sharkey.kind, 'C');
+	assert.match(sharkey.needsConfirmation, /sharkey/);
+	assert.equal(sharkey.ignoreEntry, undefined);
+	// repositoryUrl が無く本家と同じ形の版でも、本家のタグ（B）として扱わない
+	const plain = classifyServer({ host: 'fire.example', software: 'firefish', meta: { version: '2026.12.0' } }, ctxAt());
+	assert.equal(plain.kind, 'C');
+	assert.match(plain.needsConfirmation, /firefish/);
+
+	const mkkey = { host: 'mkkey.net', software: 'cluckey', meta: { version: '2026.12.21+90c1df', repositoryUrl: 'https://codeberg.org/calckey/calckey' } };
+	// フィクスチャの表には cluckey が無いので、ここで足す
+	const withCluckey = (deployed) => {
+		const ctx = ctxAt({ catalog: { cluckey: deployed } });
+		ctx.rules.push({ repository: '^https?://codeberg\\.org/calckey/calckey/?$', version: '^\\d{4}\\.\\d{1,2}\\.\\d{1,2}\\+[0-9a-f]{6}$', variant: 'cluckey' });
+		ctx.flavors = [...ctx.flavors, { flavor: 'cluckey', base: 'mkkey/develop', kind: 'calckey' }];
+		return ctx;
+	};
+	assert.equal(classifyServer(mkkey, withCluckey('2026.12.21-ririca.0+90c1df')).kind, 'F');
+	const newer = classifyServer(mkkey, withCluckey('2026.12.19-ririca.0+350c8c'));
+	assert.equal(newer.kind, 'A');
+	assert.equal(newer.flavor, 'cluckey');
+});
+
+test('12-17: ソース非公開・Misskey 以外の実装 → D（nodeinfo で見分けて除外の一覧へ）', () => {
+	const corpsekey = classifyServer({ host: 'corpse.example', software: 'corpsekey', meta: { version: '2025.4.7' } }, ctxAt());
+	assert.equal(corpsekey.kind, 'D');
+	assert.deepEqual(corpsekey.ignoreEntry.host, 'corpse.example');
 	const ignored = classifyServer(server('fujisan.example', '2026.11.1-fuji.1'), ctxAt({ ignore: [{ host: 'fujisan.example', reason: 'ソース非公開' }] }));
 	assert.equal(ignored.kind, 'D');
 	assert.equal(ignored.alreadyIgnored, true);

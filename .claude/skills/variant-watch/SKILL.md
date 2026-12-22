@@ -138,6 +138,8 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 
 - 既定の variant（`script/bundled-variants.json` の `default`）とストアの同梱 3 本は変えない
 - シェル（`src/`）・ネイティブ・updater のコードは変えない
-- Misskey 以外の実装（nodeinfo の software.name が misskey・cherrypick 以外）は除外の一覧（`script/variant-watch/ignore.json`）に足して報告だけにする
+- Sharkey・Calckey 系（nodeinfo の software.name が sharkey・calckey・firefish・cluckey）は variant を作る対象だが、`ririca/*` がそのまま当たるとは限らないので、
+  自動では作らず「確認が必要」として見送る。手で作る（Calckey 系は `node script/build-calckey-flavor.mjs <flavor> --integrate`）
+- それ以外の Misskey でない実装は除外の一覧（`script/variant-watch/ignore.json`）に足して報告だけにする
 - 配った版の issue の解決（`npx sentry issue resolve <ID> --in missririca@<版>`）は、次の日以降の `run` が行う（版のイベントが届くまで失敗するため。7 日まで試し、
   それでも解決できなければ報告に「解決をあきらめた」と出る）。1 つの issue が複数の variant に関わるときは、全部配れたときだけ解決する

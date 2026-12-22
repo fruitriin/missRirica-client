@@ -15,6 +15,13 @@ import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
 /** Misskey として扱う nodeinfo の software.name（fork も misskey と名乗る。CherryPick は variant がある） */
 export const MISSKEY_SOFTWARE = ['misskey', 'cherrypick'];
 
+/**
+ * Misskey から分かれた実装のうち、variant を作る対象にするもの（2026-12-22 オーナー指示）。
+ * ririca/* がそのまま当たるとは限らないので、規則に当たる variant が無ければ自動では作らず「確認が必要」にする。
+ * cluckey は mkkey.net（Calckey 系。Plan 0018）
+ */
+export const DERIVED_SOFTWARE = ['sharkey', 'calckey', 'firefish', 'cluckey'];
+
 /** 本家のリポジトリ（repositoryUrl が本家のままの fork も多いので、ここからは何も決めない） */
 const UPSTREAM_REPOSITORY_RE = /^https?:\/\/(?:www\.)?github\.com\/misskey-dev\/misskey(?:\.git)?\/?(?:[?#].*)?$/i;
 
@@ -152,7 +159,8 @@ export function classifyServer(server, ctx) {
 		return { ...out, kind: 'E', reason: `サーバーの情報が取れない（${server.metaError ?? '/api/meta が読めない'}）。記録だけ` };
 	}
 	const software = typeof server.software === 'string' ? server.software.toLowerCase() : null;
-	if (software != null && !MISSKEY_SOFTWARE.includes(software)) {
+	const derived = software != null && DERIVED_SOFTWARE.includes(software);
+	if (software != null && !derived && !MISSKEY_SOFTWARE.includes(software)) {
 		return { ...out, kind: 'D', ignoreEntry: { host, reason: `Misskey 以外の実装（nodeinfo の software.name が ${server.software}）` }, reason: `Misskey 以外の実装（${server.software}）` };
 	}
 
@@ -185,6 +193,16 @@ export function classifyServer(server, ctx) {
 
 	const cal = splitCalendarVersion(meta.version);
 	const repo = forkRepository(meta.repositoryUrl);
+	if (derived) {
+		return {
+			...out,
+			kind: 'C',
+			flavor: suggestFlavorName({ suffix: cal?.suffix, repository: repo, host }, flavorNames),
+			source: sourceOf(host, meta, repo),
+			needsConfirmation: `Misskey から分かれた実装（${server.software}）。ririca/* が当たるか確かめて手で作る（Calckey 系は script/build-calckey-flavor.mjs）`,
+			reason: `Misskey から分かれた実装（${server.software}）`,
+		};
+	}
 	if (cal == null) {
 		// CherryPick の 4.17.0 のような独自の番号。規則に当たらないなら別系統の可能性が高い
 		return {
