@@ -1,0 +1,99 @@
+---
+name: sentry-check
+description: MissRirica の Sentry（組織 riins-workspace-cp / プロジェクト missririca）を読む・整理する手順。「Sentry チェックして」「エラーを見て」「この issue の原因は」と言われたとき、issue の解決・アーカイブ・フィルタの更新を判断するとき、variant のソースマップを上げる・上げ直すとき、スタックの行がずれて読めないとき、版の不一致の扱い（variant を足すかどうか）を決めるときに使う。
+---
+
+# Sentry チェックとソースマップ
+
+CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
+
+## 接続と認証
+
+- MCP: `.mcp.json` にホスト型 `https://mcp.sentry.dev/mcp/riins-workspace-cp/missririca`
+  （このプロジェクトに限定）を登録してある。認証は OAuth で、**オーナーが Claude Code の
+  `/mcp` から sentry を選んでブラウザでログインする**（トークンはファイルに書かない）。
+  issue・イベント・スタックトレースの検索と参照、トリアージ（解決・担当）、ドキュメント検索ができる。
+  Seer（AI の原因分析・修正案）は有料プランの機能で、無料の Developer プランでは使えない
+- CLI: 新しい Sentry CLI（npm の `sentry`。旧 `@sentry/cli` の後継）を devDependency に入れてある。
+  `npx sentry issue list` / `issue view <ID>` / `event view` / `release create|finalize` /
+  `sourcemap upload` など。組織・プロジェクトの既定値はリポジトリ直下の `.sentryclirc`
+  （トークンなし）から読む。認証は**オーナーが `npx sentry auth login`（OAuth デバイスフロー）
+  で行い**、資格情報は `~/.config/sentry/cli.db` に保存される。CI では環境変数
+  `SENTRY_AUTH_TOKEN`（組織トークン `sntrys_...`）で渡す。`.sentryclirc` にトークンを書かない
+
+## チェックの進め方（2026-12-06 時点の運用をまとめたもの）
+
+- 報告では、issue 番号ごとに「何のエラーか」を一言添える（番号だけではオーナーが中身を思い出せない）
+- 各イベントの release を必ず見る。同梱（`missririca@2.0.x`）か OTA（`+ota.…`）か、修正の前か後かで扱いが変わる。
+  タグ `variant`・`server_host`・`server_version`・`token_kind`（native / miauth / manual / visitor）・`kind`・`layer`（出どころ: frontend / shell / native / unknown）・`screen`・`shell_rev`（版名の n。シェルの更新の番号）で切り分ける。
+  通信の失敗は `network_host`・`network_endpoint`（最後に失敗した通信のパス）・`network_scope`（one-endpoint なら特定の API だけ、many-endpoints ならサーバーに届かない）で、どの API かを見る（Plan 0015）
+- 扱いは 4 つ。直したら次の版で解決（`issue resolve <ID> --in missririca@<版>`。その版のイベントが届いて release ができるまでは失敗する）、
+  MissRirica で直せない・直さないものはアーカイブ、原因が一過性（オフライン・裏での起動）なら解決、判断がつかないものは観察として残す
+- Misskey 本体の画面の不具合は、本家への Issue の下書きを `docs/upstream/` に置く（起票はオーナー）
+
+## フィルタの更新
+
+- **Sentry チェックをするときは、毎回フィルタの更新を検討する**（2026-12-04 オーナー指示）。
+  issue を読んで原因を見立てたら、MissRirica では直せない・直さない報告が混ざっていないかを見て、
+  フィルタで落とすかどうかを判断し、結果を報告に書く（「フィルタの更新なし」もその旨を書く）。
+  - 候補になりやすいもの: 利用者のスクリプト（AiScript のプラグイン・Play）の実行時エラー、
+    設定画面からのテスト送信、Misskey 本体の画面のエラーで同じものが繰り返し来るもの、開発中の端末からの報告
+  - 落とす場所は 2 つある。**端末側**は `src/shell-sentry/entry.js` の `beforeSend`
+    （送る前に捨てる。シェルの JS なので OTA で配れる）。**Sentry 側**は受信フィルタや issue の無視・解決（CLI / MCP）。
+    報告を減らしたいなら端末側、記録は残して通知だけ止めたいなら Sentry 側を選ぶ
+  - フィルタは原因を隠す。MissRirica の不具合の可能性がある報告（シェル・ブリッジ・variant の同梱の問題）は落とさない。
+    追加・変更はオーナーに提案してから行い、何を落としたかと理由を `entry.js` のコメントに残す
+
+## 版の不一致と variant の方針
+
+- **版の不一致（`[版の不一致] 同梱されていないサーバーのバージョン`）を見かけたら、variant を積極的に足す**（2026-12-06 オーナー方針）。
+  必要な端末にしか配らない（OTA で使う variant だけを取りに行く）ので、作らない理由はない
+  - fork（版の文字列に独自の接尾辞がある、`/api/meta` の repositoryUrl が本家以外）は、**1 サーバーしか見えなくても** variant を作る。
+    手順は add-frontend-variant スキル。判定の規則（`script/variant-rules.json`）とテスト（`test/shell/variant-select.test.mjs`）も足す
+  - 同じ `script/variant-rules.json` の `labels`（利用者に見せるサーバーの名前の表）にも代表のサーバーを足す（シェルのコードには表を持たないので、足してもアプリの更新の番号 n は上がらない）
+  - fork の新しい版（例: io の `-io.3r` と同梱の `-mhq.3q`）なら、その variant を作り直す
+    （io は番号だけの差でも都度作り直す。画面に変更の無い版を一覧で同じ扱いにする案は、端末では判定できず利用者への版の不一致の知らせも消せないので採らない。2026-12-14 オーナー判断）
+  - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで
+    壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
+  - **Sharkey・Calckey 系（Firefish・Cluckey など）も対象に含める**（2026-12-22 オーナー指示）。`ririca/*` は本家の `packages/frontend` 向けで、そのまま当たるとは限らない。
+    Calckey 系は `script/flavors.json` に `kind: calckey` で登録し、`node script/build-calckey-flavor.mjs <flavor> --integrate` で作る（Plan 0018 の Cluckey が例）。
+    variant-watch は自動では作らず「確認が必要」として見送るので、手で作る
+  - それ以外の Misskey でない実装は対象外。版の文字列でも repositoryUrl でも区別できない fork（本家と同じ版を名乗るもの）も作らない
+  - **ふだんの対応は `node script/variant-watch/run.mjs run` 1 本で行う**（Plan 0010、variant-watch スキル）。版の不一致の収集・分類・作り直し・新しい fork の追加・確かめ・
+    fork への push・2.0 へのコミット・OTA の production までを進め、「確認が必要なもの」だけ見送って報告する。毎日 13:00 にスケジュールタスク `missririca-variant-watch-call`（`~/.claude/scheduled-tasks/`）が実装セッション（local_68f15731-d52e-42ce-a96f-8256f3a06eb0）へ `/variant-watch` を依頼する（2026-12-19 作成）。
+    手で variant を作るのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたものなど）を片付けるときに限る
+  - variant-watch の状態は `node script/variant-watch/run.mjs status`（鍵・段・作るもの）、記録は `~/.cache/missririca-variant-watch/`
+    （`state.json`・`history.json`・`logs/<runId>/`・`reports/<runId>.txt`）で見る。対象外の実装として除外したサーバーは `script/variant-watch/ignore.json`
+
+## variant のソースマップ
+
+- variant のソースマップ（スタックが `packages/frontend/src/...` の行で読める）:
+  1. variant のビルド（`build-frontend-flavor.sh` / `build-flavor-only.sh`）が
+     `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 1af08029d2。
+     このコミットを含まないベースではマップが出ず、以降は自動でスキップされる）、直後に
+     `script/collect-sourcemaps-step.fish` が言語別バンドル（locale inliner の出力）に合わせた
+     マップを `frontends/<flavor>/_sourcemaps_/` に取り出し、built からは .map を消す
+  2. `npm run build:shell -- --sourcemaps` で www を組むときに `/vite/` → `/vite/<flavor>/` の書き換え分の列のずれを
+     マップに反映し、配信する .js と .map の組を `sourcemaps/<flavor>/` に書く（www には .map を入れない。`--sourcemaps` を付けない通常の `build:shell` では古いマップ誤送信防止のため対象 flavor の `sourcemaps/<flavor>/` を掃除する）
+  3. `node script/upload-sourcemaps.mjs [<flavor>...]` で Sentry に上げる。release は
+     `missririca@<package.json の version>`、URL は `app:///vite/<flavor>/<lang>/<hash>.js`
+     （`src/shell-sentry/entry.js` の rewriteFrame が iOS・Android・Web の URL をこの形にそろえる）。
+     **package.json の version を上げたら上げ直す**（リリース名で突き合わせるため）
+  - **ストアのビルドの同梱分は `sync:store*` が自動で上げる**（2026-12-16 から）。`build:shell:store` は `--sourcemaps` 付きで
+    同梱する variant（`script/bundled-variants.json`）の `sourcemaps/<flavor>/` を作り、`sync:store`・`sync:store:ios`（fastlane の `ios beta`）・
+    `sync:store:android` の最後の `npm run sourcemaps:store`（`upload-sourcemaps.mjs --store --optional`）が `missririca@<package.json の version>` に上げる。
+    上げる前に `sourcemaps/<flavor>/` の .js が `www/vite/<flavor>/` と同じ中身かを確かめ、違えば上げない。
+    Sentry の認証が無い・上げられないときは警告だけ出してビルドは止めない（あとで `npm run sourcemaps:store` を単独で実行し直す。
+    ただし www を作り直す前に）。手元の確認だけで sync:store を使うときは `RIRICA_SKIP_SOURCEMAP_UPLOAD=1` で上げない。
+    OTA の版（`+ota.…`）の分は従来どおり `ota-publish.mjs --sentry`。2.0.4 のストアのビルドの分は上がっていなかったので（2.0.3 までは手で上げていた）、
+    2.0.4（iOS 29・Android 20007）の分は 2026-12-16 にビルド時のスナップショット（worktree の frontends.copy-20261210）から上げ直した
+  - **マップの細かさは variant のビルドの rolldown の版で決まる**: rolldown 1.0〜1.1 系（io・nijimiss・2026.5.4〜2026.7.0）は、
+    `renderChunk` がネイティブの `RolldownMagicString` を返すと（frontend-builder の `pluginRemoveUnrefI18n`）マップの解像度が約 1/10〜1/20 に落ち、
+    `names` も空になる（1.2.16・1.3.4 では落ちない。2026-12-16 に rolldown 1.1.5 を直接動かして再現）。スタックの行がずれて見えるのはこのため。
+    その plugin が JS の magic-string で `{ code, map }` を返すようにすれば 1.1.5 でも細かいマップになる。
+    vite 7 系（2025.12.2・2026.3.2・haibala・signalsky・taiyme）のマップはさらに粗い（原因は未確認）
+  - 確かめ方: Web（dev-server）でエラー報告をオンにし、**localStorage の `ririca:sentryDevReports` を `'on'` にして**
+    （開発・検証の環境〔environment が web、接続先が localhost・*.localhost・*.orb.local、iOS シミュレータ・Android エミュレータ〕からの報告は
+    既定で送らない。`src/shell-sentry/noise-filter.js` の isDevEvent）frontend のコードの中で例外を起こし、
+    `npx sentry issue view <ID>` のスタックが `../../../packages/frontend/src/stream.ts:30` のように
+    元のファイルと行（ソースの抜粋つき）で出ることを見る。試験の issue は `npx sentry issue resolve <ID>`

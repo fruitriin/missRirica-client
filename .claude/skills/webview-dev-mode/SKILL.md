@@ -41,7 +41,7 @@ Capacitor の `server.url`（公式のライブリロード用設定。本番使
 
 ## 出るとき（リリース前に必須）
 
-1. `capacitor.config.json` から `server` ブロックを削除する（appId / appName / webDir だけに戻す）
+1. `capacitor.config.json` から、足した `server` ブロックだけを削除する（`appendUserAgent` と、OTA の公開鍵などを持つ `plugins` は残す）
 2. `npm run sync` で ios / android の config に反映する
 3. dev サーバを止める
 

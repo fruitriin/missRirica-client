@@ -92,7 +92,7 @@ asc testflight crashes log --submission-id <SUBMISSION_ID>
 asc testflight feedback list --app 1659214999
 ```
 
-JS 側のエラーは Sentry（`CLAUDE.repo.md` の Sentry の項）、ネイティブのクラッシュはこちらと Xcode Organizer で見る。
+JS 側のエラーは Sentry（`.claude/skills/sentry-check/SKILL.md`）、ネイティブのクラッシュはこちらと Xcode Organizer で見る。
 
 ### App Store 審査の準備
 

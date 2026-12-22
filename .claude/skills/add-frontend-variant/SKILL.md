@@ -42,11 +42,10 @@ fork のソースの在りかは、サーバー自身が公開している。次
 ### 1. リモート追加と形式確認（misskey submodule 内）
 
 ```bash
-cd misskey
-git remote add <name> <repo-url>
-git fetch <name> --no-tags
-git remote show <name> | grep "HEAD branch"   # 既定ブランチを確認
-git show <base-ref>:package.json | grep -E '"version"|"packageManager"'
+git -C misskey remote add <name> <repo-url>
+git -C misskey fetch <name> --no-tags
+git -C misskey remote show <name> | grep "HEAD branch"   # 既定ブランチを確認
+git -C misskey show <base-ref>:package.json | grep -E '"version"|"packageManager"'
 ```
 
 - **version のサフィックスで自動判定できるか**をここで決める（例: `-tempura`、`-vrtl`、`-io`/`-mhq`、`MISTEMS`）。
@@ -68,7 +67,7 @@ fish script/ririca-統合.sh --base <base-ref> --flavor <flavor>
   - signup / explore / donation 系の要素に `v-if="!isStandaloneServing"` を足す。
     **fork が独自の v-if を既に持つ場合は `!isStandaloneServing && 既存条件` に合成する**（tempura の entranceShow* が例）
   - signin 系は関数冒頭に `if (openRiricaLauncher()) return;` + import 追加
-- 解決後は `git add <paths>` → コミット →「`git cherry-pick --quit`」。
+- 解決後は `git -C misskey add <paths>` → コミット → `git -C misskey cherry-pick --quit`。
   **`git add -A` は使わない**（untracked の `fluent-emojis/` を gitlink として拾った前科あり。
   恒久対策は `.git/modules/misskey/info/exclude` に `/fluent-emojis` を書く — misskey/.git はファイルなので注意）
 
@@ -85,7 +84,7 @@ fish script/build-flavor-only.sh <flavor>
 | `ERR_PNPM_CONFIG_CONFLICT_BUILT_DEPENDENCIES` | pnpm 10 系が package.json の `pnpm.ignoredBuiltDependencies` と workspace の `onlyBuiltDependencies` の併存を拒否。**ブランチ上で package.json から ignoredBuiltDependencies を削除**し（ついでに workspace の `- re2` も外すと gyp ビルド失敗も回避）、fixup コミット |
 | `tsgo` / `tsx` の `spawn ENOENT` | install が完走しておらず `.bin` が未生成。上の衝突や下の NO_TTY を先に解消して **install を完走させる**（シムを手で張るのは筋が悪い） |
 | `ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY` | pnpm 版切替で modules 再作成の確認が出ている。`pnpm install --force`（ただし全ビルドスクリプトが走り re2 で死ぬことがある → 上の対処とセット） |
-| `Could not load ../../fluent-emojis/dist/*.png` | 旧タグ（〜2026.3）は fluent-emojis サブモジュールが必要: `git submodule update --init fluent-emojis` |
+| `Could not load ../../fluent-emojis/dist/*.png` | 旧タグ（〜2026.3）は fluent-emojis サブモジュールが必要: `git -C misskey submodule update --init fluent-emojis` |
 | `Identifier 'openRiricaLauncher' has already been declared` | resolver と cherry-pick で import が二重。片方を削って fixup |
 | `ERR_PNPM_TARBALL_READ_LOCAL_TARBALL`（`vendor/*.tgz`） | fork が git 管理外の tgz を要求している（mewl の emoji-assets）。`script/stub-vendor-emoji-assets.mjs` が本家の素材で代わりを作り lock の integrity を合わせる（pnpm-compat-fixups.sh から自動で呼ぶ） |
 | `Cannot find module …/packages/<pkg>/node_modules/typescript/bin/tsc` | pnpm の版が違う flavor の直後で、パッケージの `.bin/tsc` が前のまま残っている。`rm -rf misskey/node_modules misskey/packages/*/node_modules` してやり直す |
@@ -114,7 +113,7 @@ fish script/build-flavor-only.sh <flavor>
     サーバーの `+<短い SHA>` は付けなくてよい（シェルの `normalizeServerVersion` が `+<16 進>` を外して比べる）。
     数の数え方が fork の CI と同じか（hanami は docker.yml の Stamp package version が `git rev-list --count HEAD`）を、fork のワークフローで確かめてから指定する
 - `npm run build:shell` → variant 一覧に出ること・www サイズを確認
-- 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。CLAUDE.repo.md の「ライブアップデート」）。
+- 利用者への配布はライブアップデート（`node script/ota-publish.mjs`。live-update スキル）。
   variant の追加・作り直しだけなら、版名は m だけが上がり（`2.0.6+ota.3.1` → `.3.2`）、端末に「アプリを更新しました」は出ない。
   **CHANGELOG.md は書かなくてよい**（ota-publish が直前の版との差分から `script/variant-changelog.json` に自動で足し、
   Riricaメニューの「フォーク・バージョン」の更新ログになる）。配信のあと、更新された `script/variant-changelog.json` をコミットする。
@@ -151,7 +150,7 @@ io.3i に対して同梱 io が mhq.3h で、TestFlight で起動エラーの報
 1. `git -C misskey fetch --all --tags --prune` で全リモートを最新にする（build-all-flavors.sh は fetch しない）
 2. いまの成果物を退避する: `frontends/<flavor>/` を `frontends.bak/` へ移す（emoji-assets は残す。
    build-all-flavors.sh は frontends/<flavor> があるとスキップするため）。frontends.bak/ は gitignore 済み
-3. `fish script/build-all-flavors.sh` を background で実行する（12 variant で 1〜2 時間）
+3. `fish script/build-all-flavors.sh` を background で実行する（対象は `script/flavors.json` の全 flavor。ビルドは 1 本 1〜5 分）
 4. 失敗した variant は、まず `frontends.bak/` から戻して配布を止めない。そのあと 1 つずつ
    `fish script/ririca-統合.sh --base <base> --flavor <flavor>` → 止まったら下の「統合が止まったとき」→
    `fish script/build-flavor-only.sh <flavor>...` で作り直す

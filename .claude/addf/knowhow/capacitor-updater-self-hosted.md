@@ -182,5 +182,5 @@ Plan 0017 項目 1 のスパイク（2026-12-04、9.0.1、iPhone 17 シミュレ
 
 ## 参照
 - [Plan 0017](../plans/done/0017-self-hosted-live-update.md) の「スパイクの結果（2026-12-04）」と「本実装（2026-12-04）」
-- 運用の手順は CLAUDE.repo.md の「ライブアップデート」、Capgo への提案の下書きは docs/upstream/capgo-disk-check.md
+- 運用の手順は live-update スキル（`.claude/skills/live-update/SKILL.md`）、Capgo への提案の下書きは docs/upstream/capgo-disk-check.md
 - [capacitor-7-xcode27-pitfalls.md](capacitor-7-xcode27-pitfalls.md)（sync と SPM の扱い）

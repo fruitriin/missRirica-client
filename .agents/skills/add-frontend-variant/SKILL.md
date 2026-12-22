@@ -19,8 +19,8 @@ description: >-
   ブロックされた場合は同じ `toolSummary` で `BypassSandbox: true` に切り替える。
 - 長時間かかるビルド（`build-flavor-only.sh` / `build-all-flavors.sh`）は `WaitMsBeforeAsync: 500` と
   `NotificationTimeoutSeconds`（例: 300〜600）を設定してバックグラウンド実行し、完了通知を待つ（ポーリングしない）。
-- `git -C misskey push -f` や本番 OTA 配信（`ota-publish.mjs --remote`）は外部・本番に効く操作のため、
-  **事前にオーナーの了承を得てから実行する**（`GEMINI.md`）。
+- 本番 OTA 配信（`ota-publish.mjs --remote`）は本番に効く操作のため、**事前にオーナーの了承を得てから実行する**（`GEMINI.md`）。
+  fork への `git -C misskey push -f` は随時してよい。押したあとは、ブランチと前後のコミットを報告に書く。
 
 ## 手順
 
@@ -106,7 +106,7 @@ fish script/build-flavor-only.sh <flavor>
    OTA 配信前に、iOS シミュレータまたは Android エミュレータで新 variant（および代表 variant の無退行）が
    描画・操作できることを確認し、結果を報告に含める。
 
-### 6. push と記録（オーナー了承後）
+### 6. push と記録
 
 ```bash
 git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<flavor>
@@ -114,8 +114,8 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 
 - `base-*` は GitHub の compare リンク用スナップショット
   （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）。
-- `.claude/addf/Progress.md` の日記を更新し、`missRirica-client` 側の変更をコミットする（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）。
-- 利用者への配布はオーナー了承の上で `node script/ota-publish.mjs`（`CLAUDE.repo.md` の「ライブアップデート」参照）。
+- 日誌（`.claude/addf/journal/`、Progress.md の運用ルール 3.5）に日記を書き、`missRirica-client` 側の変更をコミットする（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）。
+- 利用者への配布はオーナー了承の上で `node script/ota-publish.mjs`（`.claude/skills/live-update/SKILL.md` 参照）。
 
 ## 既存の variant を最新に作り直す（全部まとめて）
 
@@ -126,7 +126,7 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 5. **統合後の個別手直し（重要 — `script/flavors.json` の `notes` を必ず読む）**:
    以下の flavor は統合スクリプト自体が手直しコミットを作らないため、作り直し後に旧 `ririca-main-<flavor>` から cherry-pick し直す:
    - `io` / `nijimiss`: メール登録必須バナー抑止コミット（`a4690fd0c1` 等）
-   - `hanami`: 独自 LP・登録ポップアップ抑止コミット + `package.json` の版を `<本家の版>-hanami.<git rev-list --count hanami/hanami>` に数え直し
+   - `hanami`: 独自 LP・登録ポップアップ抑止コミット（版は `script/flavors.json` の `versionFromCommitCount` で統合スクリプトが付け直す。版を固定の値に書き換えるコミットは積み直さない）
    - `juice`: 起動ログ（`#tty`）除去コミット（また `GeneralUser-GS.sf2` が `www/vite/juice/client-assets/` に含まれることを `build:shell` 後に確認）
    - `signalsky`: `locales/index.d.ts` 再生成コミット
 

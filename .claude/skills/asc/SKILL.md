@@ -88,15 +88,17 @@ asc testflight crashes log --submission-id <SUBMISSION_ID>     # クラッシュ
 asc testflight feedback list --app 1659214999
 ```
 
-JS 側のエラーは Sentry（CLAUDE.repo.md の Sentry の項）、ネイティブのクラッシュはこちらと Xcode Organizer で見る。
+JS 側のエラーは Sentry（sentry-check スキル）、ネイティブのクラッシュはこちらと Xcode Organizer で見る。
 
-### App Store 審査の準備（2.0.0）
+### App Store 審査の準備
+
+`<版>` は対象のストアの版（`package.json` の `version`）に置き換える。
 
 ```bash
 asc versions list --app 1659214999 --platform IOS --output table
-asc validate --app 1659214999 --version 2.0.0                 # 提出できるかの総点検。直す順番つき
-asc validate --app 1659214999 --version 2.0.0 --ipa <ipa のパス>   # iPad 用スクリーンショットの要否も判定
-asc review doctor --app 1659214999 --version 2.0.0            # 審査に出せない理由の説明
+asc validate --app 1659214999 --version <版>                 # 提出できるかの総点検。直す順番つき
+asc validate --app 1659214999 --version <版> --ipa <ipa のパス>   # iPad 用スクリーンショットの要否も判定
+asc review doctor --app 1659214999 --version <版>            # 審査に出せない理由の説明
 asc review status --app 1659214999
 ```
 
@@ -113,13 +115,13 @@ asc review status --app 1659214999
 書き込み側（どれもオーナーの了承を得てから）:
 
 ```bash
-asc versions create --app 1659214999 --version 2.0.0 --platform IOS
-asc versions attach-build --app 1659214999 --version 2.0.0 --build-number <番号>
-asc metadata pull --app 1659214999 --version 2.0.0 --dir <dir>   # 読むだけ。ここで今の文面を手元に取れる
+asc versions create --app 1659214999 --version <版> --platform IOS
+asc versions attach-build --app 1659214999 --version <版> --build-number <番号>
+asc metadata pull --app 1659214999 --version <版> --dir <dir>   # 読むだけ。ここで今の文面を手元に取れる
 asc metadata plan / approve / apply ...                          # 文面の更新（plan で差分を見せてから）
-asc screenshots upload --app 1659214999 --version 2.0.0 --path <dir> --device-type <型>
+asc screenshots upload --app 1659214999 --version <版> --path <dir> --device-type <型>
 asc age-rating view --app 1659214999                             # 読むだけ。edit は書き込み
-asc release stage --app 1659214999 --version 2.0.0 --build-id <ID> --metadata-dir <dir> --dry-run
+asc release stage --app 1659214999 --version <版> --build-id <ID> --metadata-dir <dir> --dry-run
 ```
 
 `release stage` は「版の作成 → 文面 → ビルド添付 → 点検」までを行い、審査には出さない。

@@ -6,7 +6,7 @@ description: MissRirica 2.0.x の新しいストアの版（App Store・Google P
 # ストアの版を出す（2.0.x）
 
 このスキルには、ストアの版を出すときの**順序と判断**を書きます。各コマンドの詳しい説明は CLAUDE.repo.md の節
-（「テスト（ビルド・Lint）」の sync:store、「TestFlight 配布（fastlane）」、「Android の署名とテスト配布」、「ライブアップデート」）と、
+（「テスト（ビルド・Lint）」の sync:store、「TestFlight 配布（fastlane）」、「Android の署名とテスト配布」）、live-update スキルと、
 App Store Connect の操作は `/asc`（`.claude/skills/asc/SKILL.md`）を正とします。ここでは重ねて書きません。
 
 2.0.4〜2.0.6 の実際の流れは日誌 `.claude/addf/journal/2026-12-01.md`（12-10）と `2026-12-11.md`（12-16、12-18〜12-19）にあります。
@@ -114,13 +114,11 @@ grep に当たったものは候補にすぎない。前後を読み、もう済
 入れると決まったものを先に実装・確認し、それが済むまでは段 1 に進まない。見送ったものは TODO.md か Plan に「次のストアの版の候補」と書き残す。
 何も無かったときも「洗い出した結果、無し」と報告する。
 
-2026-12-20 時点の例: Plan 0026（Android の capgo_downloads の刈り込み）、iOS の NSE でルームのチャットが送信者ごとに束ねられる件（日記 2026-12-06。
-`conversationIdentifier` が送信者の id のまま）、既定の variant を 2026.12.0 に上げるか（0-5 の規則で、2026-12-26 以降に組むなら上げられる）。
 
 ## 段 1: 版を決めて書き換える
 
 - 版は 2.0.x の x を 1 つ上げる。書き換えるのは `package.json` の `version`、`ios/App/App.xcodeproj/project.pbxproj` の `MARKETING_VERSION`（6 か所。本体・共有シート・通知サービスの Debug/Release）、
-  `android/app/build.gradle` の `versionName` と `versionCode`。`grep -c "MARKETING_VERSION = <新しい版>;" ios/App/App.xcodeproj/project.pbxproj` が 6 になることを確かめる
+  `android/app/build.gradle` の `versionName` と `versionCode`、`capacitor.config.json` の `appendUserAgent`（`MissRirica/<新しい版>`）。`grep -c "MARKETING_VERSION = <新しい版>;" ios/App/App.xcodeproj/project.pbxproj` が 6 になることを確かめる
 - `versionCode` は Play にアップロードするたびに 1 つ上げる（同じ版の出し直しでも上げる。2.0.6 は 20008 → 20009）。iOS のビルド番号は fastlane が採番するので手で上げない
 - iOS と Android の版はそろえる。片方だけ出すときも `package.json` は 1 つなので、版をそろえたまま出さない側は次のストアの版に回す（2.0.5 は iOS だけ出し、Android は 2.0.4 のままだった）
 - **版を上げたあと、2.0 にストア経由のシェルの変更を入れると、variant-watch は今のストアの版向けの OTA を「配信待ち」にして配らなくなる**（版名が `+ota.<n>.0` になるため）。
@@ -128,11 +126,11 @@ grep に当たったものは候補にすぎない。前後を読み、もう済
 - CHANGELOG.md に `### ストア <新しい版>（審査中）` の節を足す（利用者に見せる言葉で、OTA で配り済みのものは「アプリ内の更新で届けてきた改善も含みます」とまとめる）
 - `store/listing/` に `ja-new-<版>.txt`・`en-new-<版>.txt`（App Store の新機能）と `play-release-notes-<版>.txt`（Play のリリースノート。`<ja-JP>`・`<en-US>` の言語ごとに **500 文字まで**）を作る。
   説明文（`ja-desc.txt`・`en-desc.txt`）も機能の追加に合わせて見直す。Play の掲載情報の保存済みの変更は、次の「審査に送信」で一緒に出る
-- 品質ゲート Stage 1（lint・npm test・`cd updater && npm test`・iOS と Android のビルド）を通してからコミットする
+- 品質ゲート Stage 1（CLAUDE.repo.md「テスト（ビルド・Lint）」の末尾。lint・テスト・build:shell・iOS と Android のビルド）を通してからコミットする
 
 ## 段 2: sync:store と、その版向けの OTA を審査の前に出す
 
-同梱は 3 本だけなので、新しいストアの版向けの OTA が /check で返らないと、同梱に無い variant の利用者は近い版で開くことになります（CLAUDE.repo.md「同梱を絞る」）。
+同梱は 3 本だけなので、新しいストアの版向けの OTA が /check で返らないと、同梱に無い variant の利用者は近い版で開くことになります（live-update スキル「同梱を絞る」）。
 そのため OTA を審査の前に production に出します。
 
 1. シェルの変更をすべてコミットした作業ツリーで `npm run sync:store` を実行する（記録に `dirty` が付くと OTA の採番がその記録を使わない）。
@@ -194,12 +192,12 @@ grep に当たったものは候補にすぎない。前後を読み、もう済
 5. 設定すると、古い版の端末に「ストアに新しい版があります」が出る。variant-watch も次の実行から新しい版に配る（`storeVersions` を見る）
 6. 審査の間に variant-watch が古い版にだけ variant の更新を配っていたら、新しい版は取り残される。
    `publish --remote --native <新しい版> --dry-run` でフォーク・バージョンの差分が出るなら、`--variants-only --promote --sentry` で 1 回出して追いつかせる
-7. 古い版への方針: OTA は各プラットフォームの最新のストアの版にだけ配る（CLAUDE.repo.md「OTA を配る相手」）。古い版への最後の OTA（2.0.6 のときの Plan 0025 のようなもの）は、
-   オーナーが決めたときだけ出す。CLAUDE.repo.md の「OTA を配る相手」の版、CHANGELOG のストアの節の「（審査中）」、TODO.md を新しい版に書き換え、日記を書く
+7. 古い版への方針: OTA は各プラットフォームの最新のストアの版にだけ配る（live-update スキル「OTA を配る相手」）。古い版への最後の OTA（2.0.6 のときの Plan 0025 のようなもの）は、
+   オーナーが決めたときだけ出す。live-update スキルの「OTA を配る相手」の版、CHANGELOG のストアの節の「（審査中）」、TODO.md を新しい版に書き換え、日記を書く
 
 ## 参照
 
-- CLAUDE.repo.md — 「テスト（ビルド・Lint）」（sync:store）、「TestFlight 配布（fastlane）」、「Android の署名とテスト配布」、「ライブアップデート」
+- CLAUDE.repo.md — 「テスト（ビルド・Lint）」（sync:store）、「TestFlight 配布（fastlane）」、「Android の署名とテスト配布」。OTA は live-update スキル
 - `.claude/skills/asc/SKILL.md` — App Store Connect の読み書き
 - knowhow `play-console-large-aab-upload.md` — Play Console への AAB の上げ方
 - knowhow `capacitor-updater-self-hosted.md` — OTA の版名・キャッシュ・ストアの更新でプラグインがすること
