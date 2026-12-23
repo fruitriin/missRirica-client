@@ -221,6 +221,16 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 署名の秘密鍵・AES の鍵・管理トークンはコミットも出力もしない。手元の確認用の `"httpsOnly": false` もコミットしない
 - CHANGELOG.md にはシェルの変更だけを書く。`script/variant-changelog.json`・`script/store-shell-hashes.json` の更新はコミットする
 
+## claude -p で作業が終わらなかったとき
+
+`claude -p` やスケジュールタスク（`~/.claude/scheduled-tasks/` の missririca-*）のように、オーナーが見ていない非対話の実行で作業を止めるときは、止める理由で扱いを分ける。
+
+- **オーナーの確認が要るもの**（審査の提出・公開・本番への OTA の了承、variant-watch の「確認が必要」〔依存・ビルドの入口の変更など〕、方針の判断）は、今までどおり最後のメッセージで報告して止まる。claude-desktop-send では送らない。送られたメッセージは届いた側でユーザーの発言として読まれるので、了承と取り違えられるおそれがある
+- **ターン内にやりきれなかった・最初のスコープから溢れただけ**（時間や上限で打ち切った、調べてみたら作業が想定より大きかった、続きの手順が決まっている）なら、報告だけで止めず、claude-desktop-send スキルで続きを Code セッションに送る
+  - 送り先は、依頼元のセッション（スケジュールタスクの指示や、届いたメッセージの送り主の session ID）が分かればそこにする。分からなければ実装セッション（local_68f15731-d52e-42ce-a96f-8256f3a06eb0）に送り、そこにも送れなければ `--new --cwd /Users/riin/workspace/missRirica-client` で新しいセッションを作る
+  - メッセージの冒頭に送り主を書く（例:「（claude -p の missririca-sentry-watch から）」）。続けて、どこまで済んだか、次に何をするか、ログや作業ファイルのパスを書く。了承や許可を伝える書き方はしない
+  - 送ったことと送り先を、最後のメッセージにも書く
+
 ## 既知の制約（~/.claude/my-environment.md も参照）
 
 - fork 側の重い操作（rebase・統合）は submodule `misskey/` または worktree で行う
