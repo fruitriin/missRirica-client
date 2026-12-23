@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.2.0"
+			"2.0.6+ota.2.1"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -61,8 +61,8 @@
 				"part": "a160fe87562478c066fa60603f6fb523167409f004787fb265148e2ee8ce28d2"
 			},
 			"design": {
-				"version": "2026.11.1.md-2.3-ririca.0",
-				"part": "2d03c1f27c71acc757892f1fe3a51c3e6aa16d6068d70c0f02ffc278302c6fa4"
+				"version": "2026.12.0.md-2.3-ririca.0",
+				"part": "ec1bbd9d5b6ed444e7aced1b26279b8f9b53a9f0ba6a3dfb7f8df22fb61125c0"
 			},
 			"haibala": {
 				"version": "2025.12.2-haibala-ririca.0",
@@ -165,8 +165,8 @@
 				"part": "ca18ce4409e307aa1664ce209b4d59228a72c032f80d37b3380a56fa455d1d7f"
 			},
 			"tempura": {
-				"version": "2026.12.0-tempura-2.0.31-ririca.0",
-				"part": "c9c5ed0020c900c35164190753a394b3757339689df2ced7f2919f11708cf0b5"
+				"version": "2026.12.0-tempura-2.0.32-ririca.0",
+				"part": "7887a2e48aced6a90d26b63d5c974b3525cadf58ec148e3c7ba07ae4cc88b3ad"
 			},
 			"type4ny": {
 				"version": "2026.12.0-ririca.0",
@@ -187,6 +187,26 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-23",
+			"versions": [
+				"2.0.6+ota.2.1"
+			],
+			"changes": [
+				{
+					"variant": "design",
+					"change": "updated",
+					"from": "2026.11.1.md-2.3-ririca.0",
+					"to": "2026.12.0.md-2.3-ririca.0"
+				},
+				{
+					"variant": "tempura",
+					"change": "updated",
+					"from": "2026.12.0-tempura-2.0.31-ririca.0",
+					"to": "2026.12.0-tempura-2.0.32-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-20",
 			"versions": [
