@@ -2011,6 +2011,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		window.VERSION = variant.version;
 		window.CLIENT_ENTRY = variant.clientEntry;
 		window.LANGS = variant.langs;
+		// 本家 2026.12.1-rc.0（e9d2aa3735）からの boot.js は CLIENT_MODULE_PRELOADS も読む（未定義だと ReferenceError で起動しない）。
+		// 起動に要るモジュールの先読み（modulepreload）の一覧で、無くても import で取れるので空で渡す
+		window.CLIENT_MODULE_PRELOADS = Array.isArray(variant.modulePreloads) ? variant.modulePreloads : [];
 
 		// エントリ CSS（本家 base.tsx の <link rel="stylesheet" href="/vite/..."> 相当）。
 		// loader は variant 自身のものを読む（版で中身が違う）
