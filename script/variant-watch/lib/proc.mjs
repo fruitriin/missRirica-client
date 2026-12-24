@@ -32,6 +32,15 @@ export function run(cmd, args, { cwd, env, timeoutMs = 120_000, input } = {}) {
 	return { status: r.status, stdout, stderr: r.error != null && stderr === '' ? String(r.error.message) : stderr, ok: r.status === 0 };
 }
 
+/**
+ * 短いコマンドを実行して、標準出力をバイト列で受け取る（バイナリの中身を見るとき。失敗なら空）。先頭 maxBytes だけ使う
+ * @returns {Buffer}
+ */
+export function runBuffer(cmd, args, { cwd, env, timeoutMs = 60_000, maxBytes = 64 * 1024 * 1024 } = {}) {
+	const r = spawnSync(cmd, args, { cwd, env: { ...process.env, ...NONINTERACTIVE_ENV, ...env }, timeout: timeoutMs, maxBuffer: maxBytes, input: '' });
+	return r.status === 0 && Buffer.isBuffer(r.stdout) ? r.stdout : Buffer.alloc(0);
+}
+
 /** git を実行する（cwd のリポジトリ） */
 export function git(cwd, args, opts = {}) {
 	return run('git', args, { cwd, ...opts });

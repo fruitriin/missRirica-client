@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findHandFixes } from '../../script/variant-watch/lib/fork-git.mjs';
-import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, matchesByCalendarOnly, nextUnfinished, planResolve } from '../../script/variant-watch/lib/pipeline.mjs';
+import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, keptReviewOps, matchesByCalendarOnly, nextActionFor, nextUnfinished, planResolve, staleTargets } from '../../script/variant-watch/lib/pipeline.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 test('手直しは「Version updated to:」より後。印が無ければ確認が必要（コードレビュー H4）', () => {
@@ -149,4 +149,54 @@ test('本数の上限: 既定は上限なしで全部作る。--max-builds を�
 	assert.deepEqual(capped.filter((x) => x.status === 'deferred').map((x) => x.id), ['a', 'e', 'f']);
 	assert.equal(capped.find((x) => x.id === 'd').status, 'needs-confirmation', '確認が必要なものは枠を使わない');
 	assert.match(applyBuildCap(targets, { maxBuilds: 0, dryRun: true })[0].note, /試しの実行/);
+});
+
+test('持ち越し: 初めて見た時刻（firstSeenAt）は版が変わっても配れるまで引き継ぐ（2026-12-25）', () => {
+	const prev = { 'A:ltn': { count: 1, firstSeenAt: '2026-12-20T04:14:00.000Z' } };
+	const targets = [
+		{ id: 'A:ltn', kind: 'A', flavor: 'ltn', status: 'needs-review', targetVersion: '2026.12.1-ltn.29309', servers: [], issues: [] },
+		{ id: 'A:type4ny', kind: 'A', flavor: 'type4ny', status: 'failed', servers: [], issues: [], firstSeenAt: '2026-12-23T08:00:00.000Z' },
+		{ id: 'C:new', kind: 'C', flavor: 'new', status: 'needs-confirmation', servers: [], issues: [] },
+	];
+	const out = nextUnfinished(prev, targets, 'r', '2026-12-25T04:00:00.000Z');
+	assert.equal(out['A:ltn'].firstSeenAt, '2026-12-20T04:14:00.000Z');
+	assert.equal(out['A:ltn'].count, 2, '確認の段の判断待ちも数える');
+	assert.equal(out['A:type4ny'].firstSeenAt, '2026-12-23T08:00:00.000Z', 'collect で付けた時刻');
+	assert.equal(out['C:new'].firstSeenAt, '2026-12-25T04:00:00.000Z', '無ければこの実行の時刻');
+});
+
+test('自動化が追いついていない: 初めて見てから 2 日（46 時間）以上配れていないものを報告の先頭に出す（回数ではなく経過で）', () => {
+	const now = Date.parse('2026-12-25T04:20:00.000Z');
+	const targets = [
+		{ id: 'A:ltn', kind: 'A', flavor: 'ltn', status: 'needs-review', targetVersion: '2026.12.1-ltn.29309', servers: [{ host: 'live-theater.net' }], issues: [], firstSeenAt: '2026-12-23T04:14:00.000Z', review: { file: '/x/review-ltn.md', blockers: [] }, previousSkips: 0 },
+		{ id: 'A:hanami', kind: 'A', flavor: 'hanami', status: 'needs-confirmation', targetVersion: 'v', servers: [], issues: [], firstSeenAt: '2026-12-24T04:14:00.000Z', note: 'n', previousSkips: 5 },
+		{ id: 'A:io', kind: 'A', flavor: 'io', status: 'pushed', targetVersion: 'v', servers: [], issues: [], firstSeenAt: '2026-12-01T00:00:00.000Z' },
+	];
+	assert.deepEqual(staleTargets(targets, { now }).map((t) => t.flavor), ['ltn'], '1 日しかたっていない hanami は（回数が多くても）出さない。配ったものは出さない');
+	const text = formatReport({ runId: 'r', since: 's', issues: [], targets }, { now });
+	const lines = text.split('\n');
+	assert.match(lines[0], /^\[variant-watch 要対応\]/);
+	assert.match(lines[1], /^【自動化が追いついていない】.*1 件/);
+	assert.match(lines[2], /ltn.*初めて見たのは .*（2 日前）.*確認の段（判断待ち）.*次の手: .*review-ltn\.md.*review ltn --approve/);
+	assert.doesNotMatch(formatReport({ runId: 'r', since: 's', issues: [], targets: targets.slice(1) }, { now }), /要対応|追いついていない/);
+});
+
+test('次の手: 止める項目のある review はオーナーへ、失敗はログ、衝突は見本に合わせて continue', () => {
+	assert.match(nextActionFor({ flavor: 'x', status: 'needs-review', review: { file: 'f.md', blockers: [{ why: 'ネイティブのバイナリ' }] } }), /オーナーが f\.md を読んで/);
+	assert.match(nextActionFor({ flavor: 'x', status: 'failed' }, { runId: 'r1' }), /logs\/r1\/x\.log/);
+	assert.match(nextActionFor({ flavor: 'x', status: 'conflict' }), /origin\/ririca-main-x/);
+	assert.match(nextActionFor({ flavor: 'x', status: 'needs-confirmation', note: 'base がタグ' }), /base がタグ/);
+});
+
+test('確認の段で通した記録: ビルドまで進んだものだけ 2.0 にコミットする（失敗したもの・push していない控えの commit を記録しない）', () => {
+	const op = (flavor) => ({ file: 'script/variant-watch/reviewed-bases.json', path: ['entries'], key: 'commit', value: { flavor, commit: 'a'.repeat(40) } });
+	const state = {
+		reviewOps: [op('ltn'), op('hanami'), op('type4ny')],
+		targets: [
+			{ flavor: 'ltn', snapshot: { from: 'tarball' }, status: 'failed' },
+			{ flavor: 'hanami', status: 'failed' },
+			{ flavor: 'type4ny', snapshot: { from: 'tree' }, status: 'pushed' },
+		],
+	};
+	assert.deepEqual(keptReviewOps(state).map((o) => o.value.flavor), ['type4ny']);
 });

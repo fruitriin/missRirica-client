@@ -2,7 +2,9 @@
 // variant のビルドは fork のコードを手元で実行する（pnpm install のスクリプト・vite の設定・scripts/）。
 // fork が本家に対して「依存やビルドの入口」を変えているなら、自動では作らず確認が必要にする。
 // 既知の variant の作り直しでは、前回のビルドの base（origin/base-<flavor>）からその差分が増えたときだけ確認が必要にする
+import { posix } from 'node:path';
 import { git, gitLine, run } from './proc.mjs';
+import { referencedScriptFiles } from './review.mjs';
 
 /** package.json のうち、実行されるもの・入るものを決める鍵 */
 export const RISKY_PACKAGE_KEYS = ['scripts', 'dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies', 'pnpm', 'overrides', 'resolutions', 'packageManager'];
@@ -11,13 +13,15 @@ const RISKY_FILE_RES = [
 	/(^|\/)pnpm-lock\.yaml$/,
 	/(^|\/)pnpm-workspace\.yaml$/,
 	/(^|\/)\.npmrc$/,
-	/(^|\/)\.pnpmfile\.c?js$/,
+	/(^|\/)\.pnpmfile\.[cm]?js$/,
+	/(^|\/)binding\.gyp$/, // install のときに node-gyp rebuild が動く
 	/(^|\/)\.yarnrc(\.yml)?$/,
 	/(^|\/)[^/]*\.config\.[cm]?[jt]s$/, // vite.config.ts など
 	/^(?!(?:.*\/)?src\/)(?:.*\/)?scripts\//, // ビルド・保守のスクリプト（src/ の下のアプリのコード src/scripts/ は除く）
 	/(^|\/)patches\//,
 	/(^|\/)[^/]*postinstall[^/]*$/i,
 	/(^|\/)[^/]*preinstall[^/]*$/i,
+	/^\.gitmodules$/, // submodule の取得元
 ];
 
 /**
@@ -26,6 +30,52 @@ const RISKY_FILE_RES = [
  */
 export function riskyPaths(paths) {
 	return (paths ?? []).filter((p) => typeof p === 'string' && !/(^|\/)package\.json$/.test(p) && RISKY_FILE_RES.some((re) => re.test(p)));
+}
+
+/**
+ * 設定ファイル（*.config.*）が相対パスで読み込むファイルの候補（1 段だけ）。純関数
+ * @returns {string[]} リポジトリのルートからのパス（拡張子の候補を含む）
+ */
+export function relativeImportsOf(filePath, text) {
+	const dir = posix.dirname(filePath);
+	const out = new Set();
+	const re = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"](\.{1,2}\/[^'"]+)['"]/g;
+	for (const m of String(text ?? '').matchAll(re)) {
+		const base = posix.normalize(posix.join(dir === '.' ? '' : dir, m[1]));
+		if (base.startsWith('..') || base.startsWith('/')) continue;
+		out.add(base);
+		for (const ext of ['.ts', '.js', '.mjs', '.cjs', '.mts', '.cts', '.json']) {
+			out.add(`${base}${ext}`);
+			out.add(`${base.replace(/\.[cm]?js$/, '')}${ext}`);
+			out.add(`${base}/index${ext}`);
+		}
+	}
+	return [...out];
+}
+
+/**
+ * commit の中で、ビルドのときに実行されるファイル（package.json の scripts が node などで実行するファイルと、設定ファイルが相対パスで読み込むファイル）。
+ * 正規表現（RISKY_FILE_RES）に当たらない build.js・config の import 先を、ビルドの入口に数えるため（2026-12-25 のコードレビュー H3）
+ * @returns {Set<string>}
+ */
+function executedFilesOf(dir, sha) {
+	const out = new Set();
+	const ls = git(dir, ['ls-tree', '-r', '-z', '--name-only', sha]);
+	if (!ls.ok) return out;
+	const all = ls.stdout.split('\0').filter((p) => p !== '' && !/(^|\/)node_modules\//.test(p));
+	for (const p of all.filter((x) => /(^|\/)package\.json$/.test(x))) {
+		const r = git(dir, ['show', `${sha}:${p}`]);
+		let scripts = {};
+		try {
+			scripts = JSON.parse(r.stdout)?.scripts ?? {};
+		} catch { /* 読めない package.json は riskyPackageKeys が印を付ける */ }
+		for (const v of Object.values(scripts ?? {})) for (const f of referencedScriptFiles(p, v)) out.add(f);
+	}
+	for (const p of all.filter((x) => /(^|\/)[^/]*\.config\.[cm]?[jt]s$/.test(x))) {
+		const r = git(dir, ['show', `${sha}:${p}`]);
+		if (r.ok) for (const f of relativeImportsOf(p, r.stdout)) out.add(f);
+	}
+	return out;
 }
 
 /**
@@ -102,15 +152,19 @@ export function riskyItemsOf(dir, sha, upstreamRef) {
 		if (mergeBase != null) break;
 	}
 	if (mergeBase == null) return { ok: false, error: '本家との共通の祖先が見つからない' };
-	const diff = git(dir, ['diff', '--name-only', '--no-renames', mergeBase, sha]);
+	// -z で読む（-z が無いと、ASCII 以外の文字を含むパスが引用符付きで出て、正規表現に当たらない）
+	const diff = git(dir, ['diff', '--name-only', '-z', '--no-renames', mergeBase, sha]);
 	if (!diff.ok) return { ok: false, error: '差分を読めない' };
-	const paths = diff.stdout.split('\n').filter(Boolean);
+	const paths = diff.stdout.split('\0').filter(Boolean);
+	const executed = executedFilesOf(dir, sha);
+	const risky = [...new Set([...riskyPaths(paths), ...paths.filter((p) => !/(^|\/)package\.json$/.test(p) && executed.has(p))])];
 	const items = [];
 	// digest は fork が本家から変えた部分（差分の patch-id）。本家が同じファイルを変えただけでは変わらない
-	for (const p of riskyPaths(paths)) {
-		const d = git(dir, ['diff', '--no-renames', mergeBase, sha, '--', p]);
+	for (const p of risky) {
+		const d = git(dir, ['diff', '--text', '--no-ext-diff', '--no-textconv', '--no-renames', mergeBase, sha, '--', `:(literal)${p}`]);
+		if (!d.ok) return { ok: false, error: `${p} の差分を読めない` };
 		const id = run('git', ['patch-id', '--stable'], { cwd: dir, input: d.stdout });
-		items.push({ path: p, digest: id.stdout.trim().split(/\s+/)[0] || '(読めない)' });
+		items.push({ path: p, digest: id.stdout.trim().split(/\s+/)[0] || `(読めない:${d.stdout.length})` });
 	}
 	for (const p of paths.filter((x) => /(^|\/)package\.json$/.test(x))) {
 		const before = git(dir, ['show', `${mergeBase}:${p}`]);

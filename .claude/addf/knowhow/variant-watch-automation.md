@@ -1,12 +1,14 @@
 ---
 title: variant の作り直しを無人で完走させる（variant-watch の作業場所・入力待ちの除去・再開・確かめ）
 created: 2026-12-19
-last_verified: 2026-12-19
+last_verified: 2026-12-25
 depends_on:
   - file: .claude/addf/plans/0010-variant-telemetry-and-update-tickets.md
   - file: script/variant-watch/run.mjs
   - file: script/variant-watch/lib/pipeline.mjs
   - file: script/variant-watch/lib/classify.mjs
+  - file: script/variant-watch/lib/review.mjs
+  - file: script/variant-watch/lib/snapshot.mjs
   - file: script/ririca-統合.sh
   - file: script/build-shell.mjs
   - file: script/lib/flavor-version.mjs
@@ -46,7 +48,8 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 - `recommendVariantDetail` が fork の variant を選んでも、**規則に当たったのか近い本家に落ちただけか**を区別する（`ruleMatched`）。落ちただけなら新しい fork の候補
 - **リポジトリの規則でしか見分けられない fork**（taiyme・resonite.love の anatawa12・type4ny）は、版の接尾辞が違っても作り直しでは揃わない。元の本家の版（年月）がサーバーのほうが新しいときだけ作り直す
 - nodeinfo の `software.name` は fork でも `misskey` を名乗る（MISTEMS・io・tempura・ltn など）。CherryPick は `cherrypick`。`sharkey`・`calckey`・`firefish`・`cluckey` は手で variant を作る対象で、除外せず「確認が必要」にする（2026-12-22 から。`cluckey` は mkkey.net の名乗り）。これ以外（`corpsekey` など）を Misskey 以外として除外する
-- base がタグ（azkey・cherrypick・hataskey・mogestudio）や tarball の控え（`origin/base-ltn`）の variant は、作り直しても同じ版になる。自動では作らず「確認が必要」にする
+- base がタグ（azkey・cherrypick・hataskey・mogestudio）の variant は、作り直しても同じ版になる。自動では作らず「確認が必要」にする。
+  控え（`origin/base-ltn`・`origin/base-type4ny`）は、2026-12-25 から `flavors.json` の `snapshot` で取得元を書き、build の段が作り直す（下の「確認の段と控え」）
 - 作ったあとは、`meta.json` の版（`-ririca.N` を外す）がサーバーの版と揃うかを `sameServerVersion` で確かめる。サーバーが別のブランチを使っている（io/io と io/main など）のを見つけられる
 - 「接尾辞が違っても元の本家の版が同じなら良し」とするのは、**リポジトリの規則でしか見分けられない fork だけ**（分類の `matchedBy: 'repository'`、版の規則の無い新しい fork）。
   初回の本番の実行（2026-12-19）では全 fork にこの緩い比べ方を当てていて、hanami（サーバー 29942）に 29936 の版を作ったのを通していた。
@@ -88,3 +91,42 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 - `MISSRIRICA_VW_DRY_BASE=refs/heads/2.0` は試しの実行だけに効く。まだ push していないスクリプトの変更を `--dry-run --try-build` で試すときに使う
 - 入口の変更を人が確かめたら、`script/variant-watch/reviewed-bases.json` に flavor と commit（40 桁）を記録する（2026-12-20、shrimpia・tempura で初回）。
   trust.mjs は「前回の base」と「確かめ済みの commit」のどちらかと同じ path・digest の項目を数えない。digest は中身で決まるので、fork がさらに変えればまた確認が必要になる
+
+## 確認の段と控え（2026-12-25）
+
+「確認が必要なことが分かった、確認はしていない」で止めると、オーナーが読むまで 1 日近く止まっていた（12-20〜12-24 の報告: shrimpia・tempura・design・hanami・bscone・type4ny は、
+どれもオーナーが手で読んで通すまで止まった）。差分の要点を機械で抜き出し、/variant-watch の Claude が読んで判断する段（`lib/review.mjs`、終了コード 5）を足した。
+
+- 抜き出しは「止める項目」と「確かめる項目」に分ける。止める項目（install のときに動く scripts、知らない取得元、pnpm の許可の追加、難読化、ネイティブのバイナリ、integrity の不一致）は `--approve` をスクリプトが断る。
+  読む人が見落としても危ないものは通らない、という形にしておく
+- lockfile は pnpm の v9 で、1 つのファイルに文書が 2 つある（`packageManagerDependencies` の文書と本体）。`packages:` を文書ごとに読み、名前と版の組で本家・前回の base と比べる。
+  キーに `:` を含むもの（tarball の URL の依存）を落とさないように、キーの正規表現は最後の `:` まで取る
+- npm レジストリの確かめは `https://registry.npmjs.org/<名前>/<版>` を GET する（認証なし）。`dist.integrity` と lockfile の integrity を比べ、`scripts` の install 系の有無を見る
+- `package.json` の scripts が実行するファイル（`node ./build.js`）は、ビルドの入口の正規表現（`scripts/`・`*.config.*`）に当たらないことがある。scripts の値から拾って差分を載せる（ltn の misskey-games で見つけた）
+- `execa(` は `exec(` の正規表現に当たらない。コマンドの実行のパターンは execa・zx の `` $` `` も入れる
+- 控えの作り直し: tarball は信頼しない入力として、展開の前に `tar -tzf` と `tar -tvzf` の行数を揃えて名前と種類を確かめ、展開の後にもう一度歩いて確かめる。
+  ltn の tarball は最上位のディレクトリが無い平らな形で、`fluent-emojis/.git`（submodule の印）を含む。`fluent-emojis/` は取り込まない
+- 親のタグは、同じ年月のタグ（試験版を含む）と前の正式版のうち `git diff-tree --shortstat` で一番差分の小さいものにする。ltn 29309 は 2026.12.1-rc.0（1098 ファイル）で、2026.12.0 は 1269 ファイルだった
+- 1 コミットの base は `commit-tree` に作成日時を固定して作る。同じ実行の中で作り直しても同じ sha になる
+- 試しの実行で `MISSRIRICA_VW_HOME` を別の場所にすると、鍵もその場所に作られる。定時の実行とぶつけないための鍵は、別に `~/.cache/missririca-variant-watch` の側で取る
+- 2026.12.1-rc.0 から、本家の boot.js が `CLIENT_MODULE_PRELOADS`（base.tsx のインラインの定数）を読む。シェルの launcher.js は `CLIENT_ENTRY`・`LANGS` しか置かないので、
+  rc.0 以降を base にした variant は visitor で開けない（ltn 29309 の試しの実行で `CLIENT_MODULE_PRELOADS is not defined`）。シェルの修正が要り、variant-watch は「確認が必要」で止まる
+
+## 持ち越しの回数と、手で配ったもの（2026-12-25）
+
+- history.json の持ち越しの `count` は実行のたびに数える。手で何度も実行し直すと、1 日で「4 回」になる（type4ny、12-23 17:18 〜 12-24 20:29）。
+  そのため「2 日以上止まっている」は回数ではなく、初めて見た時刻（`firstSeenAt`）からの経過で判断する
+- 持ち越しは run でしか更新されない。手で作って配った（type4ny の 2.0.6+ota.2.5）あとも、次の run までは持ち越しに残り、報告や status に出続ける。
+  次の run は catalog と版が揃っていれば F（記録だけ）に分類して外す。`status` は `/check` の production と照らして「手で配った」と出す
+
+
+## 確認の段は読めないものを止める（2026-12-25 のコードレビュー）
+
+最初の実装は、行単位の正規表現で lockfile・pnpm-workspace.yaml を読んでいて、レビューで「何も出ずに通る」経路が見つかった。直した要点:
+
+- YAML は `yaml` パッケージで読み、読めない・形が想定と違うものは止める（インデント 4 の lockfile、0 桁目の列 `- evil`、流れ形式 `[evil]`、ブロック形式の resolution を正規表現は読めなかった）
+- lockfile は、同じ `name@version` でも resolution 全体（integrity・tarball・repo・commit）を本家・前回と比べる。integrity だけ比べると、integrity を外して tarball の URL に差し替えたものが通る
+- git のパス一覧は `-z` で読む（`core.quotePath` の既定で、非 ASCII のパスが引用符付きになり正規表現に当たらない）。内容の差分は `--text --no-ext-diff --no-textconv` と `:(literal)` の pathspec で読む（NUL を 1 つ入れるとバイナリ扱いで差分が隠れる。`#` を含むファイル名を package.json の鍵の印と取り違えない）
+- package.json の scripts が実行するファイル（`node ./build.js`）と、設定ファイルが相対パスで読み込むファイル（1 段）も入口に数える（`trust.mjs` の executedFilesOf）。ltn 29309 では vite.config.ts が読む rollup のプラグインが入った
+- npm レジストリで確かめられなかった依存・git の失敗・差分の上限超えは、警告ではなく止める項目にする
+- `tar -tv` は `--numeric-owner` で読む（所有者の名前に空白を入れると大きさの欄がずれ、展開の大きさの上限をすり抜ける）

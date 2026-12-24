@@ -144,3 +144,10 @@ test('再開の表: 配った版も push したものも無い配信待ちは、
 	// push したものがあれば、配る前でも続きから（publish からやり直す）
 	assert.equal(decideRecovery({ ...st, resumeFrom: 'publish', targets: [{ status: 'pushed' }] }).action, 'resume');
 });
+
+test('再開の表: 確認の段（review）の判断待ちは続きを待つ（判断が済んで needs-review が無くなっても continue を待つ）', () => {
+	const st = { runId: 'r', phase: 'awaiting-review', stage: 'build', completed: ['collect'], targets: [{ flavor: 'ltn', status: 'needs-review' }, { flavor: 'io', status: 'built' }] };
+	assert.deepEqual(decideRecovery(st), { action: 'await-review', flavors: ['ltn'] });
+	assert.deepEqual(decideRecovery({ ...st, targets: [{ flavor: 'ltn', status: 'planned' }] }), { action: 'await-review', flavors: [] });
+	assert.equal(decideRecovery({ ...st, dryRun: true }).action, 'rollback', '試しの実行は戻す');
+});

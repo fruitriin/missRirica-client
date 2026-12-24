@@ -8,7 +8,11 @@
 //       --dry-run: collect まで（版の不一致を拾って分類し、作るものを決める）。外には何も出さない。
 //       --try-build <flavor>: --dry-run と一緒に使い、その variant だけ build と verify まで試す（成果物は frontends.bak/vw-<runId>/ に置き、
 //                             本体の frontends/ には入れない。終わったら消す）
-//   node script/variant-watch/run.mjs continue          統合の衝突を解いたあと（rerere に記録して統合からやり直す。衝突の印が残っていれば終了コード 3）
+//   node script/variant-watch/run.mjs continue          統合の衝突を解いたあと（rerere に記録して統合からやり直す。衝突の印が残っていれば終了コード 3）、
+//                                                        または確認の段（review）の判断を全部済ませたあと（判断待ちが残っていれば終了コード 5）
+//   node script/variant-watch/run.mjs review [<flavor> --approve|--reject --reason <理由>]
+//       確認の段: 引数なしで判断待ちの一覧。--approve は reviewed-bases.json に記録して作り直しに戻す（止める項目があれば断る）、
+//       --reject は「確認が必要」にしてオーナーへ回す。どちらも、全部済んだら continue
 //   node script/variant-watch/run.mjs skip <flavor> [--reason <理由>]   衝突した variant を見送って続ける
 //   node script/variant-watch/run.mjs abort [--no-slack] 実行を取りやめて作業場所を戻す（push 前のときだけ）
 //   node script/variant-watch/run.mjs status             鍵・段・作るものの状態を出す
@@ -16,20 +20,24 @@
 //   node script/variant-watch/run.mjs lock acquire|release|status [--owner <名前>]
 //       対話のセッションが misskey/ や frontends/ を長く触るときに鍵を取る（kind: manual）。終わったら release
 //
-// 終了コード: 0 完了 / 1 失敗・配信待ち（報告済み） / 2 鍵が取られている・試しの実行を断った / 3 統合の衝突の解決待ち
+// 終了コード: 0 完了 / 1 失敗・配信待ち（報告済み） / 2 鍵が取られている・試しの実行を断った / 3 統合の衝突の解決待ち /
+//             5 確認の段（review）の判断待ち（logs/<runId>/review-<flavor>.md を読んで review を実行する）
 // 配信待ち（OTA の版名がシェルの更新・/check が NG）は state.json の phase が held になり、次の run がその段からやり直す
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { acquireLock, judgeLock, readLock, releaseLock, updateLock } from './lib/lock.mjs';
 import { SLACK_CHANNEL, SLACK_SEND, defaultWorktree, historyPath, lockPath, logsDir, repoRoot, reportsDir, statePath } from './lib/paths.mjs';
 import { build, check, collect, commit, formatReport, nextUnfinished, push, publish, verify } from './lib/pipeline.mjs';
+import { opForReviewed } from './lib/data-ops.mjs';
 import { safeError, safeText } from './lib/text.mjs';
 import { formatChecks, runPreflight, summarizePreflight } from './lib/preflight.mjs';
 import { git, run as runCmd } from './lib/proc.mjs';
 import { conflictState } from './lib/fork-git.mjs';
-import { fetchServerInfo, fetchUpdaterConfig, resolveIssueIn, storeNatives } from './lib/sources.mjs';
+import { fetchCheck, fetchServerInfo, fetchUpdaterConfig, resolveIssueIn, storeNatives } from './lib/sources.mjs';
+import { sameServerVersion } from '../../src/shell/variant-select.js';
+import { variantBaseVersion } from '../../src/shell/version-mismatch.js';
 import { decideRecovery, loadState, runStages, saveState } from './lib/state.mjs';
 import { base20, cleanMisskey, pruneOldBackups, resetWorktree, runBackupDir, setupWorktree } from './lib/workspace.mjs';
 
@@ -48,6 +56,8 @@ const { values: opts, positionals } = parseArgs({
 		worktree: { type: 'string' },
 		reason: { type: 'string' },
 		owner: { type: 'string' },
+		approve: { type: 'boolean', default: false },
+		reject: { type: 'boolean', default: false },
 	},
 });
 const [command = 'run', sub] = positionals;
@@ -165,8 +175,9 @@ function finish(state, history, { resolved = [], gaveUp = [] }) {
 		const done = new Set([...resolved, ...gaveUp].map((r) => `${r.issue}|${r.release}`));
 		const pending = [...(history.pendingResolve ?? []).filter((p) => !done.has(`${p.issue}|${p.release}`)), ...(held ? [] : (state.pendingResolve ?? []))];
 		// 続きの実行（collect を通らない）では target の一覧は同じなので、数え直さない
-		const unfinished = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId);
-		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending });
+		const unfinished = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId, state.startedAt);
+		// 確認の段で止めた commit は、実行の途中（review --reject）で書かれるので、書く直前に読み直して残す
+		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending, rejectedReviews: loadHistory().rejectedReviews ?? [] });
 	}
 	const final = held
 		? { ...state, phase: 'held', resumeFrom: state.held.resumeFrom, heldReason: state.held.reason }
@@ -222,6 +233,19 @@ async function narrowToTryBuild(state, flavor) {
 	return { ...state, targets: [...others, t] };
 }
 
+/** 確認の段の判断待ちの案内（Claude が読む） */
+function reviewMessage(state) {
+	const waiting = (state.targets ?? []).filter((t) => t.status === 'needs-review');
+	return [
+		`[variant-watch] ${state.runId}: 確認の段（review）の判断待ち ${waiting.length} 件`,
+		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（通せない。--reject でオーナーへ回す）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
+		'要点を読み、基準（variant-watch スキルの「確認の段（review）」）で判断する:',
+		'  node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"',
+		'  node script/variant-watch/run.mjs review <flavor> --reject --reason "<止める理由>"',
+		'全部済んだら: node script/variant-watch/run.mjs continue',
+	].join('\n');
+}
+
 async function afterStages(state, ctx) {
 	let current = state;
 	if (current.phase === 'awaiting-conflict') {
@@ -236,6 +260,12 @@ async function afterStages(state, ctx) {
 		console.log(msg);
 		writeReport(current, msg);
 		return { code: 3, state: current };
+	}
+	if (current.phase === 'awaiting-review') {
+		const msg = reviewMessage(current);
+		console.log(msg);
+		writeReport(current, msg);
+		return { code: 5, state: current };
 	}
 	// 報告
 	const resolved = ctx.resolved ?? [];
@@ -279,7 +309,7 @@ async function runLocked({ dryRun, tryBuild, lockRunId }) {
 	const previous = loadState(statePath());
 	const recovery = previous?.phase === 'broken' ? { action: 'rollback', reason: 'state.json が読めない' } : decideRecovery(previous);
 	const history = loadHistory();
-	if (dryRun && previous != null && !previous.dryRun && (recovery.action === 'resume' || recovery.action === 'await-conflict')) {
+	if (dryRun && previous != null && !previous.dryRun && (recovery.action === 'resume' || recovery.action === 'await-conflict' || recovery.action === 'await-review')) {
 		// 試しの実行が worktree を戻すと、本番の実行の続き（当てたデータ・衝突の途中・配信待ち）が消える
 		console.log(`前の実行（${previous.runId}）の続きが残っている（${recovery.reason ?? recovery.flavor}）。試しの実行はしない。status で確かめる`);
 		release();
@@ -295,6 +325,17 @@ async function runLocked({ dryRun, tryBuild, lockRunId }) {
 		rollback(previous, `衝突の解決待ちのまま 12 時間を超えた（${previous.runId}）`);
 		saveState(statePath(), { ...previous, phase: 'aborted' });
 		notify(`[variant-watch] 前の実行 ${previous.runId} は ${recovery.flavor} の衝突の解決待ちのまま 12 時間を超えたので戻した`, { dryRun });
+	} else if (recovery.action === 'await-review') {
+		const age = Date.now() - Date.parse(previous.updatedAt ?? previous.startedAt);
+		if (age < AWAIT_CONFLICT_MAX_MS) {
+			// 確認の段の途中を守るため鍵は持ったままにする（review・continue・abort が引き継ぐ）
+			console.log(`前の実行（${previous.runId}）が確認の段（review）の判断を待っている（${recovery.flavors.join('・')}）`);
+			console.log(reviewMessage(previous));
+			return 5;
+		}
+		rollback(previous, `確認の段の判断待ちのまま 12 時間を超えた（${previous.runId}）`);
+		saveState(statePath(), { ...previous, phase: 'aborted' });
+		notify(`[variant-watch] 前の実行 ${previous.runId} は確認の段（${recovery.flavors.join('・')}）の判断待ちのまま 12 時間を超えたので戻した。次の run でもう一度 review になる`, { dryRun });
 	} else if (recovery.action === 'rollback' && previous != null) {
 		rollback(previous, recovery.reason);
 		if (!previous.dryRun) notify(`[variant-watch] 前の実行 ${previous.runId} は ${recovery.reason}`, { dryRun });
@@ -360,6 +401,7 @@ async function runLocked({ dryRun, tryBuild, lockRunId }) {
 			natives,
 			storeVersions,
 			maxBuilds: tryBuild != null ? 1 : dryRun ? 0 : opts['max-builds'] != null ? Number(opts['max-builds']) : null, // null は上限なし（時間の上限だけ）
+			rejectedReviews: history.rejectedReviews ?? [], // 確認の段で止めた commit（同じ commit をまた通さない）
 			targets: [],
 		};
 	}
@@ -391,8 +433,9 @@ function failedStage(err, state) {
 
 async function continueRun({ skipFlavor = null, reason = null } = {}) {
 	const state = loadState(statePath());
+	if (state?.phase === 'awaiting-review' && skipFlavor == null) return continueAfterReview(state);
 	if (state?.phase !== 'awaiting-conflict') {
-		console.error('衝突の解決を待っている実行は無い');
+		console.error('衝突の解決・確認の段の判断を待っている実行は無い');
 		return 1;
 	}
 	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
@@ -425,6 +468,7 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 		cleanMisskey(state.wt);
 		next = { ...state, phase: 'running', halt: null, targets: state.targets.map((t) => (t === target ? { ...t, status: 'planned', conflict: null, resolvedConflicts: [...(t.resolvedConflicts ?? []), { step: t.conflict.step, files: t.conflict.files }] } : t)) };
 	}
+	next = { ...next, waitedMs: waitedSince(state), haltedAt: null };
 	save(next);
 	const history = loadHistory();
 	let result;
@@ -434,6 +478,116 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 		return failedStage(err, next);
 	}
 	return (await afterStages(result, { history })).code;
+}
+
+/** 衝突・確認の段で Claude を待った時間を足す（制限時間の 3 時間に数えない）。止まった時刻（haltedAt）から数える */
+function waitedSince(state) {
+	const since = Date.parse(state.haltedAt ?? state.updatedAt ?? state.startedAt);
+	return (state.waitedMs ?? 0) + (Number.isNaN(since) ? 0 : Math.max(0, Date.now() - since));
+}
+
+/** 確認の段の判断が全部済んだら、build の段から続ける（通したものは作り直し、止めたものは「確認が必要」のまま） */
+async function continueAfterReview(state) {
+	const waiting = state.targets.filter((t) => t.status === 'needs-review');
+	if (waiting.length > 0) {
+		console.error(`まだ判断していない review がある: ${waiting.map((t) => t.flavor).join('・')}`);
+		console.error(reviewMessage(state));
+		return 5;
+	}
+	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
+	if (!got.ok) {
+		console.error(`鍵が取れない: ${(got.judged ?? judgeLock(got.existing)).reason}`);
+		return 2;
+	}
+	keepAwake();
+	const next = { ...state, phase: 'running', halt: null, waitedMs: waitedSince(state), haltedAt: null };
+	save(next);
+	const history = loadHistory();
+	let result;
+	try {
+		result = await runStages(next, stageImpl({ history, dryRun: next.dryRun, tryBuild: next.tryBuild, storeVersions: next.storeVersions }), { from: 'build', save });
+	} catch (err) {
+		return failedStage(err, next);
+	}
+	return (await afterStages(result, { history })).code;
+}
+
+/** 確認の段の判断（review）。引数なしなら判断待ちの一覧 */
+function reviewCommand(flavor) {
+	let state = loadState(statePath());
+	if (flavor == null || flavor === 'list') {
+		if (state?.phase !== 'awaiting-review') {
+			console.log('確認の段の判断を待っている実行は無い');
+			return 0;
+		}
+		console.log(reviewMessage(state));
+		return 0;
+	}
+	if (state?.phase !== 'awaiting-review') {
+		console.error('確認の段の判断を待っている実行は無い');
+		return 1;
+	}
+	const target = state.targets.find((t) => t.flavor === flavor && t.status === 'needs-review');
+	if (target == null) {
+		console.error(`${flavor} は判断待ちではない（判断待ち: ${state.targets.filter((t) => t.status === 'needs-review').map((t) => t.flavor).join('・') || 'なし'}）`);
+		return 1;
+	}
+	if (opts.approve === opts.reject) {
+		console.error('--approve か --reject のどちらか 1 つを付ける');
+		return 1;
+	}
+	const reason = String(opts.reason ?? '').trim();
+	if (reason.length < 10) {
+		console.error('--reason に、何を読んで、なぜその判断にしたかを書く（10 文字以上）');
+		return 1;
+	}
+	if (opts.approve && (target.review?.blockers ?? []).length > 0) {
+		console.error(`止める項目があるので通せない（${target.review.blockers.slice(0, 3).map((b) => safeText(b.why, 160)).join('／')}）。--reject でオーナーへ回す`);
+		return 1;
+	}
+	const history = loadHistory();
+	if (opts.approve && (history.rejectedReviews ?? []).some((r) => r.flavor === flavor && r.commit === target.review?.commit)) {
+		console.error('この commit は前に確認の段で止めている。オーナーが中身を読むまで通せない');
+		return 1;
+	}
+	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
+	if (!got.ok) {
+		console.error(`鍵が取れない: ${(got.judged ?? judgeLock(got.existing)).reason}`);
+		return 2;
+	}
+	// 鍵を取ってから読み直す（並んで実行された review の判断を消さない）
+	state = loadState(statePath());
+	const current = state?.phase === 'awaiting-review' ? state.targets.find((t) => t.flavor === flavor && t.status === 'needs-review') : null;
+	if (current == null || current.review?.commit !== target.review?.commit) {
+		console.error(`${flavor} の判断待ちが変わった。review で一覧を確かめ直す`);
+		return 1;
+	}
+	const at = new Date().toISOString();
+	let next;
+	if (opts.approve) {
+		const op = opForReviewed({ flavor, commit: target.review.commit, reason: `${reason}（variant-watch の確認の段で ${basename(target.review.file)} を読んで通した。${state.runId}）`, date: at.slice(0, 10) });
+		next = {
+			...state,
+			reviewOps: [...(state.reviewOps ?? []).filter((o) => o.value.commit !== op.value.commit), op],
+			targets: state.targets.map((t) => (t === current ? { ...t, status: 'planned', note: null, reviewDecision: { decision: 'approve', reason, at } } : t)),
+		};
+	} else {
+		next = {
+			...state,
+			targets: state.targets.map((t) => (t === current ? { ...t, status: 'needs-confirmation', note: `確認の段で止めた: ${reason}（要点: ${target.review.file}）`, reviewDecision: { decision: 'reject', reason, at } } : t)),
+		};
+		// 止めた commit は history に残し、次の実行でまた確認の段に来ても通さない（試しの実行は残さない）
+		if (!state.dryRun) {
+			const rejectedReviews = [...(history.rejectedReviews ?? []).filter((r) => !(r.flavor === flavor && r.commit === target.review.commit)), { flavor, commit: target.review.commit, reason, date: at.slice(0, 10), runId: state.runId }].slice(-200);
+			saveHistory({ ...history, rejectedReviews });
+		}
+	}
+	// 鍵は持ったままにする（pid が止まった鍵になり、continue が引き継ぐ）
+	save(next);
+	const left = next.targets.filter((t) => t.status === 'needs-review').map((t) => t.flavor);
+	console.log(`${flavor}: ${opts.approve ? '通した（reviewed-bases.json に記録し、作り直しに戻した）' : '止めた（確認が必要としてオーナーへ回す）'}`);
+	console.log(left.length > 0 ? `残りの判断待ち: ${left.join('・')}` : '判断待ちは全部済んだ。node script/variant-watch/run.mjs continue で続ける');
+	return 0;
 }
 
 function abortRun() {
@@ -458,7 +612,7 @@ function abortRun() {
 	return 0;
 }
 
-function status() {
+async function status() {
 	const lock = readLock(lockPath());
 	const st = loadState(statePath());
 	const h = loadHistory();
@@ -467,9 +621,22 @@ function status() {
 	else {
 		console.log(`state: ${st.runId}（${st.phase}、段 ${st.stage}、済み ${(st.completed ?? []).join(' → ') || 'なし'}${st.dryRun ? '、試し' : ''}）→ 次: ${JSON.stringify(decideRecovery(st))}`);
 		for (const t of st.targets ?? []) console.log(`  ${t.status.padEnd(18)} ${t.kind} ${t.flavor ?? '-'} ${t.targetVersion ?? ''}${t.note ? ` — ${t.note}` : ''}`);
+		if (st.phase === 'awaiting-review') console.log(reviewMessage(st));
+	}
+	// 持ち越しは次の run の collect で照らし直されるまで前の結果のまま。手で配ったものは、いまの production の catalog と比べて印を付ける
+	let catalog = null;
+	if (Object.keys(h.unfinished ?? {}).length > 0) {
+		try {
+			catalog = (await fetchCheck('ios', st?.natives?.[0] ?? pkgVersionAt(null)))?.catalog?.variants ?? null;
+		} catch { /* 読めなくても状態は出す */ }
 	}
 	console.log(`前回の実行: ${h.lastRunAt ?? 'なし'}、解決待ちの issue ${(h.pendingResolve ?? []).length} 件、持ち越し（見送り・確認待ち・失敗・次の実行へ） ${Object.keys(h.unfinished ?? {}).length} 件`);
-	for (const [id, u] of Object.entries(h.unfinished ?? {})) console.log(`  ${id}: ${u.status}（${u.count} 回）${u.note ? ` — ${u.note}` : ''}`);
+	for (const [id, u] of Object.entries(h.unfinished ?? {})) {
+		const deployed = u.flavor != null ? catalog?.[u.flavor] : null;
+		const done = typeof deployed === 'string' && u.version != null && sameServerVersion(u.version, variantBaseVersion(deployed));
+		const since = u.firstSeenAt != null ? `、初めて見たのは ${u.firstSeenAt}` : '';
+		console.log(`  ${id}: ${u.status}（${u.count} 回の実行で続けて${since}）${u.note ? ` — ${u.note}` : ''}${done ? `\n    → いまの production は ${deployed} を配っている（手で配った）。次の run で外れる` : ''}`);
+	}
 	console.log(`作業場所: ${wt}${existsSync(join(wt, '.git')) ? '' : '（まだ無い）'}、ログ: ${st?.runId != null ? logsDir(st.runId) : '-'}`);
 	return 0;
 }
@@ -507,6 +674,7 @@ async function main() {
 		case 'skip': return continueRun({ skipFlavor: sub, reason: opts.reason ?? null });
 		case 'abort': return abortRun();
 		case 'status': return status();
+		case 'review': return reviewCommand(sub);
 		case 'preflight': return preflightOnly();
 		case 'lock': return lockCommand();
 		default:

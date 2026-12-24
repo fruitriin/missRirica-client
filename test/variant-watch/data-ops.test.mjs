@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyOpToText, opsForNewFork, oneLine } from '../../script/variant-watch/lib/data-ops.mjs';
+import { applyOpToText, opForReviewed, opsForNewFork, oneLine } from '../../script/variant-watch/lib/data-ops.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 // 実物の script/flavors.json・variant-rules.json は variant-watch が行を足していく（buiso を足した直後の verify で「足す」テストが落ちた。
@@ -71,4 +71,14 @@ test('規則の追加で、ほかのサーバーの振り分けが変わった�
 	const bad = { ...before, rules: [{ match: '-h', variant: 'buiso' }, ...before.rules] };
 	const changes = routingChanges({ before, after: bad, names, servers, intended: { 'buicha.social': 'buiso' } });
 	assert.deepEqual(changes.map((c) => [c.host, c.before, c.after]), [['misskey.flowers', 'hanami', 'buiso']]);
+});
+
+test('確認の段で通した commit を reviewed-bases.json に足す（40 桁だけ・同じ commit は足さない）', () => {
+	const text = '{\n\t"$comment": "x",\n\t"entries": [\n\t\t{\n\t\t\t"flavor": "a",\n\t\t\t"commit": "' + '1'.repeat(40) + '",\n\t\t\t"date": "2026-12-20",\n\t\t\t"reason": "r"\n\t\t}\n\t]\n}\n';
+	const op = opForReviewed({ flavor: 'ltn', commit: 'f'.repeat(40), reason: '読んだ', date: '2026-12-25' });
+	const once = applyOpToText(text, op);
+	assert.equal(once.changed, true);
+	assert.deepEqual(JSON.parse(once.text).entries.at(-1), { flavor: 'ltn', commit: 'f'.repeat(40), date: '2026-12-25', reason: '読んだ' });
+	assert.equal(applyOpToText(once.text, op).changed, false);
+	assert.throws(() => opForReviewed({ flavor: 'x', commit: 'abc', reason: 'r' }));
 });

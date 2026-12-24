@@ -6,6 +6,8 @@
 > （統合・ビルド・確かめ・visitor で開くまで）を確かめた。本番の段（fork への push・2.0 への push・OTA・Sentry の解決・Slack）はまだ実行していない。
 > 項目 7（スケジュールタスクの呼び出し役）は親のセッションが作る。
 
+> 2026-12-25: 項目 9（確認の段・控えから作る variant・追いついていないものの報告）を足した。
+
 owner_feedback: 済
 
 > 出典: 2026-12-01 起案の「variant ミスマッチ報告の自動収集と同梱更新チケットの自動起票」を、2026-12-18 のオーナーの依頼
@@ -37,10 +39,11 @@ variant の作り直し・追加・判定の規則の更新・**OTA の producti
 一覧は実装（`script/variant-watch/lib/`）と variant-watch スキルの「確認が必要なもの」にそろえる（2026-12-19 のコードレビュー・文書レビューで更新）。
 
 - 新しい fork で、ソースが見つからない・ソースが tarball だけ・版の接尾辞から判定の規則を作れない・variant の名前を決められない・ライセンスが AGPL と確かめられない
-- fork のソースが本家に対して、依存・ビルドの入口（package.json の scripts と依存、pnpm-lock.yaml、pnpm-workspace.yaml、.npmrc、`*.config.*`、`scripts/`、`patches/` など）を変えている（新しい fork）。
-  既知の variant では、前回のビルドの base（`origin/base-<flavor>`）からその変更が増えた（ビルドは fork のコードを手元で実行するため）
+- 依存・ビルドの入口（package.json の scripts と依存、pnpm-lock.yaml、pnpm-workspace.yaml、.npmrc、`*.config.*`、`scripts/`、`patches/` など）の変更で、
+  確認の段（項目 9）の「止める項目」に当たった、または Claude が読んで通さなかった（`--reject`）。
+  2026-12-25 までは、変更が増えただけで見送っていた（「確認が必要なことが分かった、確認はしていない」で止まり、オーナーが読むまで 1 日近く止まった）
 - fork のソースの frozen-lockfile の install が失敗した（`--dangerously-allow-all-builds` で入れ直さない）
-- base がタグや tarball の控え（`origin/base-<flavor>`）に固定されていて、新しい版の base を人が選ぶ必要がある
+- base がタグに固定されていて（`snapshot` の無い控え〔`origin/base-<flavor>`〕を含む）、新しい版の base を人が選ぶ必要がある。tarball の中身に想定外のものがあった
 - 前の統合ブランチ（`origin/ririca-main-<flavor>`）に「Version updated to:」の印が無く、手直しを積み直せるか分からない
 - 判定の規則や本家のタグを足すと、**すでに別の variant で開いているサーバーの振り分け（近い版への落ち方を含む）が変わる**
   （足す前と後で、今回の版の不一致のサーバーと `labels` の代表のサーバーの判定を比べて見つける）
@@ -168,6 +171,25 @@ variant の作り直し・追加・判定の規則の更新・**OTA の producti
   - 続けて別の作業の依頼が来ていても、variant-watch を完走させてから（または段の記録を残して元に戻してから）次へ移る
 - **利点**: 作業の経過がいつものセッションに残り、オーナーが見て口を出せる。許可の確認が出ても、そのセッションでオーナーが答えられる。スケジュールタスクのセッションが毎日増えない
 
+### 項目 9: 確認の段（review）と控えから作る variant、追いついていないものの報告（2026-12-25）
+
+オーナーの依頼（2026-12-25）:「package-lock に差分が出ているので確認が必要なことが分かりました、確認はやっていません、ではなく、確認するところまで進めて、
+問題があるならストップ、無ければ進める」「variant は 2 日以上警告が続いていれば自動化で出せていないので、プロセスをさらに詰めたい」
+「13 時の更新で新しいのを見つけたら OTA まで出せるのが安心」。
+
+- **確認の段**: 依存・ビルドの入口の変更が増えた variant は、見送らずに build の段で止める（state の phase `awaiting-review`、終了コード 5）。
+  `lib/review.mjs` が差分の要点（lockfile の足された依存と npm レジストリでの integrity・install スクリプトの確かめ、scripts・依存の指定、設定ファイルと scripts が実行するファイルの差分、
+  足された行のパターン、ネイティブのバイナリ）を `logs/<runId>/review-<flavor>.md` に書き、止める項目（install スクリプトの新設、知らない取得元、pnpm の許可の追加、難読化、ネイティブのバイナリなど）を分ける。
+  /variant-watch の Claude が読んで `review <flavor> --approve|--reject` で判断し、`continue` で同じ実行を続ける。止める項目のあるものは `--approve` を断る。
+  通した commit は、配れたときに `reviewed-bases.json` に記録して 2.0 にコミットする。判断の基準は variant-watch スキルの「確認の段（review）」に書く
+- **控えから作る variant**: `script/flavors.json` の `snapshot` で取得元を書いた variant（ltn: tarball、type4ny: fork のツリー）は、build の段が `origin/base-<flavor>` を作り直す（`lib/snapshot.mjs`）。
+  tarball は信頼しない入力として扱う（大きさ・件数・名前・種類を展開の前後で確かめ、リダイレクトを辿らず、`.git` やリンクを断る）。
+  本家の同じ年月のタグのうち差分の一番小さいものを親にする。2026-12-20 に手で作った ltn の手順を機械にした
+- **追いついていないものの報告**: history.json の持ち越しに、初めて見た時刻（`firstSeenAt`）を持たせる。46 時間以上配れていないものを報告の先頭に
+  「【自動化が追いついていない】」として、状態と次の手つきで出す（Slack にも）。回数（実行のたびに数える）ではなく経過で判断する。
+  手で作って配ったものは次の `run` まで持ち越しに残るので、`status` が `/check` の production と照らして「手で配った。次の run で外れる」と出す
+- 試しの実行の `--worktree` で別の場所を指定したときは、作業ブランチを `variant-watch-<場所の名前>` にする（定時の実行の `variant-watch` とぶつけない）
+
 ### 項目 8: 文書
 
 - CLAUDE.repo.md（Sentry チェックの進め方の「版の不一致」の項・鍵の決まり・自動の実行の状態の読み方）、add-frontend-variant スキル（自動の実行から呼ぶ前提の手順）、knowhow に自動化の落とし穴
@@ -212,6 +234,8 @@ variant の作り直し・追加・判定の規則の更新・**OTA の producti
 - [x] 新しい fork を確認なしで足せた、または「確認が必要なもの」として止まり、何をすれば進むかが報告された
 - [x] 実行の後に、作業場所・`misskey/`・鍵に作りかけが残っていない
 - [ ] 対話のセッションと同時に動いたとき、鍵でぶつからなかった
+- [x] 確認の段: ltn の `2026.12.1-ltn.29309` で、tarball の取得・展開・差分の要点の書き出し・base の作成・review の判断・統合とビルドまでを試しの実行で確かめた（2026-12-25）
+- [ ] 確認の段: 定時の実行で、確認の段に来た variant を Claude が判断して production まで配れた
 - [x] 前日に配った版で、対応した版の不一致の issue が自動で解決された
 - [x] CLAUDE.repo.md・スキル・knowhow が新しい運用になっている
 

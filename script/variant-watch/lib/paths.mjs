@@ -2,7 +2,7 @@
 // 状態・鍵・記録はリポジトリの外（~/.cache/missririca-variant-watch/）に置き、どのチェックアウトから動かしても同じものを見る。
 // テストでは環境変数 MISSRIRICA_VW_HOME で置き場所を差し替える
 import { homedir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /** このスクリプトが入っているリポジトリのルート（いつもの実装セッションのチェックアウト） */
@@ -41,6 +41,16 @@ export function defaultWorktree() {
 
 /** worktree の作業ブランチ（2.0 の上に作り直して使う） */
 export const WORKTREE_BRANCH = 'variant-watch';
+
+/**
+ * worktree の作業ブランチの名前。既定の worktree は WORKTREE_BRANCH、--worktree で別の場所を指定したときは
+ * variant-watch-<場所の名前>（同じブランチは 2 つの worktree で開けないので、定時の実行の worktree とぶつけない）
+ */
+export function worktreeBranch(wt) {
+	if (resolve(wt) === resolve(defaultWorktree())) return WORKTREE_BRANCH;
+	const name = basename(resolve(wt)).toLowerCase().replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 40) || 'other';
+	return `${WORKTREE_BRANCH}-${name}`;
+}
 
 /** worktree の misskey/ で統合に使うブランチの接頭辞（ririca-main-<flavor> はいつものチェックアウトがチェックアウトしていることがあるため別名にする） */
 export const INTEGRATION_BRANCH_PREFIX = 'vw/ririca-main-';
