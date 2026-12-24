@@ -1,5 +1,5 @@
 {
-	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
+	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{core} = {base} から試験版の接尾辞〔-beta.0 など〕を外した x.y.z、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
 	"flavors": [
 		{ "flavor": "mistems", "base": "mistems/mistems-main" },
 		{
@@ -27,8 +27,8 @@
 		{
 			"flavor": "hanami",
 			"base": "hanami/hanami",
-			"versionFromCommitCount": { "format": "{base}-hanami.{count}" },
-			"notes": "統合後に standalone で独自の LP・訪問者向けの登録ポップアップを出さない手直しコミットを旧 ririca-main-hanami から cherry-pick し直すこと。版は hanami のサーバーの名乗り（<本家の版>-hanami.<hanami リポジトリのコミット数>+<短い SHA>、MISSRIRICA-1Y）に合わせて、ririca-統合.sh が versionFromCommitCount で base のコミット数から付け直す（2026-12-19 から。それまでの手直しコミット「版を hanami の名乗りに合わせる」〔cd68f24190、数を固定で埋め込んでいた〕は ririca-main-hanami から外した。積み直さないこと）"
+			"versionFromCommitCount": { "format": "{core}-hanami.{count}" },
+			"notes": "統合後に standalone で独自の LP・訪問者向けの登録ポップアップを出さない手直しコミットを旧 ririca-main-hanami から cherry-pick し直すこと。版は hanami のサーバーの名乗り（<本家の版>-hanami.<hanami リポジトリのコミット数>+<短い SHA>、MISSRIRICA-1Y）に合わせて、ririca-統合.sh が versionFromCommitCount で base のコミット数から付け直す（{core} は base の版から試験版の接尾辞を外した x.y.z。hanami の CI は 2026.12.1-beta.0 のソースを 2026.12.1-hanami.<数> と名乗るため、2026-12-24 に {base} から変えた。2026-12-19 から。それまでの手直しコミット「版を hanami の名乗りに合わせる」〔cd68f24190、数を固定で埋め込んでいた〕は ririca-main-hanami から外した。積み直さないこと）"
 		},
 		{
 			"flavor": "juice",

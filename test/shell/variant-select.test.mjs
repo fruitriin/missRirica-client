@@ -775,3 +775,26 @@ test('2026-12-20: Cluckey（mkkey.net）は Calckey のリポジトリと日付 
 	assert.equal(sameServerVersion('2026.12.19+350c8c', variantBaseVersion('2026.12.19-ririca.0+350c8c')), true);
 	assert.equal(sameServerVersion('2026.12.20+1b2c3d', variantBaseVersion('2026.12.19-ririca.0+350c8c')), false);
 });
+
+test('2026-12-24: 밀키웨이 아틀리에（milkiyatelier.quest）の bscone は +bscone.<x> の版で選び、版の比べ方で +bscone.b を外さない', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2026.10.1', 'bscone'];
+	const BSCONE_REPO = 'https://github.com/ZerglingGo/misskey';
+	assert.equal(recommendVariant('2026.10.1+bscone.b', table.rules, names), 'bscone');
+	assert.equal(recommendVariant('2026.10.1+bscone.b', shipped, names, BSCONE_REPO), 'bscone');
+	// 本家の版を名乗っても、ZerglingGo/misskey なら bscone（版の形が変わったときの保険）
+	assert.equal(recommendVariant('2026.10.1', shipped, names, BSCONE_REPO), 'bscone');
+	// variant の版は 2026.10.1+bscone.b-ririca.0（「+bscone.b」はハッシュではないので外さない）
+	assert.equal(variantBaseVersion('2026.10.1+bscone.b-ririca.0'), '2026.10.1+bscone.b');
+	assert.equal(sameServerVersion('2026.10.1+bscone.b', variantBaseVersion('2026.10.1+bscone.b-ririca.0')), true);
+	assert.equal(sameServerVersion('2026.10.1+bscone.c', variantBaseVersion('2026.10.1+bscone.b-ririca.0')), false);
+});
+
+test('2026-12-24: PrisMisskey（Type4ny）の 2026.12.1 の試験版も repositoryUrl で type4ny を選ぶ', async () => {
+	const { sameServerVersion } = await import('../../src/shell/variant-select.js');
+	const { variantBaseVersion } = await import('../../src/shell/version-mismatch.js');
+	const names = [...ALL, '2026.12.0', 'type4ny'];
+	assert.equal(recommendVariant('2026.12.1-beta.3', shipped, names, 'https://github.com/Type4ny-project/type4ny'), 'type4ny');
+	assert.equal(sameServerVersion('2026.12.1-beta.3', variantBaseVersion('2026.12.1-beta.3-ririca.0')), true);
+});

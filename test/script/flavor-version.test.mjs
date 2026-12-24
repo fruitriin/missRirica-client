@@ -6,13 +6,20 @@ import { join } from 'node:path';
 import { readVersionSpec, versionFromSpec } from '../../script/lib/flavor-version.mjs';
 import { builtMatchesServer } from '../../script/variant-watch/lib/pipeline.mjs';
 
-const hanami = { format: '{base}-hanami.{count}' };
+const hanami = { format: '{core}-hanami.{count}' };
 
 test('versionFromCommitCount: base の版とコミット数から版を作る（hanami）', () => {
 	assert.equal(versionFromSpec(hanami, { baseVersion: '2026.11.1', count: 29942 }), '2026.11.1-hanami.29942');
 	// 指定の無い flavor は package.json の版のまま
 	assert.equal(versionFromSpec(null, { baseVersion: '2026.7.0-io.4a' }), '2026.7.0-io.4a');
 	assert.equal(versionFromSpec(undefined, { baseVersion: '2026.11.1' }), '2026.11.1');
+});
+
+test('versionFromCommitCount: {core} は試験版の接尾辞を外す（hanami の CI と同じ。2026-12-24 の 2026.12.1-beta.0）', () => {
+	assert.equal(versionFromSpec(hanami, { baseVersion: '2026.12.1-beta.0', count: 30063 }), '2026.12.1-hanami.30063');
+	assert.equal(versionFromSpec({ format: '{base}-x.{count}' }, { baseVersion: '2026.12.1-beta.0', count: 3 }), '2026.12.1-beta.0-x.3');
+	assert.equal(builtMatchesServer(`${versionFromSpec(hanami, { baseVersion: '2026.12.1-beta.0', count: 30063 })}-ririca.0`, '2026.12.1-hanami.30063+76cdcaadab').ok, true);
+	assert.throws(() => versionFromSpec(hanami, { baseVersion: '2026.12', count: 3 }), /x\.y\.z/);
 });
 
 test('versionFromCommitCount: 形の崩れた指定・数は止める', () => {

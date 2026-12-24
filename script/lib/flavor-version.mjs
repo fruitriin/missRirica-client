@@ -8,8 +8,10 @@
 // 版は統合のたびに作り直すので、force push される ririca-main-<flavor> に古い数が残らない。
 //
 // flavors.json の指定:
-//   "versionFromCommitCount": { "format": "{base}-hanami.{count}" }
+//   "versionFromCommitCount": { "format": "{core}-hanami.{count}" }
 //   {base}  = base のコミットの package.json の version（統合の時点の version。機能ブランチは version を変えない）
+//   {core}  = {base} から試験版の接尾辞（-beta.0 など、最初の - から後）を外した x.y.z。hanami の CI（docker.yml の Stamp package version）は
+//             `sub("^(?<core>\\d+\\.\\d+\\.\\d+)(-.*)?$"; "\(.core)-hanami.…")` で接尾辞を外して名乗る（2026-12-24、2026.12.1-beta.0 → 2026.12.1-hanami.30063）
 //   {count} = base のコミット（fork のソース側。統合で積んだ ririca のコミットは数えない）の `git rev-list --count`
 // サーバーの `+<短い SHA>` は付けない（シェルの normalizeServerVersion が `+<16 進>` を外して比べるので、付けなくても揃う）。
 // 統合スクリプトがこのあとに `-ririca.N` を付ける。
@@ -36,7 +38,9 @@ export function versionFromSpec(spec, { baseVersion, count = null }) {
 	if (typeof format !== 'string' || !format.includes('{count}')) throw new Error('versionFromCommitCount.format に {count} が無い');
 	if (typeof baseVersion !== 'string' || !SAFE_VERSION_RE.test(baseVersion)) throw new Error(`base の version の形が想定外（${baseVersion}）`);
 	if (!Number.isInteger(count) || count <= 0) throw new Error(`コミット数が想定外（${count}）`);
-	const out = format.replaceAll('{base}', baseVersion).replaceAll('{count}', String(count));
+	const core = /^(\d+\.\d+\.\d+)(-.*)?$/.exec(baseVersion)?.[1];
+	if (format.includes('{core}') && core == null) throw new Error(`base の version から x.y.z を取れない（${baseVersion}）`);
+	const out = format.replaceAll('{base}', baseVersion).replaceAll('{core}', core ?? '').replaceAll('{count}', String(count));
 	if (/[{}]/.test(out)) throw new Error(`format に知らない差し込み口がある（${format}）`);
 	if (!SAFE_VERSION_RE.test(out)) throw new Error(`作った版の形が想定外（${out}）`);
 	return out;

@@ -108,6 +108,7 @@ fish script/build-flavor-only.sh <flavor>
   - **fork がサーバーのビルドで版にコミット数を埋め込む**（ソースの package.json は本家の版のままで、サーバーは `2026.11.1-hanami.29942+acea4e8f2c` のように名乗る）ときは、
     手直しコミットで package.json の version を書き換えず、`"versionFromCommitCount": { "format": "{base}-<名前>.{count}" }` を指定する。
     `{base}` は base の package.json の version、`{count}` は base のコミット（fork のソース側。統合で積んだ ririca のコミットは数えない）の `git rev-list --count`。
+    fork の CI が試験版の接尾辞を外して名乗る（hanami は `2026.12.1-beta.0` のソースを `2026.12.1-hanami.30063` と名乗る）ときは、`{base}` の代わりに `{core}`（接尾辞を外した x.y.z）を使う。hanami は `{core}-hanami.{count}`（2026-12-24 から）。
     `ririca-統合.sh` が「Version updated to:」のコミットの直前に `script/lib/flavor-version.mjs` で版を作り、そのあとに `-ririca.N` を付ける。
     統合のたびに数え直すので、作り直しで数がずれない（手直しで固定の数を埋め込むと、variant-watch の作り直しで古い数のまま残り「作った版がサーバーと違う」になる。2026-12-19 の hanami）。
     サーバーの `+<短い SHA>` は付けなくてよい（シェルの `normalizeServerVersion` が `+<16 進>` を外して比べる）。
