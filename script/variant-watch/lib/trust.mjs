@@ -18,6 +18,7 @@ const RISKY_FILE_RES = [
 	/(^|\/)patches\//,
 	/(^|\/)[^/]*postinstall[^/]*$/i,
 	/(^|\/)[^/]*preinstall[^/]*$/i,
+	/^\.gitmodules$/, // submodule の取得元
 ];
 
 /**

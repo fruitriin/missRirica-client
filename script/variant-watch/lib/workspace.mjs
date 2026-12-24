@@ -10,7 +10,7 @@
 import { existsSync, lstatSync, mkdirSync, readdirSync, realpathSync, renameSync, rmSync, statSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitLine } from './proc.mjs';
-import { WORKTREE_BRANCH, repoRoot } from './paths.mjs';
+import { repoRoot, worktreeBranch } from './paths.mjs';
 
 export function mainMisskey() {
 	return join(repoRoot, 'misskey');
@@ -107,7 +107,7 @@ export function isSafeWorktree(dir, { expectBranch = null } = {}) {
 export function setupWorktree(wt, baseSha) {
 	const created = [];
 	if (!existsSync(join(wt, '.git'))) {
-		const r = git(repoRoot, ['worktree', 'add', '-B', WORKTREE_BRANCH, wt, baseSha]);
+		const r = git(repoRoot, ['worktree', 'add', '-B', worktreeBranch(wt), wt, baseSha]);
 		if (!r.ok) return { ok: false, wt, created, error: `worktree を作れない: ${r.stderr.trim()}` };
 		created.push('worktree');
 	}
@@ -151,10 +151,10 @@ export function misskeyDirt(wt) {
 
 /** worktree のブランチを base に合わせ直し、追跡外のファイルを消す（専用の worktree でなければ何もしない） */
 export function resetWorktree(wt, baseSha) {
-	const safe = isSafeWorktree(wt, { expectBranch: WORKTREE_BRANCH });
+	const safe = isSafeWorktree(wt, { expectBranch: worktreeBranch(wt) });
 	if (!safe.ok) throw new Error(`作業場所を戻さない: ${safe.reason}`);
 	const steps = [
-		['checkout', '-B', WORKTREE_BRANCH, baseSha],
+		['checkout', '-B', worktreeBranch(wt), baseSha],
 		['reset', '--hard', baseSha],
 		['clean', '-fd', '-e', 'node_modules', '-e', 'frontends', '-e', 'misskey'],
 	];

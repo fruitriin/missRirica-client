@@ -174,3 +174,12 @@ export function opForIgnore(entry) {
 	const date = new Date().toISOString().slice(0, 10);
 	return { file: 'script/variant-watch/ignore.json', path: ['entries'], key: entry.host != null ? 'host' : 'repository', value: { ...entry, date } };
 }
+
+/**
+ * 確認の段（review）で通した fork の commit を script/variant-watch/reviewed-bases.json に足す op。
+ * 同じ commit が既にあれば足さない（key: commit）。reason には何を読んで、なぜ問題ないと判断したかを書く
+ */
+export function opForReviewed({ flavor, commit, reason, date = new Date().toISOString().slice(0, 10) }) {
+	if (!/^[0-9a-f]{40}$/.test(String(commit))) throw new Error(`commit は 40 桁で書く: ${String(commit).slice(0, 50)}`);
+	return { file: 'script/variant-watch/reviewed-bases.json', path: ['entries'], key: 'commit', value: { flavor, commit, date, reason } };
+}

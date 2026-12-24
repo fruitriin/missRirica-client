@@ -11,6 +11,8 @@ import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
 import { routingChanges } from './rules-impact.mjs';
 import { safeError, safeText } from './text.mjs';
 import { judgeBuildTrust, reviewedCommitsFor, riskyItemsOf, upstreamTagRef } from './trust.mjs';
+import { buildReview, checkRegistry, formatReview } from './review.mjs';
+import { snapshotSource, tarballSnapshot, treeSnapshot } from './snapshot.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
@@ -27,6 +29,9 @@ export const LIMITS = {
 	hostsPerIssue: 5,
 	firstRunDays: 7,
 	skipEscalateAfter: 3,
+	// 初めて見てから配れないまま、この時間を超えたものを「自動化が追いついていない」として報告の先頭に出す（2026-12-25 オーナー要望「2 日以上」）。
+	// 毎日 13:00 の 3 回目の実行（初めて見てから 2 日後）で上がるよう、実行の始まる時刻のずれを見込んで 2 時間引く
+	staleAfterMs: 46 * 60 * 60_000,
 };
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
@@ -55,7 +60,8 @@ export function applyBuildCap(targets, { maxBuilds = null, dryRun = false } = {}
 }
 
 function overDeadline(state) {
-	return Date.now() - Date.parse(state.startedAt) > LIMITS.deadlineMs;
+	// 衝突・確認の段で Claude を待った時間（waitedMs）は数えない
+	return Date.now() - Date.parse(state.startedAt) - (state.waitedMs ?? 0) > LIMITS.deadlineMs;
 }
 
 function patchTarget(state, id, patch) {
@@ -127,6 +133,7 @@ export async function collect(state, { history, since = null }) {
 			reason: t.servers[0]?.reason ?? '',
 			status: 'planned',
 			previousSkips: unfinished[id]?.count ?? 0,
+			firstSeenAt: unfinished[id]?.firstSeenAt ?? state.startedAt ?? null,
 			order: order++,
 		};
 		if (t.needsConfirmation != null) return { ...out, status: 'needs-confirmation', note: t.needsConfirmation };
@@ -137,7 +144,11 @@ export async function collect(state, { history, since = null }) {
 			const base = entry?.base ?? (t.kind === 'B' ? t.tag : null);
 			if (base == null) return { ...out, status: 'needs-confirmation', note: 'script/flavors.json に base が無い' };
 			const info = describeBase(base, remoteNames);
-			if (info.kind === 'snapshot') return { ...out, base, status: 'needs-confirmation', note: `tarball から作った variant（base が ${base}）。新しい tarball から手で base-${t.flavor} を作り直す` };
+			if (info.kind === 'snapshot') {
+				// 控え（origin/base-<flavor>）の variant は、flavors.json の snapshot の取得元（tarball・fork のツリー）から build で作り直す
+				const snap = snapshotSource(entry, { flavor: t.flavor, base, servers: out.servers });
+				return snap.ok ? { ...out, base, snapshot: snap.source } : { ...out, base, status: 'needs-confirmation', note: snap.note };
+			}
 			if (info.kind === 'tag' && t.kind === 'A') return { ...out, base, status: 'needs-confirmation', note: `base がタグ（${base}）に固定されている。新しい版のタグを選んで script/flavors.json を直す` };
 			return { ...out, base };
 		}
@@ -170,50 +181,87 @@ function licenseIsAgpl(dir, sha) {
 
 /**
  * fork のソースの「依存・ビルドの入口」の変更を確かめる（コードレビュー C1）。
- * 新しい fork（C）は本家に対して 1 つでも変えていれば確認が必要。既知の variant（A）は前回のビルドの base（origin/base-<flavor>）から増えたら確認が必要
+ * 新しい fork（C）は本家に対して 1 つでも変えていれば確認が必要。既知の variant（A）は前回のビルドの base（origin/base-<flavor>）から増えたら確認が必要。
+ * 控えから作る variant（snapshot）は、本家との共通の祖先ではなく控えの親（1 コミットの親）と比べる
+ * @returns {{ ok: boolean, note?: string, items: object[], mergeBase?: string, baselines: Array<{ label: string, sha: string }>, reviewable?: boolean }}
  */
-function buildTrust(misskey, state, target, sha) {
+function buildTrust(misskey, state, target, sha, { upstreamRef = null } = {}) {
 	const calendar = (v) => splitCalendarVersion(variantBaseVersion(v ?? '') ?? '')?.base ?? null;
-	const nextRef = ensureUpstreamTag(misskey, calendar(target.targetVersion));
+	const nextRef = upstreamRef ?? ensureUpstreamTag(misskey, calendar(target.targetVersion));
 	const next = riskyItemsOf(misskey, sha, nextRef);
-	if (!next.ok) return { ok: false, note: `依存・ビルドの入口の変更を確かめられない（${next.error}）`, items: [] };
-	const reviewedItems = reviewedItemsFor(misskey, state, target, nextRef);
-	if (target.kind === 'C') return judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [], reviewedItems });
+	if (!next.ok) return { ok: false, note: `依存・ビルドの入口の変更を確かめられない（${next.error}）`, items: [], baselines: [] };
+	const reviewed = reviewedItemsFor(misskey, state, target, nextRef);
+	const reviewedItems = reviewed.map((r) => r.items);
+	const reviewedBaselines = reviewed.map((r) => ({ label: '確かめ済みの commit', sha: r.commit }));
+	const withInfo = (j, baselines) => ({ ...j, mergeBase: next.mergeBase, baselines, reviewable: !j.ok && j.items.length > 0 });
+	if (target.kind === 'C') return withInfo(judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [], reviewedItems }), reviewedBaselines);
 	const prevSha = gitLine(misskey, ['rev-parse', '--verify', '--quiet', `refs/remotes/origin/base-${target.flavor}^{commit}`]);
 	if (prevSha == null) {
 		const j = judgeBuildTrust({ isNewFork: true, nextItems: next.items, prevItems: [], reviewedItems });
-		return j.ok ? j : { ...j, note: `前回のビルドの base（origin/base-${target.flavor}）が無いので比べられない。${j.note}` };
+		return withInfo(j.ok ? j : { ...j, note: `前回のビルドの base（origin/base-${target.flavor}）が無いので比べられない。${j.note}` }, reviewedBaselines);
 	}
-	if (prevSha === sha) return { ok: true, items: next.items };
-	const prev = riskyItemsOf(misskey, prevSha, ensureUpstreamTag(misskey, calendar(state.catalog?.[target.flavor])) ?? nextRef);
-	if (!prev.ok) return { ok: false, note: `前回のビルドの base と比べられない（${prev.error}）`, items: [] };
-	return judgeBuildTrust({ isNewFork: false, nextItems: next.items, prevItems: prev.items, reviewedItems });
+	if (prevSha === sha) return { ok: true, items: next.items, mergeBase: next.mergeBase, baselines: [] };
+	const prevRef = target.snapshot != null ? firstParent(misskey, prevSha) : ensureUpstreamTag(misskey, calendar(state.catalog?.[target.flavor]));
+	const prev = riskyItemsOf(misskey, prevSha, prevRef ?? nextRef);
+	if (!prev.ok) return { ok: false, note: `前回のビルドの base と比べられない（${prev.error}）`, items: [], baselines: [] };
+	return withInfo(judgeBuildTrust({ isNewFork: false, nextItems: next.items, prevItems: prev.items, reviewedItems }), [{ label: '前回の base', sha: prevSha }, ...reviewedBaselines]);
+}
+
+/** 1 コミットの控え（base-ltn・base-type4ny）の親。親が 1 つでなければ null */
+function firstParent(dir, sha) {
+	const line = gitLine(dir, ['rev-list', '--parents', '-n', '1', sha]);
+	const parts = (line ?? '').split(' ').filter(Boolean);
+	return parts.length === 2 ? parts[1] : null;
 }
 
 /**
- * 人が中身を確かめた commit（script/variant-watch/reviewed-bases.json）ごとの、依存・ビルドの入口の項目。
+ * 人が中身を確かめた commit（script/variant-watch/reviewed-bases.json と、この実行の review で通したもの）ごとの、依存・ビルドの入口の項目。
  * 手元に無い commit（fork が履歴を書き換えたなど）は使わない（確かめ済みとして扱わず、確認が必要のままにする）
+ * @returns {Array<{ commit: string, items: object[] }>}
  */
 function reviewedItemsFor(misskey, state, target, upstreamRef) {
 	const path = join(state.wt, 'script', 'variant-watch', 'reviewed-bases.json');
-	if (!existsSync(path)) return [];
-	let entries;
-	try {
-		entries = readJson(path).entries;
-	} catch {
-		log(state, `build: ${path} を読めない。確かめ済みの記録を使わない`);
-		return [];
+	let entries = [];
+	if (existsSync(path)) {
+		try {
+			entries = readJson(path).entries ?? [];
+		} catch {
+			log(state, `build: ${path} を読めない。確かめ済みの記録を使わない`);
+		}
 	}
+	entries = [...entries, ...(state.reviewOps ?? []).map((o) => o.value)];
 	const lists = [];
 	for (const commit of reviewedCommitsFor(entries, target.flavor)) {
 		if (gitLine(misskey, ['rev-parse', '--verify', '--quiet', `${commit}^{commit}`]) == null) {
 			log(state, `build: ${target.flavor} の確かめ済みの commit ${commit.slice(0, 10)} が手元に無い。使わない`);
 			continue;
 		}
-		const r = riskyItemsOf(misskey, commit, upstreamRef);
-		if (r.ok) lists.push(r.items);
+		// 控えの commit は、その親（本家の版）と比べた項目にする（今回の親と比べると、本家の差分まで fork の変更に見える）
+		const ref = target.snapshot != null ? (firstParent(misskey, commit) ?? upstreamRef) : upstreamRef;
+		const r = riskyItemsOf(misskey, commit, ref);
+		if (r.ok) lists.push({ commit, items: r.items });
 	}
 	return lists;
+}
+
+/**
+ * review（確認の段）の要点を書き出す。lib/review.mjs が抜き出し、Claude が logs/<runId>/review-<flavor>.md を読んで判断する
+ * @returns {Promise<{ file: string, commit: string, blockers: object[], warnings: number, summary: string }>}
+ */
+async function writeReview(misskey, state, target, { sha, trust, source }) {
+	const review = await checkRegistry(buildReview(misskey, { sha, mergeBase: trust.mergeBase, items: trust.items, baselines: trust.baselines }));
+	const file = join(logsDir(state.runId), `review-${target.flavor}.md`);
+	mkdirSync(logsDir(state.runId), { recursive: true });
+	writeFileSync(file, formatReview(review, { flavor: target.flavor, runId: state.runId, targetVersion: target.targetVersion, baselines: trust.baselines, source }));
+	const added = review.lockfiles.reduce((n, l) => n + l.added.length, 0);
+	return {
+		file,
+		commit: sha,
+		blockers: review.blockers.slice(0, 20),
+		warnings: review.warnings.length,
+		items: trust.items.map((i) => i.path),
+		summary: `入口の変更 ${trust.items.length} 件（lockfile で足された依存 ${added} 件）・止める項目 ${review.blockers.length} 件・確かめる項目 ${review.warnings.length} 件`,
+	};
 }
 
 /** 本家のタグを手元に用意して ref を返す（無ければ null。riskyItemsOf は upstream/develop との共通の祖先で比べる） */
@@ -277,10 +325,35 @@ export async function build(state) {
 			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `ライセンスが AGPL と確かめられない（${base} の LICENSE）` });
 			continue;
 		}
-		// fork のソースが依存・ビルドの入口を変えていないか（ビルドの信頼境界。コードレビュー C1）
+		// 控え（origin/base-<flavor>）から作る variant は、取得元（tarball・fork のツリー）から新しい控えを作る
+		let baseSha = fetched.sha;
+		let baseRef = info.ref;
+		let trustUpstream = null;
+		let sourceNote = null;
+		if (target.snapshot != null) {
+			const snap = await ensureSnapshot(misskey, current, target, fetched.sha);
+			if (!snap.ok) {
+				current = patchTarget(current, target.id, { status: snap.unsafe ? 'needs-confirmation' : 'failed', note: `控え（base-${flavor}）を作り直せない: ${safeError(snap.error, 400)}` });
+				continue;
+			}
+			current = patchTarget(current, target.id, { snapshotBase: snap });
+			log(current, `build: ${flavor} の控え ${snap.sha.slice(0, 10)}（${snap.reused ? '前の控えと同じ' : '新しく作った'}。${snap.source}）`);
+			baseSha = snap.sha;
+			baseRef = snap.sha;
+			trustUpstream = snap.parentSha;
+			sourceNote = snap.source;
+		}
+		// fork のソースが依存・ビルドの入口を変えていないか（ビルドの信頼境界。コードレビュー C1）。
+		// 増えた変更は確認の段（review）に回し、Claude が要点（logs/<runId>/review-<flavor>.md）を読んで判断する
 		const forkSource = info.kind !== 'upstream-tag';
 		if (forkSource) {
-			const trust = buildTrust(misskey, current, target, fetched.sha);
+			const trust = buildTrust(misskey, current, target, baseSha, { upstreamRef: trustUpstream });
+			if (!trust.ok && trust.reviewable) {
+				const review = await writeReview(misskey, current, target, { sha: baseSha, trust, source: sourceNote ?? `${base}（${baseSha.slice(0, 10)}）` });
+				log(current, `build: ${flavor} は確認の段へ（${review.summary}。${review.file}）`);
+				current = patchTarget(current, target.id, { status: 'needs-review', review, note: `${trust.note}。要点: ${review.file}（${review.summary}）` });
+				continue;
+			}
 			if (!trust.ok) {
 				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: trust.note });
 				continue;
@@ -292,7 +365,7 @@ export async function build(state) {
 
 		// 統合（入力を待たない。衝突なら終了コード 3）
 		const logPath = join(logsDir(current.runId), `${flavor}.log`);
-		const integ = await runLogged('fish', ['script/ririca-統合.sh', '--base', info.ref, '--flavor', flavor], {
+		const integ = await runLogged('fish', ['script/ririca-統合.sh', '--base', baseRef, '--flavor', flavor], {
 			cwd: wt,
 			logPath,
 			env: { RIRICA_TARGET_BRANCH: integrationBranch(flavor), RIRICA_SKIP_FETCH: '1', RIRICA_NONINTERACTIVE: '1' },
@@ -350,7 +423,7 @@ export async function build(state) {
 			builtVersion,
 			base,
 			pushBase,
-			baseSha: fetched.sha,
+			baseSha,
 			leases,
 			integrationSha: gitLine(misskey, ['rev-parse', integrationBranch(flavor)]),
 			handFixes: fixes.map((f) => f.subject),
@@ -360,7 +433,28 @@ export async function build(state) {
 		log(current, `build: ${flavor} → ${builtVersion}（${Math.round(built.ms / 60_000)} 分）`);
 	}
 	cleanMisskey(wt);
+	const waiting = current.targets.filter((t) => t.status === 'needs-review');
+	if (waiting.length > 0) {
+		// 確認の段: Claude が review の要点を読み、run.mjs review <flavor> --approve|--reject で判断してから run.mjs continue で続ける
+		return { ...current, phase: 'awaiting-review', halt: `確認の段（review）で ${waiting.map((t) => t.flavor).join('・')} の判断を待っている` };
+	}
 	return current;
+}
+
+/**
+ * 控えを作る（tarball・fork のツリー）。review で通したあとの続きでは、前に作った控えをそのまま使う（同じ commit を review したので）
+ * @returns {Promise<{ ok: boolean, sha?: string, parentSha?: string, source?: string, reused?: boolean, unsafe?: boolean, error?: string }>}
+ */
+async function ensureSnapshot(misskey, state, target, existingSha) {
+	const prev = target.snapshotBase;
+	if (prev?.sha != null && gitLine(misskey, ['rev-parse', '--verify', '--quiet', `${prev.sha}^{commit}`]) === prev.sha) return { ...prev, ok: true };
+	const date = state.startedAt ?? new Date().toISOString();
+	if (target.snapshot.from === 'tree') {
+		return treeSnapshot({ misskey, remote: target.snapshot.remote, branch: target.snapshot.branch, flavor: target.flavor, existingSha, date });
+	}
+	const server = (target.servers ?? []).find((s) => s.host === target.snapshot.host);
+	if (server?.version == null) return { ok: false, error: `${target.snapshot.host} の版が分からない` };
+	return tarballSnapshot({ misskey, workDir: join(logsDir(state.runId), `snapshot-${target.flavor}`), host: target.snapshot.host, version: server.version, flavor: target.flavor, existingSha, date });
 }
 
 // ---------------------------------------------------------------- verify
@@ -453,7 +547,7 @@ export async function verify(state) {
 	}
 	// 3. データを当てる（作れたものの分と、除外の一覧）
 	const okTargets = current.targets.filter((t) => t.status === 'built');
-	const ops = [...okTargets.flatMap(opsForTarget), ...(current.globalOps ?? [])];
+	const ops = [...okTargets.flatMap(opsForTarget), ...(current.globalOps ?? []), ...keptReviewOps(current)];
 	resetWorktree(wt, current.base.sha);
 	const changedFiles = applyOps(wt, ops);
 	current = { ...current, ops, changedFiles };
@@ -490,13 +584,24 @@ export async function verify(state) {
 	// visitor で落ちたものの分のデータは外す
 	const finalOk = current.targets.filter((t) => t.status === 'verified');
 	if (finalOk.length !== okTargets.length) {
-		const ops2 = [...finalOk.flatMap(opsForTarget), ...(current.globalOps ?? [])];
+		const ops2 = [...finalOk.flatMap(opsForTarget), ...(current.globalOps ?? []), ...keptReviewOps(current)];
 		resetWorktree(wt, current.base.sha);
 		current = { ...current, ops: ops2, changedFiles: applyOps(wt, ops2) };
 		makeView(current.runId, finalOk.map((t) => t.flavor));
 	}
 	log(current, `verify: 配れるもの ${finalOk.map((t) => t.flavor).join('・') || 'なし'}`);
 	return current;
+}
+
+/**
+ * 確認の段で通した記録（reviewed-bases.json に足す op）のうち、2.0 にコミットするもの（純関数）。
+ * 控えから作る variant の commit は fork へ push するまで手元にしか無いので、配れなかったときは記録しない（次の実行でまた review する）
+ */
+export function keptReviewOps(state) {
+	return (state.reviewOps ?? []).filter((o) => {
+		const t = (state.targets ?? []).find((x) => x.flavor === o.value?.flavor);
+		return t?.snapshot == null || ['built', 'verified', 'pushed'].includes(t.status);
+	});
 }
 
 // ---------------------------------------------------------------- push
@@ -524,7 +629,7 @@ export async function push(state) {
 	git(misskey, ['fetch', '--no-tags', 'origin']);
 	// push できなかったものの分のデータは外す
 	const pushed = current.targets.filter((t) => t.status === 'pushed');
-	const ops = [...pushed.flatMap(opsForTarget), ...(current.globalOps ?? [])];
+	const ops = [...pushed.flatMap(opsForTarget), ...(current.globalOps ?? []), ...keptReviewOps(current)];
 	if (ops.length !== (current.ops ?? []).length) {
 		resetWorktree(current.wt, current.base.sha);
 		current = { ...current, ops, changedFiles: applyOps(current.wt, ops) };
@@ -540,7 +645,8 @@ function commitMessage(state) {
 	// サーバー由来の文字列（版・host・理由）は整えてから載せる（コードレビュー L3）
 	const lines = pushed.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}、${t.servers.map((s) => safeText(s.host, 80)).join('・')}）`);
 	const ignores = (state.globalOps ?? []).map((o) => `- 除外: ${safeText(o.value.host ?? o.value.repository, 120)}（${safeText(o.value.reason, 120)}）`);
-	return `[script] variant-watch: フォーク・バージョンの追加と除外（${state.runId}）\n\n${[...lines, ...ignores].join('\n')}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
+	const reviewed = keptReviewOps(state).map((o) => `- 確認の段で通した: ${o.value.flavor} ${String(o.value.commit).slice(0, 10)}`);
+	return `[script] variant-watch: フォーク・バージョンの追加と除外（${state.runId}）\n\n${[...lines, ...ignores, ...reviewed].join('\n')}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
 }
 
 /** worktree のコミットを origin の 2.0 に push する（早送りだけ。force しない） */
@@ -608,7 +714,7 @@ async function commitAndPush(state, { ops, files: filesFn, message, label }) {
 
 export async function commit(state, { mainRoot, save = () => {} }) {
 	const pushed = state.targets.filter((t) => t.status === 'pushed');
-	if (pushed.length === 0 && (state.globalOps ?? []).length === 0) {
+	if (pushed.length === 0 && (state.globalOps ?? []).length === 0 && keptReviewOps(state).length === 0) {
 		const base = base20();
 		if (base.sha != null) resetWorktree(state.wt, base.sha);
 		return { ...state, commitResult: { nothing: true } };
@@ -814,16 +920,19 @@ export function planResolve(targets, release, since) {
 /**
  * 次の実行へ持ち越す「終わらなかった target」（純関数。コードレビュー M2）。
  * 見送り・確認待ち・失敗・衝突は続けた回数を数え、次の実行へ（deferred）は数えずに持ち越す。配ったもの・今回の候補に出なかったもの
- * （ほかの手で直った・分類が変わった）は外す。「3 回続けて見送り」はこの count で数える
+ * （ほかの手で直った・分類が変わった）は外す。「3 回続けて見送り」はこの count で数える。
+ * firstSeenAt は初めて候補に出た時刻で、版が変わっても配れるまで引き継ぐ（「自動化が追いついていない」の判定は回数ではなくこの経過で行う。
+ * 回数は手で実行し直すと 1 日に何回も増えるため）
  * @param {Record<string, object>} prev history.unfinished
  * @param {object[]} targets この実行の target
  * @param {string} runId
+ * @param {string} [now] この実行の始まった時刻（firstSeenAt が無いときに使う）
  */
-export function nextUnfinished(prev, targets, runId) {
+export function nextUnfinished(prev, targets, runId, now = new Date().toISOString()) {
 	const out = {};
 	for (const t of targets ?? []) {
 		if (t.status === 'pushed') continue;
-		const counted = ['needs-confirmation', 'failed', 'skipped', 'conflict', 'verified', 'built', 'building', 'planned'].includes(t.status);
+		const counted = ['needs-confirmation', 'needs-review', 'failed', 'skipped', 'conflict', 'verified', 'built', 'building', 'planned'].includes(t.status);
 		const before = prev?.[t.id]?.count ?? 0;
 		out[t.id] = {
 			kind: t.kind,
@@ -834,28 +943,70 @@ export function nextUnfinished(prev, targets, runId) {
 			status: t.status,
 			note: t.note ?? null,
 			count: counted ? before + 1 : before,
+			firstSeenAt: prev?.[t.id]?.firstSeenAt ?? t.firstSeenAt ?? now,
 			last: runId,
 		};
 	}
 	return out;
 }
 
+/** 配れていないまま初めて見てから staleAfterMs を超えた target（純関数） */
+export function staleTargets(targets, { now = Date.now(), staleAfterMs = LIMITS.staleAfterMs } = {}) {
+	return (targets ?? []).filter((t) => t.status !== 'pushed' && t.firstSeenAt != null && now - Date.parse(t.firstSeenAt) >= staleAfterMs);
+}
+
+/** 配れていない target の次の手（報告に書く。純関数） */
+export function nextActionFor(t, { runId = null } = {}) {
+	const flavor = t.flavor ?? t.servers?.[0]?.host ?? '?';
+	switch (t.status) {
+		case 'needs-review':
+			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。オーナーが ${t.review.file} を読んで判断する（通すなら reviewed-bases.json に記録して 2.0 に push）`;
+			return `${t.review?.file ?? 'review の要点'} を読み、node script/variant-watch/run.mjs review ${flavor} --approve か --reject を実行してから continue`;
+		case 'conflict':
+		case 'skipped':
+			return `衝突を見本 origin/ririca-main-${flavor} に合わせて解き、run.mjs continue（見送ったなら次の run でもう一度当たる）`;
+		case 'failed':
+			return `ログ（${runId != null ? `logs/${runId}/` : 'logs/<runId>/'}${flavor}.log）を見て原因を直す`;
+		case 'deferred':
+			return '制限時間・本数の上限で回された。次の run（--max-builds なし）で作る';
+		default:
+			return `理由を片付ける（variant-watch スキルの「確認が必要なもの」）: ${safeError(t.note ?? '理由不明', 200)}`;
+	}
+}
+
 // ---------------------------------------------------------------- report
 
 const KIND_LABEL = { A: '作り直し', B: '本家のタグ', C: '新しい fork', D: '対象外', E: '記録だけ', F: '配信済み' };
 
-const STATUS_LABEL = { pushed: '配った', verified: '確かめ済み（配っていない）', built: 'ビルド済み', 'needs-confirmation': '確認が必要', failed: '失敗', deferred: '次の実行へ', skipped: '見送り', conflict: '衝突の解決待ち', planned: '未着手', building: '途中' };
+const STATUS_LABEL = { pushed: '配った', verified: '確かめ済み（配っていない）', built: 'ビルド済み', 'needs-confirmation': '確認が必要', 'needs-review': '確認の段（判断待ち）', failed: '失敗', deferred: '次の実行へ', skipped: '見送り', conflict: '衝突の解決待ち', planned: '未着手', building: '途中' };
+
+const fmtDate = (iso) => {
+	const d = new Date(iso);
+	if (Number.isNaN(d.getTime())) return '?';
+	const p = (n) => String(n).padStart(2, '0');
+	return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 
 /**
  * 報告の文面（Slack・reports/ に書く）。純関数。サーバー由来の文字列（版・host・issue の題）とエラー文は整えてから載せる（コードレビュー L3）
  * @param {object} state
  * @param {{ resolved?: object[], gaveUp?: object[], pendingCount?: number, extra?: string[] }} opts
  */
-export function formatReport(state, { resolved = [], gaveUp = [], pendingCount = 0, extra = [] } = {}) {
+export function formatReport(state, { resolved = [], gaveUp = [], pendingCount = 0, extra = [], now = Date.now() } = {}) {
 	const lines = [];
-	const head = state.dryRun ? '[variant-watch 試し]' : '[variant-watch]';
+	const stale = staleTargets(state.targets, { now });
+	const head = `[variant-watch${state.dryRun ? ' 試し' : ''}${stale.length > 0 ? ' 要対応' : ''}]`;
 	const pushed = (state.targets ?? []).filter((t) => t.status === 'pushed');
 	lines.push(`${head} ${state.runId}（${safeText(state.since ?? '?', 40)} 以降の版の不一致 ${state.issues?.length ?? 0} 件）`);
+	if (stale.length > 0) {
+		// 自動化が追いついていないもの（初めて見てから 2 日以上配れていない）を先頭に出す。プロセスを詰める手がかりにする
+		lines.push(`【自動化が追いついていない】初めて見てから 2 日以上配れていないもの ${stale.length} 件`);
+		for (const t of stale) {
+			const days = Math.floor((now - Date.parse(t.firstSeenAt)) / 86_400_000);
+			lines.push(`- ${t.flavor ?? safeText(t.servers?.[0]?.host, 80)}（${KIND_LABEL[t.kind]}、${safeText(t.targetVersion, 80)}）: 初めて見たのは ${fmtDate(t.firstSeenAt)}（${days} 日前）。いま ${STATUS_LABEL[t.status] ?? t.status}。次の手: ${nextActionFor(t, { runId: state.runId })}`);
+		}
+		lines.push('');
+	}
 	if (state.resumedFrom != null) lines.push(`前の実行の続き（${state.resumedFrom} から）`);
 	if (state.halt != null) lines.push(`止まった: ${safeError(state.halt, 400)}`);
 	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => safeText(p.version, 60)).join(' / ')}（production）`);

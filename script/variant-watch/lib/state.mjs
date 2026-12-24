@@ -17,6 +17,7 @@
 //   publish の後                                   → check と報告・後始末だけ
 //   push の段の途中（fork へ push 済みの variant がある）→ push の段から続ける（コードレビュー M1。push 済みのものは飛ばす）
 //   配信待ち（phase: held）                       → resumeFrom の段から続ける（OTA の版名がシェルの更新になった・/check が NG。コードレビュー M3・M4）
+//   確認の段の判断待ち（phase: awaiting-review） → Claude が review・continue で続ける（12 時間を超えたら次の run が戻す）
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
@@ -30,7 +31,7 @@ export function completed(state, stage) {
 /**
  * 残っている state から、次の実行がすることを決める（純関数）。
  * @param {object | null} state
- * @returns {{ action: 'fresh' } | { action: 'rollback', reason: string } | { action: 'resume', from: string, reason: string } | { action: 'await-conflict', flavor: string }}
+ * @returns {{ action: 'fresh' } | { action: 'rollback', reason: string } | { action: 'resume', from: string, reason: string } | { action: 'await-conflict', flavor: string } | { action: 'await-review', flavors: string[] }}
  */
 export function decideRecovery(state) {
 	if (state == null || state.phase === 'done' || state.phase === 'aborted') return { action: 'fresh' };
@@ -52,6 +53,8 @@ export function decideRecovery(state) {
 	if ((state.targets ?? []).some((t) => t.status === 'pushed')) return { action: 'resume', from: 'push', reason: 'fork への push の途中で落ちた。push の段から続ける（push 済みのものは飛ばす）' };
 	const waiting = (state.targets ?? []).find((t) => t.status === 'conflict');
 	if (waiting != null && state.phase === 'awaiting-conflict') return { action: 'await-conflict', flavor: waiting.flavor };
+	// 確認の段（review）の判断待ち。判断が済んで needs-review が無くなっていても、continue を待つ（build から続ける）
+	if (state.phase === 'awaiting-review') return { action: 'await-review', flavors: (state.targets ?? []).filter((t) => t.status === 'needs-review').map((t) => t.flavor) };
 	return { action: 'rollback', reason: `push より前（${state.stage ?? '不明'}）で止まった。作業場所を戻して最初からやり直す` };
 }
 
