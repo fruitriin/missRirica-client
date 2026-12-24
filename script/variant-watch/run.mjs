@@ -176,7 +176,8 @@ function finish(state, history, { resolved = [], gaveUp = [] }) {
 		const pending = [...(history.pendingResolve ?? []).filter((p) => !done.has(`${p.issue}|${p.release}`)), ...(held ? [] : (state.pendingResolve ?? []))];
 		// 続きの実行（collect を通らない）では target の一覧は同じなので、数え直さない
 		const unfinished = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId, state.startedAt);
-		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending });
+		// 確認の段で止めた commit は、実行の途中（review --reject）で書かれるので、書く直前に読み直して残す
+		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending, rejectedReviews: loadHistory().rejectedReviews ?? [] });
 	}
 	const final = held
 		? { ...state, phase: 'held', resumeFrom: state.held.resumeFrom, heldReason: state.held.reason }
@@ -237,7 +238,7 @@ function reviewMessage(state) {
 	const waiting = (state.targets ?? []).filter((t) => t.status === 'needs-review');
 	return [
 		`[variant-watch] ${state.runId}: 確認の段（review）の判断待ち ${waiting.length} 件`,
-		...waiting.map((t) => `- ${t.flavor}（${t.targetVersion}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（通せない。--reject でオーナーへ回す）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
+		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（通せない。--reject でオーナーへ回す）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
 		'要点を読み、基準（variant-watch スキルの「確認の段（review）」）で判断する:',
 		'  node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"',
 		'  node script/variant-watch/run.mjs review <flavor> --reject --reason "<止める理由>"',
@@ -400,6 +401,7 @@ async function runLocked({ dryRun, tryBuild, lockRunId }) {
 			natives,
 			storeVersions,
 			maxBuilds: tryBuild != null ? 1 : dryRun ? 0 : opts['max-builds'] != null ? Number(opts['max-builds']) : null, // null は上限なし（時間の上限だけ）
+			rejectedReviews: history.rejectedReviews ?? [], // 確認の段で止めた commit（同じ commit をまた通さない）
 			targets: [],
 		};
 	}
@@ -466,7 +468,7 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 		cleanMisskey(state.wt);
 		next = { ...state, phase: 'running', halt: null, targets: state.targets.map((t) => (t === target ? { ...t, status: 'planned', conflict: null, resolvedConflicts: [...(t.resolvedConflicts ?? []), { step: t.conflict.step, files: t.conflict.files }] } : t)) };
 	}
-	next = { ...next, waitedMs: waitedSince(state) };
+	next = { ...next, waitedMs: waitedSince(state), haltedAt: null };
 	save(next);
 	const history = loadHistory();
 	let result;
@@ -478,9 +480,9 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 	return (await afterStages(result, { history })).code;
 }
 
-/** 衝突・確認の段で Claude を待った時間を足す（制限時間の 3 時間に数えない） */
+/** 衝突・確認の段で Claude を待った時間を足す（制限時間の 3 時間に数えない）。止まった時刻（haltedAt）から数える */
 function waitedSince(state) {
-	const since = Date.parse(state.updatedAt ?? state.startedAt);
+	const since = Date.parse(state.haltedAt ?? state.updatedAt ?? state.startedAt);
 	return (state.waitedMs ?? 0) + (Number.isNaN(since) ? 0 : Math.max(0, Date.now() - since));
 }
 
@@ -498,7 +500,7 @@ async function continueAfterReview(state) {
 		return 2;
 	}
 	keepAwake();
-	const next = { ...state, phase: 'running', halt: null, waitedMs: waitedSince(state) };
+	const next = { ...state, phase: 'running', halt: null, waitedMs: waitedSince(state), haltedAt: null };
 	save(next);
 	const history = loadHistory();
 	let result;
@@ -512,7 +514,7 @@ async function continueAfterReview(state) {
 
 /** 確認の段の判断（review）。引数なしなら判断待ちの一覧 */
 function reviewCommand(flavor) {
-	const state = loadState(statePath());
+	let state = loadState(statePath());
 	if (flavor == null || flavor === 'list') {
 		if (state?.phase !== 'awaiting-review') {
 			console.log('確認の段の判断を待っている実行は無い');
@@ -540,13 +542,25 @@ function reviewCommand(flavor) {
 		return 1;
 	}
 	if (opts.approve && (target.review?.blockers ?? []).length > 0) {
-		console.error(`止める項目があるので通せない（${target.review.blockers.slice(0, 3).map((b) => b.why).join('／')}）。--reject でオーナーへ回す`);
+		console.error(`止める項目があるので通せない（${target.review.blockers.slice(0, 3).map((b) => safeText(b.why, 160)).join('／')}）。--reject でオーナーへ回す`);
+		return 1;
+	}
+	const history = loadHistory();
+	if (opts.approve && (history.rejectedReviews ?? []).some((r) => r.flavor === flavor && r.commit === target.review?.commit)) {
+		console.error('この commit は前に確認の段で止めている。オーナーが中身を読むまで通せない');
 		return 1;
 	}
 	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
 	if (!got.ok) {
 		console.error(`鍵が取れない: ${(got.judged ?? judgeLock(got.existing)).reason}`);
 		return 2;
+	}
+	// 鍵を取ってから読み直す（並んで実行された review の判断を消さない）
+	state = loadState(statePath());
+	const current = state?.phase === 'awaiting-review' ? state.targets.find((t) => t.flavor === flavor && t.status === 'needs-review') : null;
+	if (current == null || current.review?.commit !== target.review?.commit) {
+		console.error(`${flavor} の判断待ちが変わった。review で一覧を確かめ直す`);
+		return 1;
 	}
 	const at = new Date().toISOString();
 	let next;
@@ -555,13 +569,18 @@ function reviewCommand(flavor) {
 		next = {
 			...state,
 			reviewOps: [...(state.reviewOps ?? []).filter((o) => o.value.commit !== op.value.commit), op],
-			targets: state.targets.map((t) => (t === target ? { ...t, status: 'planned', note: null, reviewDecision: { decision: 'approve', reason, at } } : t)),
+			targets: state.targets.map((t) => (t === current ? { ...t, status: 'planned', note: null, reviewDecision: { decision: 'approve', reason, at } } : t)),
 		};
 	} else {
 		next = {
 			...state,
-			targets: state.targets.map((t) => (t === target ? { ...t, status: 'needs-confirmation', note: `確認の段で止めた: ${reason}（要点: ${target.review.file}）`, reviewDecision: { decision: 'reject', reason, at } } : t)),
+			targets: state.targets.map((t) => (t === current ? { ...t, status: 'needs-confirmation', note: `確認の段で止めた: ${reason}（要点: ${target.review.file}）`, reviewDecision: { decision: 'reject', reason, at } } : t)),
 		};
+		// 止めた commit は history に残し、次の実行でまた確認の段に来ても通さない（試しの実行は残さない）
+		if (!state.dryRun) {
+			const rejectedReviews = [...(history.rejectedReviews ?? []).filter((r) => !(r.flavor === flavor && r.commit === target.review.commit)), { flavor, commit: target.review.commit, reason, date: at.slice(0, 10), runId: state.runId }].slice(-200);
+			saveHistory({ ...history, rejectedReviews });
+		}
 	}
 	// 鍵は持ったままにする（pid が止まった鍵になり、continue が引き継ぐ）
 	save(next);

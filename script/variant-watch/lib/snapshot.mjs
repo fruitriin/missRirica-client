@@ -14,6 +14,8 @@
 //   - git に入れるときは git add を使わず（.gitattributes のフィルタを動かさない）、hash-object --no-filters で中身だけを入れる。
 //     展開した場所では git を実行しない（その場所を作業ツリーにしない）
 import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, gitLine, run } from './proc.mjs';
@@ -85,10 +87,11 @@ export function checkEntries(entries, { maxEntries = TARBALL_LIMITS.maxEntries, 
 		if (parts.some((p) => p.toLowerCase() === '.git')) { bad('.git を含む名前'); continue; }
 		if (e.type === 'd') continue;
 		if (e.type !== '-') { bad(`通常のファイルではない（種類 ${e.type}）`); continue; }
+		if (!Number.isFinite(e.size) || e.size < 0) { bad('大きさを読めない'); continue; }
 		const folded = name.normalize('NFC').toLowerCase();
 		if (seen.has(folded)) { bad(seen.get(folded) === name ? '同じ名前が 2 回ある' : '大文字小文字だけ違う名前がある'); continue; }
 		seen.set(folded, name);
-		totalBytes += Number.isFinite(e.size) ? e.size : 0;
+		totalBytes += e.size;
 		files.push(name);
 	}
 	if (totalBytes > maxUnpackedBytes) problems.push(`展開したときの大きさが大きすぎる（${Math.round(totalBytes / 1024 / 1024)}MB）`);
@@ -147,18 +150,20 @@ export async function downloadTarball(url, dest, { maxBytes = TARBALL_LIMITS.max
 	const declared = Number(res.headers.get('content-length') ?? NaN);
 	if (Number.isFinite(declared) && declared > maxBytes) throw new Error(`tarball が大きすぎる（${Math.round(declared / 1024 / 1024)}MB）`);
 	const hash = createHash('sha256');
-	const out = createWriteStream(dest, { flags: 'wx' });
 	let bytes = 0;
-	try {
-		for await (const chunk of res.body) {
-			bytes += chunk.length;
-			if (bytes > maxBytes) throw new Error(`tarball が大きすぎる（${Math.round(maxBytes / 1024 / 1024)}MB を超えた）`);
-			hash.update(chunk);
-			if (!out.write(chunk)) await new Promise((r) => out.once('drain', r));
-		}
-	} finally {
-		await new Promise((r) => out.end(r));
-	}
+	// pipeline: 書き込みの失敗（ディスクの空き不足など）も例外として返す
+	await pipeline(
+		Readable.from(res.body),
+		async function* (src) {
+			for await (const chunk of src) {
+				bytes += chunk.length;
+				if (bytes > maxBytes) throw new Error(`tarball が大きすぎる（${Math.round(maxBytes / 1024 / 1024)}MB を超えた）`);
+				hash.update(chunk);
+				yield chunk;
+			}
+		},
+		createWriteStream(dest, { flags: 'wx' }),
+	);
 	return { bytes, sha256: hash.digest('hex') };
 }
 
@@ -166,7 +171,8 @@ export async function downloadTarball(url, dest, { maxBytes = TARBALL_LIMITS.max
 export function listTarball(file) {
 	const env = { LC_ALL: 'C', LANG: 'C' };
 	const names = run('tar', ['-tzf', file], { env, timeoutMs: 5 * 60_000 });
-	const verbose = run('tar', ['-tvzf', file], { env, timeoutMs: 5 * 60_000 });
+	// --numeric-owner: 所有者の名前に空白を入れて、大きさの欄をずらされないようにする
+	const verbose = run('tar', ['--numeric-owner', '-tvzf', file], { env, timeoutMs: 5 * 60_000 });
 	if (!names.ok || !verbose.ok) return { ok: false, error: `tarball の一覧を読めない（${(names.stderr || verbose.stderr).trim().split('\n')[0] ?? ''}）` };
 	const n = names.stdout.split('\n').filter((l) => l !== '');
 	const v = verbose.stdout.split('\n').filter((l) => l !== '');

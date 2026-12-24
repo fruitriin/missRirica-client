@@ -34,6 +34,7 @@ test('tar の名前の確かめ: 絶対パス・..・.git・リンク・大文�
 	}
 	assert.equal(checkEntries([{ name: 'README.md', type: '-', size: 1 }, { name: 'readme.md', type: '-', size: 1 }]).ok, false, '大文字小文字だけ違う');
 	assert.equal(checkEntries([{ name: 'a', type: '-', size: 10 }], { maxUnpackedBytes: 5 }).ok, false, '大きすぎる');
+	assert.equal(checkEntries([{ name: 'a', type: '-', size: NaN }]).ok, false, '大きさを読めない（コードレビュー M8）');
 	assert.equal(checkEntries([{ name: 'a', type: '-', size: 1 }, { name: 'b', type: '-', size: 1 }], { maxEntries: 1 }).ok, false, '件数');
 });
 

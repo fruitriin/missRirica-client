@@ -253,6 +253,7 @@ async function writeReview(misskey, state, target, { sha, trust, source }) {
 	const file = join(logsDir(state.runId), `review-${target.flavor}.md`);
 	mkdirSync(logsDir(state.runId), { recursive: true });
 	writeFileSync(file, formatReview(review, { flavor: target.flavor, runId: state.runId, targetVersion: target.targetVersion, baselines: trust.baselines, source }));
+	writeFileSync(join(logsDir(state.runId), `review-${target.flavor}.diff`), review.fullDiff ?? '');
 	const added = review.lockfiles.reduce((n, l) => n + l.added.length, 0);
 	return {
 		file,
@@ -348,6 +349,11 @@ export async function build(state) {
 		const forkSource = info.kind !== 'upstream-tag';
 		if (forkSource) {
 			const trust = buildTrust(misskey, current, target, baseSha, { upstreamRef: trustUpstream });
+			const rejected = (current.rejectedReviews ?? []).find((r) => r.flavor === flavor && r.commit === baseSha);
+			if (!trust.ok && trust.reviewable && rejected != null) {
+				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `前に確認の段で止めた commit（${rejected.date}、${safeText(rejected.reason, 200)}）。オーナーが中身を読むまで作らない` });
+				continue;
+			}
 			if (!trust.ok && trust.reviewable) {
 				const review = await writeReview(misskey, current, target, { sha: baseSha, trust, source: sourceNote ?? `${base}（${baseSha.slice(0, 10)}）` });
 				log(current, `build: ${flavor} は確認の段へ（${review.summary}。${review.file}）`);
@@ -374,7 +380,7 @@ export async function build(state) {
 		if (integ.status === 3) {
 			const { files } = conflictState(misskey);
 			log(current, `build: ${flavor} の統合で衝突（${files.join(', ')}）`);
-			return { ...patchTarget(current, target.id, { status: 'conflict', conflict: { step: 'integrate', files, log: logPath } }), phase: 'awaiting-conflict', halt: `${flavor} の統合で衝突` };
+			return { ...patchTarget(current, target.id, { status: 'conflict', conflict: { step: 'integrate', files, log: logPath } }), phase: 'awaiting-conflict', haltedAt: new Date().toISOString(), halt: `${flavor} の統合で衝突` };
 		}
 		if (integ.status !== 0) {
 			current = patchTarget(current, target.id, { status: 'failed', note: `統合に失敗（終了コード ${integ.status}）`, logTail: tailOf(logPath, 15) });
@@ -391,7 +397,7 @@ export async function build(state) {
 		const replay = replayHandFixes(misskey, fixes);
 		if (!replay.ok && replay.conflict) {
 			log(current, `build: ${flavor} の手直し ${replay.commit.sha.slice(0, 10)} の積み直しで衝突`);
-			return { ...patchTarget(current, target.id, { status: 'conflict', conflict: { step: 'handfix', commit: replay.commit, files: replay.files, log: logPath } }), phase: 'awaiting-conflict', halt: `${flavor} の手直しの積み直しで衝突` };
+			return { ...patchTarget(current, target.id, { status: 'conflict', conflict: { step: 'handfix', commit: replay.commit, files: replay.files, log: logPath } }), phase: 'awaiting-conflict', haltedAt: new Date().toISOString(), halt: `${flavor} の手直しの積み直しで衝突` };
 		}
 		if (!replay.ok) {
 			current = patchTarget(current, target.id, { status: 'failed', note: replay.error });
@@ -436,7 +442,7 @@ export async function build(state) {
 	const waiting = current.targets.filter((t) => t.status === 'needs-review');
 	if (waiting.length > 0) {
 		// 確認の段: Claude が review の要点を読み、run.mjs review <flavor> --approve|--reject で判断してから run.mjs continue で続ける
-		return { ...current, phase: 'awaiting-review', halt: `確認の段（review）で ${waiting.map((t) => t.flavor).join('・')} の判断を待っている` };
+		return { ...current, phase: 'awaiting-review', haltedAt: new Date().toISOString(), halt: `確認の段（review）で ${waiting.map((t) => t.flavor).join('・')} の判断を待っている` };
 	}
 	return current;
 }
@@ -595,12 +601,13 @@ export async function verify(state) {
 
 /**
  * 確認の段で通した記録（reviewed-bases.json に足す op）のうち、2.0 にコミットするもの（純関数）。
- * 控えから作る variant の commit は fork へ push するまで手元にしか無いので、配れなかったときは記録しない（次の実行でまた review する）
+ * ビルドまで進んだものだけを記録する（ビルドの失敗・visitor の NG で配れなかったものは、次の実行でまた review する。
+ * 控えから作る variant の commit は fork へ push するまで手元にしか無いので、なおさら記録しない）
  */
 export function keptReviewOps(state) {
 	return (state.reviewOps ?? []).filter((o) => {
 		const t = (state.targets ?? []).find((x) => x.flavor === o.value?.flavor);
-		return t?.snapshot == null || ['built', 'verified', 'pushed'].includes(t.status);
+		return t != null && ['built', 'verified', 'pushed'].includes(t.status);
 	});
 }
 

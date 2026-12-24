@@ -119,3 +119,14 @@ Plan 0010 で、版の不一致から OTA までを `node script/variant-watch/r
 - 持ち越しは run でしか更新されない。手で作って配った（type4ny の 2.0.6+ota.2.5）あとも、次の run までは持ち越しに残り、報告や status に出続ける。
   次の run は catalog と版が揃っていれば F（記録だけ）に分類して外す。`status` は `/check` の production と照らして「手で配った」と出す
 
+
+## 確認の段は読めないものを止める（2026-12-25 のコードレビュー）
+
+最初の実装は、行単位の正規表現で lockfile・pnpm-workspace.yaml を読んでいて、レビューで「何も出ずに通る」経路が見つかった。直した要点:
+
+- YAML は `yaml` パッケージで読み、読めない・形が想定と違うものは止める（インデント 4 の lockfile、0 桁目の列 `- evil`、流れ形式 `[evil]`、ブロック形式の resolution を正規表現は読めなかった）
+- lockfile は、同じ `name@version` でも resolution 全体（integrity・tarball・repo・commit）を本家・前回と比べる。integrity だけ比べると、integrity を外して tarball の URL に差し替えたものが通る
+- git のパス一覧は `-z` で読む（`core.quotePath` の既定で、非 ASCII のパスが引用符付きになり正規表現に当たらない）。内容の差分は `--text --no-ext-diff --no-textconv` と `:(literal)` の pathspec で読む（NUL を 1 つ入れるとバイナリ扱いで差分が隠れる。`#` を含むファイル名を package.json の鍵の印と取り違えない）
+- package.json の scripts が実行するファイル（`node ./build.js`）と、設定ファイルが相対パスで読み込むファイル（1 段）も入口に数える（`trust.mjs` の executedFilesOf）。ltn 29309 では vite.config.ts が読む rollup のプラグインが入った
+- npm レジストリで確かめられなかった依存・git の失敗・差分の上限超えは、警告ではなく止める項目にする
+- `tar -tv` は `--numeric-owner` で読む（所有者の名前に空白を入れると大きさの欄がずれ、展開の大きさの上限をすり抜ける）

@@ -188,7 +188,7 @@ test('次の手: 止める項目のある review はオーナーへ、失敗は�
 	assert.match(nextActionFor({ flavor: 'x', status: 'needs-confirmation', note: 'base がタグ' }), /base がタグ/);
 });
 
-test('確認の段で通した記録: 控えの variant は配れたときだけ 2.0 にコミットする（push していない commit を記録しない）', () => {
+test('確認の段で通した記録: ビルドまで進んだものだけ 2.0 にコミットする（失敗したもの・push していない控えの commit を記録しない）', () => {
 	const op = (flavor) => ({ file: 'script/variant-watch/reviewed-bases.json', path: ['entries'], key: 'commit', value: { flavor, commit: 'a'.repeat(40) } });
 	const state = {
 		reviewOps: [op('ltn'), op('hanami'), op('type4ny')],
@@ -198,5 +198,5 @@ test('確認の段で通した記録: 控えの variant は配れたときだけ
 			{ flavor: 'type4ny', snapshot: { from: 'tree' }, status: 'pushed' },
 		],
 	};
-	assert.deepEqual(keptReviewOps(state).map((o) => o.value.flavor), ['hanami', 'type4ny']);
+	assert.deepEqual(keptReviewOps(state).map((o) => o.value.flavor), ['type4ny']);
 });
