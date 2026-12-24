@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.2.1"
+			"2.0.6+ota.2.2"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -172,6 +172,10 @@
 				"version": "2026.12.0-ririca.0",
 				"part": "a2c101e9cdf96697bbd200b32543290c94690a08667add3a3ae3649c8c2bb1eb"
 			},
+			"ug4v": {
+				"version": "2026.12.0-ug4v-ririca.0",
+				"part": "040963d66a0540e1a3aaac8de28defc342b9f2e42fbca915ce622ac00ca4d282"
+			},
 			"voskey": {
 				"version": "2026.12.0-voskey-ririca.0",
 				"part": "af06d61ae41766eed6161f23d9f6195521ffe2141e1f58f58c7bff6b4fbff31b"
@@ -187,6 +191,19 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-24",
+			"versions": [
+				"2.0.6+ota.2.2"
+			],
+			"changes": [
+				{
+					"variant": "ug4v",
+					"change": "added",
+					"to": "2026.12.0-ug4v-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-23",
 			"versions": [
