@@ -13,6 +13,7 @@
 //
 // 「止める項目」（blockers）が 1 つでもあれば、Claude は通せない（run.mjs review --approve が断る）。オーナーへ報告して止まる。
 // 「確かめる項目」（warnings）は、Claude が中身を読んで判断する
+import { posix } from 'node:path';
 import { git, runBuffer } from './proc.mjs';
 import { safeText } from './text.mjs';
 
@@ -39,7 +40,7 @@ const BLOCK_PATTERNS = [
 
 /** 足された行で確かめるパターン（呼ばれ方と使い道を Claude が読む） */
 const WARN_PATTERNS = [
-	{ re: /\b(?:child_process|execSync|execFileSync|spawnSync|spawn|exec)\s*\(/, why: 'コマンドの実行' },
+	{ re: /\b(?:child_process|execSync|execFileSync|spawnSync|spawn|exec|execa|execaSync|execaCommand|execaNode)\s*[(`]|\$`/, why: 'コマンドの実行' },
 	{ re: /\bfetch\s*\(|\bhttps?\.(?:get|request)\s*\(|\baxios\b|\bnode-fetch\b|\bundici\b|\bXMLHttpRequest\b|\bWebSocket\s*\(/, why: '通信' },
 	{ re: /https?:\/\/(?!(?:github\.com\/misskey-dev|misskey-hub\.net|www\.w3\.org|json-schema\.org|localhost|127\.0\.0\.1))[^\s'"`)]+/, why: 'URL' },
 	{ re: /process\.env\.[A-Z0-9_]*(?:TOKEN|SECRET|KEY|PASSWORD|PASS|CREDENTIAL)/, why: '秘密らしい環境変数の読み出し' },
@@ -75,7 +76,7 @@ export function parsePnpmLockPackages(text) {
 			continue;
 		}
 		if (!inPackages) continue;
-		const key = /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s'"][^:]*?)):\s*$/.exec(line);
+		const key = /^ {2}(?:'([^']+)'|"([^"]+)"|([^\s'"].*?)):\s*$/.exec(line);
 		if (key != null) {
 			current = key[1] ?? key[2] ?? key[3];
 			out.set(current, { raw: '' });
@@ -283,6 +284,32 @@ export function compareScripts(upstreamScripts, nextScripts, baselineScripts = [
 	return { lifecycle, changed, removed };
 }
 
+/**
+ * scripts の値から、実行しているリポジトリの中のファイル（node ./build.js など）を拾う（純関数）。パスは package.json の場所からの相対で解く
+ * @returns {string[]} リポジトリのルートからのパス
+ */
+export function referencedScriptFiles(packageJsonPath, value) {
+	const dir = posix.dirname(packageJsonPath);
+	const out = [];
+	const re = /(?:^|[\s;&|(])(?:node|tsx|ts-node|bun|sh|bash|zsh|python3?)\s+(?:-{1,2}[\w-]+(?:=\S+)?\s+)*((?:\.{0,2}\/)?[\w@./-]+\.(?:[cm]?[jt]s|sh|py))(?=$|[\s;&|)])/g;
+	for (const m of String(value ?? '').matchAll(re)) {
+		const p = posix.normalize(posix.join(dir === '.' ? '' : dir, m[1]));
+		if (!p.startsWith('..') && !p.startsWith('/')) out.push(p);
+	}
+	return [...new Set(out)];
+}
+
+/** markdown に載せる値（制御文字・バッククォートを除く。@ は残す）。純関数 */
+function md(value, max = 200) {
+	let out = '';
+	for (const ch of String(value ?? '')) {
+		const cp = ch.codePointAt(0);
+		out += cp <= 0x1f || (cp >= 0x7f && cp <= 0x9f) || (cp >= 0x200b && cp <= 0x200f) || (cp >= 0x202a && cp <= 0x202e) || (cp >= 0x2066 && cp <= 0x2069) || ch === '`' ? ' ' : ch;
+	}
+	out = out.replace(/\s+/g, ' ').trim();
+	return out.length > max ? `${out.slice(0, max - 1)}…` : out;
+}
+
 // ---------------------------------------------------------------- git を読む
 
 function show(dir, sha, path) {
@@ -340,6 +367,21 @@ export function buildReview(dir, { sha, mergeBase, items, baselines = [] }) {
 	const allowed = new Set([...nextWs.allowed, ...packageBuildAllowlist(rootPkg)]);
 
 	const paths = [...new Set(items.map((i) => i.path.replace(/#.*$/, '')))];
+	const referenced = new Set();
+	/** ファイルの差分を載せて、足された行を調べる */
+	const reviewFile = (path, why = null) => {
+		const d = git(dir, ['diff', '--no-renames', '--no-color', mergeBase, sha, '--', path]);
+		const diffText = d.ok ? d.stdout : '';
+		if (diffText.trim() === '') return null;
+		const lines = diffText.split('\n');
+		const shown = lines.slice(0, Math.max(0, Math.min(REVIEW_LIMITS.diffLinesPerFile, budget)));
+		budget -= shown.length;
+		files.push({ path, why, diff: shown.join('\n'), truncated: shown.length < lines.length, totalLines: lines.length });
+		const scan = scanAddedLines(diffText);
+		for (const b of scan.blockers) block(path, `${b.why}: ${b.line}`);
+		for (const w of scan.warnings) warn(path, `${w.why}: ${w.line}`);
+		return { diffText, lines };
+	};
 	for (const path of paths) {
 		const keys = items.filter((i) => i.path.startsWith(`${path}#`)).map((i) => i.path.slice(path.length + 1));
 		if (/(^|\/)package\.json$/.test(path)) {
@@ -351,6 +393,7 @@ export function buildReview(dir, { sha, mergeBase, items, baselines = [] }) {
 				const s = compareScripts(up.scripts, next.scripts, bases.map((b) => b.scripts));
 				entry.scripts = s;
 				for (const l of s.lifecycle) block(`${path} の scripts.${l.name}`, `install のときに動くスクリプト（${l.name}）を${l.upstream == null ? '足した' : '変えた'}: ${safeText(l.value, 200)}`);
+				for (const c of [...s.lifecycle, ...s.changed]) for (const f of referencedScriptFiles(path, c.value)) referenced.add(f);
 				for (const c of s.changed) {
 					const scan = scanAddedLines(`+${c.value}`);
 					for (const b of scan.blockers) block(`${path} の scripts.${c.name}`, `${b.why}: ${b.line}`);
@@ -401,12 +444,8 @@ export function buildReview(dir, { sha, mergeBase, items, baselines = [] }) {
 			continue;
 		}
 		// ほかのファイル（pnpm-workspace.yaml・.npmrc・.pnpmfile・scripts/・*.config.*・patches/）は差分を載せて調べる
-		const d = git(dir, ['diff', '--no-renames', '--no-color', mergeBase, sha, '--', path]);
-		const diffText = d.ok ? d.stdout : '';
-		const lines = diffText.split('\n');
-		const shown = lines.slice(0, Math.max(0, Math.min(REVIEW_LIMITS.diffLinesPerFile, budget)));
-		budget -= shown.length;
-		files.push({ path, diff: shown.join('\n'), truncated: shown.length < lines.length, totalLines: lines.length });
+		const f = reviewFile(path) ?? { diffText: '', lines: [] };
+		const lines = f.lines;
 		if (/(^|\/)\.pnpmfile\.c?js$/.test(path)) block(path, 'install のときに動くフック（.pnpmfile）を足した・変えた');
 		if (/(^|\/)\.npmrc$/.test(path)) {
 			for (const l of lines.filter((x) => x.startsWith('+') && !x.startsWith('+++'))) {
@@ -423,9 +462,11 @@ export function buildReview(dir, { sha, mergeBase, items, baselines = [] }) {
 			}
 		}
 		if (/(^|\/)\.gitmodules$/.test(path)) warn(path, 'submodule の取得元が変わった（ビルドでは submodule を取らないが、URL を確かめる）');
-		const scan = scanAddedLines(diffText);
-		for (const b of scan.blockers) block(path, `${b.why}: ${b.line}`);
-		for (const w of scan.warnings) warn(path, `${w.why}: ${w.line}`);
+	}
+	// package.json の scripts が実行するファイル（node ./build.js など）は、ビルドの入口の正規表現に当たらなくても差分を載せる
+	for (const path of referenced) {
+		if (paths.includes(path)) continue;
+		reviewFile(path, 'package.json の scripts が実行するファイル');
 	}
 
 	const bins = findBinaries(dir, { mergeBase, sha, baselines });
@@ -497,11 +538,11 @@ export async function checkRegistry(review, { fetchImpl = fetch, timeoutMs = 15_
 /** review の要点の markdown（logs/<runId>/review-<flavor>.md）。純関数 */
 export function formatReview(review, { flavor, runId, targetVersion, baselines = [], source = null }) {
 	const L = [];
-	L.push(`# review: ${flavor}（${safeText(targetVersion, 80)}）`);
+	L.push(`# review: ${flavor}（${md(targetVersion, 80)}）`);
 	L.push('');
 	L.push(`- 実行: ${runId}`);
 	L.push(`- 見る commit: ${review.sha}（本家との共通の祖先 ${review.mergeBase}）`);
-	if (source != null) L.push(`- ソース: ${safeText(source, 300)}`);
+	if (source != null) L.push(`- ソース: ${md(source, 300)}`);
 	L.push(`- 比べた基準: ${baselines.length === 0 ? 'なし（新しい fork。本家との差分を全部見る）' : baselines.map((b) => `${b.label} ${b.sha.slice(0, 10)}`).join('、')}`);
 	L.push(`- 止める項目 ${review.blockers.length} 件・確かめる項目 ${review.warnings.length} 件`);
 	L.push('');
@@ -510,10 +551,10 @@ export function formatReview(review, { flavor, runId, targetVersion, baselines =
 	else L.push(`通すなら: \`node script/variant-watch/run.mjs review ${flavor} --approve --reason "<何を読んで、なぜ問題ないか>"\`／止めるなら \`--reject --reason "<理由>"\``);
 	L.push('');
 	L.push('## 止める項目');
-	L.push(...(review.blockers.length === 0 ? ['（なし）'] : review.blockers.map((b) => `- ${safeText(b.where, 200)}: ${safeText(b.why, 400)}`)));
+	L.push(...(review.blockers.length === 0 ? ['（なし）'] : review.blockers.map((b) => `- ${md(b.where, 200)}: ${md(b.why, 400)}`)));
 	L.push('');
 	L.push('## 確かめる項目');
-	L.push(...(review.warnings.length === 0 ? ['（なし）'] : review.warnings.slice(0, 200).map((w) => `- ${safeText(w.where, 200)}: ${safeText(w.why, 400)}`)));
+	L.push(...(review.warnings.length === 0 ? ['（なし）'] : review.warnings.slice(0, 200).map((w) => `- ${md(w.where, 200)}: ${md(w.why, 400)}`)));
 	if (review.warnings.length > 200) L.push(`- ほか ${review.warnings.length - 200} 件`);
 	for (const l of review.lockfiles) {
 		L.push('');
@@ -524,26 +565,26 @@ export function formatReview(review, { flavor, runId, targetVersion, baselines =
 		const describe = (a) => {
 			const r = reg.get(a.key);
 			const check = r == null ? '' : r.found === false ? '、npm に無い' : r.found == null ? '、npm で確かめられない' : `、integrity ${r.integrityMatches === false ? '不一致' : r.integrityMatches ? '一致' : '—'}${r.install.length > 0 ? `、install スクリプト ${r.install.join('・')}` : ''}${r.license ? `、${safeText(r.license, 40)}` : ''}`;
-			const src = a.source.type === 'registry' ? 'npm' : `${a.source.type}: ${safeText(a.source.where, 160)}`;
-			return `- ${safeText(a.name, 100)} ${safeText(a.version, 60)}${a.previousVersions.length > 0 ? `（本家・前回は ${a.previousVersions.slice(-3).map((v) => safeText(v, 40)).join('・')}）` : ''}（${src}${check}）`;
+			const src = a.source.type === 'registry' ? 'npm' : `${a.source.type}: ${md(a.source.where, 160)}`;
+			return `- ${md(a.name, 100)} ${md(a.version, 60)}${a.previousVersions.length > 0 ? `（本家・前回は ${a.previousVersions.slice(-3).map((v) => md(v, 40)).join('・')}）` : ''}（${src}${check}）`;
 		};
 		L.push(`- 新しい依存 ${fresh.length} 件・版上げ ${bumps.length} 件・本家から消えた ${l.removed.length} 件・integrity が違う ${l.integrityChanged.length} 件`);
 		if (fresh.length > 0) L.push('', '### 新しい依存', ...fresh.slice(0, 150).map(describe));
 		if (bumps.length > 0) L.push('', '### 版上げ', ...bumps.slice(0, 150).map(describe));
-		if (l.removed.length > 0) L.push('', '### 本家から消えた（fork が外した）', `- ${l.removed.slice(0, 60).map((k) => safeText(k, 80)).join('、')}${l.removed.length > 60 ? ` ほか ${l.removed.length - 60} 件` : ''}`);
+		if (l.removed.length > 0) L.push('', '### 本家から消えた（fork が外した）', `- ${l.removed.slice(0, 60).map((k) => md(k, 80)).join('、')}${l.removed.length > 60 ? ` ほか ${l.removed.length - 60} 件` : ''}`);
 	}
 	for (const p of review.packages) {
 		L.push('');
 		L.push(`## ${p.path}（${p.keys.join('・')}）`);
 		if (p.scripts != null) {
-			for (const s of [...p.scripts.lifecycle, ...p.scripts.changed]) L.push(`- scripts.${s.name}: \`${safeText(s.value, 300)}\`${s.upstream != null ? `（本家: \`${safeText(s.upstream, 200)}\`）` : '（本家に無い）'}`);
+			for (const s of [...p.scripts.lifecycle, ...p.scripts.changed]) L.push(`- scripts.${md(s.name, 60)}: \`${md(s.value, 300)}\`${s.upstream != null ? `（本家: \`${md(s.upstream, 200)}\`）` : '（本家に無い）'}`);
 			if (p.scripts.removed.length > 0) L.push(`- 本家から消した scripts: ${p.scripts.removed.join('、')}`);
 		}
-		for (const d of p.deps.slice(0, 100)) L.push(`- ${d.key}.${safeText(d.name, 100)}: ${d.spec == null ? '消した' : `\`${safeText(d.spec, 200)}\``}${d.upstream != null ? `（本家: \`${safeText(d.upstream, 120)}\`）` : ''}`);
+		for (const d of p.deps.slice(0, 100)) L.push(`- ${d.key}.${md(d.name, 100)}: ${d.spec == null ? '消した' : `\`${md(d.spec, 200)}\``}${d.upstream != null ? `（本家: \`${md(d.upstream, 120)}\`）` : ''}`);
 	}
 	for (const f of review.files) {
 		L.push('');
-		L.push(`## ${f.path}${f.truncated ? `（差分 ${f.totalLines} 行のうち先頭だけ）` : ''}`);
+		L.push(`## ${md(f.path, 200)}${f.why != null ? `（${f.why}）` : ''}${f.truncated ? `（差分 ${f.totalLines} 行のうち先頭だけ）` : ''}`);
 		L.push('');
 		const fence = '`'.repeat(Math.max(3, ...[...f.diff.matchAll(/`+/g)].map((m) => m[0].length + 1)));
 		L.push(`${fence}diff`);

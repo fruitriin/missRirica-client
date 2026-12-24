@@ -36,8 +36,9 @@ fork のソースの在りかは、サーバー自身が公開している。次
   中のスクリプトは直接実行しない（ビルドはいつもどおり misskey/ submodule の中で行う）
 - fork に、本家の近いタグを親にして tarball の中身を 1 コミット載せた `base-<flavor>` を作り（.git・node_modules・built などの生成物は除く）、
   それを `--base` にして 2. の統合に進む
-- 版が上がるたびに tarball を取り直して `base-<flavor>` を作り直す。`script/build-all-flavors.sh` の fetch の流れには乗らないので、
-  `script/flavors.json` の注記に取得元の URL の形と作り直しの手順を書く
+- 版が上がるたびの `base-<flavor>` の作り直しは、`script/flavors.json` に `"snapshot": { "from": "tarball", "host": "<サーバー>" }` を書けば variant-watch が行う
+  （2026-12-25 から。tarball の中身の確かめ・親のタグの選び方・確認の段は variant-watch スキルの「控えから作る variant」）。
+  `script/build-all-flavors.sh` の fetch の流れには乗らない
 
 ### 1. リモート追加と形式確認（misskey submodule 内）
 

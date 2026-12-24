@@ -7,8 +7,11 @@ description: Sentry の版の不一致（[版の不一致] 同梱されていな
 
 `node script/variant-watch/run.mjs` が、版の不一致の収集 → 分類 → 統合とビルド → 確かめ → fork への push → 2.0 へのコミット →
 OTA（各プラットフォームの最新のストアの版向け、production）→ `/check` での確認 → 報告までを進める。
-Claude の仕事は、スクリプトを実行し、**統合の衝突を解くこと**と、**報告を読んでオーナーに伝えること**の 2 つだけである。
-オーナーの方針で、下の「確認が必要なもの」以外は確認なしで production まで出す。
+Claude の仕事は、スクリプトを実行し、**確認の段（review）で依存・ビルドの入口の変更を読んで判断すること**、**統合の衝突を解くこと**、
+**報告を読んでオーナーに伝えること**の 3 つである。
+オーナーの方針で、13:00 の実行で見つけた新しい版は、その実行の中で production の OTA まで出しきるのが既定である（オーナーが見ていない実行でも同じ）。
+止めてオーナーに渡すのは、確認の段の「止める項目」に当たったものと、下の「確認が必要なもの」だけである。
+「確認が必要なことが分かった、確認はしていない」で止めない。確認できるところまでは Claude が進め、問題があれば止め、無ければ進める。
 
 ## 実行する
 
@@ -20,9 +23,11 @@ Claude の仕事は、スクリプトを実行し、**統合の衝突を解く�
    - **1**: 失敗。報告の「止まった」「失敗」の行を読み、原因をオーナーに伝える。push より前の失敗は作業場所が戻っている。push の後の失敗は、次の `run` が続きから進める
    - **2**: 鍵が取られている（ほかの実行・対話のセッションが作業中）。持ち主を `status` で確かめて伝える。12 時間を超えていたら放置された作業の可能性がある
    - **3**: 統合の衝突。下の「衝突を解く」へ
+   - **5**: 確認の段の判断待ち。下の「確認の段（review）」へ。判断を終えたら `continue` を background で実行し、また終了コードで分ける
 
 試すだけなら `run --dry-run`（版の不一致を拾って分類し、作るものを決めるところまで。外には何も出さない）。
 1 本だけ作って確かめるなら `run --dry-run --try-build <flavor>`（成果物は `frontends.bak/vw-<runId>/` に置き、本体の `frontends/` には入れず、終わったら消す）。
+試しの実行でも確認の段は同じように止まる（終了コード 5）。`review` と `continue` で続けられ、通した記録は試しの実行の state にだけ残る（2.0 にはコミットしない）。
 前の本番の実行の続き（衝突の解決待ち・push 後の再開・配信待ち）が残っているときは、試しの実行は作業場所を戻さないよう**終了コード 2 で断られる**。`status` で確かめてから本番の `run`・`continue`・`skip` で片付ける。
 
 ## コマンドと指定
@@ -31,7 +36,8 @@ Claude の仕事は、スクリプトを実行し、**統合の衝突を解く�
 |---|---|
 | `run` | いつもの実行（preflight → 鍵 → 前の実行の再開か巻き戻し → collect … report） |
 | `run --dry-run [--try-build <flavor>]` | 試しの実行（上の段落） |
-| `continue` | 衝突を解いたあとに続ける。衝突の印（`<<<<<<<`）が残っていれば何もせず終了コード 3 |
+| `continue` | 衝突を解いたあと・確認の段の判断を終えたあとに続ける。衝突の印（`<<<<<<<`）が残っていれば何もせず終了コード 3、判断待ちが残っていれば終了コード 5 |
+| `review [<flavor> --approve\|--reject --reason <理由>]` | 確認の段の判断待ちの一覧を出す・判断を記録する（下の「確認の段（review）」） |
 | `skip <flavor> --reason <理由>` | 衝突した variant を見送って続ける |
 | `abort` | 実行を取りやめて作業場所を戻す。fork への push の後は取りやめない（`run` で続きから進める） |
 | `status` | 鍵・段・作るもの・持ち越し（見送り・確認待ち・失敗・次の実行へ）の状態を出す |
@@ -43,7 +49,7 @@ Claude の仕事は、スクリプトを実行し、**統合の衝突を解く�
 - `--max-builds <n>`: 1 回で作る variant の数の上限（既定は上限なし）
 - `--since <7d|ISO の日時>`: この時刻以降に届いた版の不一致を読む（既定は前回の実行の時刻。初回は 7 日前）
 - `--no-slack`: Slack に送らない（報告は標準出力と `reports/` に残る）
-- `--worktree <dir>`: 作業場所の worktree（既定 `../missRirica-client-wt-variant-watch`）
+- `--worktree <dir>`: 作業場所の worktree（既定 `../missRirica-client-wt-variant-watch`。ほかの場所を指定すると、ブランチは `variant-watch-<場所の名前>` になり、定時の実行の `variant-watch` とぶつからない）
 
 1 回の実行の上限は時間だけで、3 時間までである（2026-12-20 から。それまでは 4 本までの上限もあった）。その日に更新が入ったフォークは報告の多い順に全部作り、1 回の OTA にまとめて配る。3 時間を超えたら、そのあとのものは作り始めずに「次の実行へ」として次の日に回し、完成しているものだけを配る。ビルドは実測で 1 本 1〜5 分なので、ふつうは全部入る。
 
@@ -68,15 +74,70 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 その手直しを旧統合ブランチから外し（`git -C misskey push --force-with-lease=refs/heads/ririca-main-<flavor>:<今の位置> origin <その手直しの親>:refs/heads/ririca-main-<flavor>`。
 手直しが統合ブランチの先頭にあるとき）、この指定に置き換える。
 
+## 確認の段（review）（終了コード 5）
+
+依存・ビルドの入口（package.json の scripts と依存、pnpm-lock.yaml、pnpm-workspace.yaml、.npmrc、.pnpmfile、`*.config.*`、`scripts/`、`patches/`、.gitmodules）が
+本家（新しい fork）や前回の base（既知の variant）から増えた variant は、見送らずに確認の段で止まる。スクリプトが差分の要点を
+`~/.cache/missririca-variant-watch/logs/<runId>/review-<flavor>.md` に書き出す。要点の中身:
+
+- lockfile: 本家にも前回の base にも無い依存（名前・版・本家や前回の版・取得元）と、npm レジストリでの確かめ（`dist.integrity` が一致するか・install スクリプトの有無・ライセンス）。同じ名前と版で integrity が違うもの、本家から消えたもの
+- package.json: 足された・変わった scripts（ライフサイクルの scripts を分ける）と依存の指定。scripts が実行するファイル（`node ./build.js` など）の差分
+- pnpm-workspace.yaml・.npmrc・設定ファイル・`scripts/` の差分と、足された行のパターン（コマンドの実行・通信・URL・秘密らしい環境変数・ホームディレクトリ）
+- 足された・変わったバイナリ（ELF・Mach-O・PE・wasm の判定）
+- **止める項目**（下の表）と**確かめる項目**
+
+判断の手順:
+
+1. `review-<flavor>.md` を全部読む。**止める項目があれば通さない**（`--approve` もスクリプトが断る）。`--reject` で止め、報告で止める項目と読んだ箇所をオーナーに伝える
+2. 止める項目が無ければ、下の「通してよいもの」に当てはまるかを読んで決める。差分が途中で切れている（「差分 n 行のうち先頭だけ」）ときや、
+   frontend の新しい依存は、`git -C misskey show <commit>:<ファイル>`・`git -C misskey grep <名前> <commit> -- packages/frontend/src` で残りや使い道を読む
+3. 通すなら `node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"`（10 文字以上）。
+   通さないなら `--reject --reason "<理由>"`。どちらも、判断待ちが全部済んでから `continue` を background で実行する
+4. 通した commit は、配れたときに `script/variant-watch/reviewed-bases.json` に記録して 2.0 にコミットする（コミットのメッセージにも理由が入る）。
+   次の実行からは、この commit と同じ中身の項目は数えない（そこからの増分だけが確認の段に来る）
+
+| 止める項目（スクリプトが「止める項目」に出す。通さない） | 通してよいもの（中身を読んで問題が無ければ通す） |
+|---|---|
+| install のときに動く scripts（preinstall・install・postinstall・prepare など）の新設・変更 | lockfile の版上げ・npm の新しい依存で、integrity が npm レジストリと一致し、install スクリプトが無いか pnpm の許可に入っていないもの |
+| npm レジストリ以外から取る依存（git・URL・`github:`）で、前回の base に無い取得元。lockfile の知らない取得元 | 前回の base と同じリポジトリから取る依存の新しい版（hanami の検索の wasm など） |
+| pnpm の install スクリプトの許可（allowBuilds・onlyBuiltDependencies）への追加、`dangerouslyAllowAllBuilds`、.pnpmfile、.npmrc のレジストリ変更 | 本家の新しい版で入った依存・設定の追随、新しい workspace のパッケージの追加とそのビルドの scripts（esbuild・tsc・vite を実行するだけのもの） |
+| 同じ名前と版で integrity が変わった・npm レジストリと一致しない・npm レジストリに無い依存 | ビルドの設定（`*.config.*`）の external・alias・出力先の変更、clean・dev・lint 用の scripts の変更 |
+| 難読化（eval・`new Function`・長い base64・`\\x` の列・`String.fromCharCode` の連続・2000 文字を超える 1 行）、curl・wget・PowerShell でのダウンロード、URL からの import | 確かめる項目の通信・URL・コマンドの実行が、ビルドの道具（tsc・esbuild など）の実行や、ドキュメントの URL・本家のサーバーへの通信だけと読めたもの |
+| 足された・変わったネイティブのバイナリ（.node・.so・.dylib・.exe・wasm など） | 画像・フォント・音などの素材 |
+| 1 回で 150 件を超える npm の依存の追加 | |
+
+止める項目に当たったものでも、オーナーが中身を読んで通すと決めたときは、オーナーの指示で `script/variant-watch/reviewed-bases.json` の `entries` に
+`{ "flavor", "commit"（40 桁）, "date", "reason" }` を足して 2.0 に push する。次の `run` で、history.json の持ち越しから候補に戻る。
+
+止める項目に当たらなくても、次のときは通さない（`--reject`）。ビルドの時に動くコードが、ビルドに要らない通信・秘密（環境変数・ホームディレクトリ・認証情報の場所）の読み出し・リポジトリの外への書き込みをする。
+依存が何に使われているかを読んでも分からない。typosquatting らしい名前（よく知られたパッケージの 1 文字違い）。
+
+確認の段の判断は、オーナーの確認ではなく Claude が読んで決めるものである（CLAUDE.repo.md の「claude -p で作業が終わらなかったとき」でいう「オーナーの確認が要るもの」には当たらない）。
+定時の実行でも、判断して `continue` まで進める。`--reject` したもの・止める項目のあるものは、オーナーの確認が要るものとして報告して止まる。
+判断待ちのまま 12 時間たつと、次の `run` が作業場所を戻して最初からやり直す（もう一度確認の段に来る）。
+
+## 控えから作る variant（tarball・fork のツリー）
+
+ソースを tarball や、本家と履歴がつながらない fork のブランチでしか取れない variant は、`script/flavors.json` の `snapshot` で取得元を書く。
+build の段が base（`origin/base-<flavor>`）を作り直してから統合する。
+
+- `{ "from": "tarball", "host": "<サーバー>" }`（ltn）: `https://<host>/tarball/misskey-<版>.tar.gz` を取り、中身を確かめる（絶対パス・`..`・`.git`・リンク・
+  大文字小文字だけ違う名前・大きさを断る。`fluent-emojis/` は取り込まない）。本家の同じ年月のタグ（試験版を含む）と前の正式版のうち、差分の一番小さいものを親にして、
+  tarball の中身を重ねた 1 コミットを作る（packages/ の下で tarball に無いファイルは消す。`.github` など tarball に入らないものは本家のまま）。
+  版の不一致を出しているサーバーと `host` が同じときだけ取る。中身に想定外のものがあれば作らずに「確認が必要」で止まる
+- `{ "from": "tree", "remote": "<remote>", "branch": "<ブランチ>" }`（type4ny）: fork のブランチの先頭のツリーを、本家との共通の祖先の上に 1 コミットで載せる（fork の履歴は持ち込まない）
+- 作った base は確認の段を通る（前回の base との差分で、親が変わったぶんは本家の変更として数えない）。push の段で `origin/base-<flavor>` も更新する
+- 作ったコミットは、取得元の中身が同じなら作り直さない（前の base をそのまま使う）
+
 ## 確認が必要なもの（スクリプトが自動で見送るもの）
 
 報告に「確認が必要」と出たものは、オーナーに何をすれば進むかを伝える（Plan 0010 の「確認が必要なもの」と同じ一覧）。
 
 - 新しい fork で、ソースが見つからない・ソースが tarball だけ・版の接尾辞から判定の規則を作れない・variant の名前を決められない・ライセンスが AGPL と確かめられない
-- fork のソースが本家に対して、依存・ビルドの入口（package.json の scripts と依存、pnpm-lock.yaml、pnpm-workspace.yaml、.npmrc、`*.config.*`、`scripts/`、`patches/` など）を変えている（新しい fork）。
-  既知の variant では、前回のビルドの base（`origin/base-<flavor>`）からその変更が増えた
+- 確認の段で止める項目に当たった、または `--reject` した
 - fork のソースの frozen-lockfile の install が失敗した（`--dangerously-allow-all-builds` で入れ直さない）
-- base がタグや tarball の控え（`origin/base-<flavor>`）に固定されていて、新しい版の base を人が選ぶ必要がある
+- base がタグに固定されていて（`snapshot` の無い `origin/base-<flavor>` を含む）、新しい版の base を人が選ぶ必要がある
+- tarball の中身に想定外のもの（上の「控えから作る variant」）があった
 - 前の統合ブランチ（`origin/ririca-main-<flavor>`）に「Version updated to:」の印が無く、手直しを積み直せるか分からない
 - 判定の規則や本家のタグを足すと、ほかのサーバーの振り分け（近い版への落ち方を含む）が変わる
 - 既定の variant（`script/bundled-variants.json` の `default`）を変える必要がある（`default` が無いのに本家のタグを足す場合を含む）
@@ -84,18 +145,14 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 - fork への push が GitHub の push の保護に当たった、または作っているあいだに別の手で更新された（`--force-with-lease` が外れた）
 - 同じ variant が 3 回続けて見送りになった（報告に「n 回続けて見送り」と出る）
 
-### 確認が必要を外す（依存・ビルドの入口の変更）
+### 自動化が追いついていない（報告の先頭）
 
-「依存・ビルドの入口の変更が増えた」「fork が本家に対して依存・ビルドの入口を変えている」は、中身を人が確かめてから外す。
+版の不一致を初めて見てから 2 日（46 時間）以上配れていないものは、報告の先頭に「【自動化が追いついていない】」として出る（Slack にも同じ報告が行く）。
+回数ではなく、初めて見た時刻（history.json の `firstSeenAt`）からの経過で数える。1 件ごとに、初めて見た日時・今の状態・次の手が出る。
 
-1. 報告に出た項目の差分を全部読む。既知の variant は `git -C misskey diff origin/base-<flavor> <新しい commit> -- <項目>`、新しい fork は本家のタグとの差分。
-   新しい commit は `git -C misskey fetch --no-tags <remote> <branch>` のあとの `refs/remotes/<flavor の base>`（`script/flavors.json`）。zsh では `"${sha}:<path>"` と波括弧で書く（`$sha:s…` が置換の修飾子になる）
-2. 見る観点: ビルド時に動くコード（`scripts/`・`*.config.*`・package.json の scripts）にネットワークへの送信・秘密の読み出し・リポジトリの外への書き込みが無いか。
-   足された・上がった依存は名前・版・入手元（npm レジストリ以外の git・tarball の URL でないか）、lockfile の integrity が `npm view <名前>@<版> dist.integrity` と一致するか、本家の同じ版の lockfile にもあるか。
-   frontend の依存は画面に入るので、何に使われているか（`git grep <名前> <commit> -- packages/frontend/src`）も見る。怪しければ外さずにオーナーへ報告する
-3. 問題が無ければ `script/variant-watch/reviewed-bases.json` の `entries` に `{ "flavor", "commit"（40 桁）, "date", "reason" }` を足す。
-   `lib/trust.mjs` は、この commit と同じ中身の項目を数えない（そこからの増分だけを数える）。fork がさらに入口を変えれば、また確認が必要になる。手元に無い commit（fork が履歴を書き換えた）は使われない
-4. `npm test`・`npm run lint` を通してコミットし、`git push origin 2.0`（variant-watch は origin/2.0 を土台にする）。次の `run` で、history.json の持ち越しから候補に戻る
+- 次の手に書かれたこと（review を読む・ログを読む・衝突を解く）を、その場で片付ける。片付けられないもの（オーナーの判断が要るもの）だけを報告で伝える
+- 同じ理由で何度も出るなら、スクリプトかスキルで自動にできないかを考え、Plan 0010 に書き足す
+- 手で作って配ったものは、次の `run` が版の一致を見て外す（それまでは `status` に「いまの production は … を配っている（手で配った）。次の run で外れる」と出る）
 
 次の 2 つは「配信待ち」として残り、次の `run` がその段からやり直す（毎回報告に出る）。
 
@@ -117,6 +174,7 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 | publish の途中 | 配れた native は記録済み。残りの native は、`/check` の production がもう予定の版なら配らずに進む |
 | publish の後 | check と報告・後始末だけ |
 | 配信待ち（シェルの更新・`/check` が NG） | publish か check からやり直す |
+| 確認の段の判断待ち（終了コード 5） | 12 時間までは判断待ちのまま終了コード 5 を返す。過ぎたら作業場所を戻して最初からやり直す |
 
 `node script/variant-watch/run.mjs status` で、鍵・段・作るものの状態を見られる。ログは `~/.cache/missririca-variant-watch/logs/<runId>/`。
 
