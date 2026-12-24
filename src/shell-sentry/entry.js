@@ -123,6 +123,11 @@ function foregroundState() {
 //     待ちの表示にして 30 秒後に読み直し、その間は送らない（boot-network.js の decideNetworkWait の 'server'）。
 //     読み直しても開けないときだけ、原因 server-down としてサーバー（host）ごとの warning で送る（reportBootError。どのサーバーが
 //     止まっていたかの記録）。beforeSend ではなく送る側（launcher.js）で止めている
+//   - 起動の失敗のうち、裏での起動が一時的な失敗（IndexedDB の切断・ビュー遷移の中断・空の reject・ホストの付かない Load failed）で
+//     止まっただけのもの（2026-12-25、MISSRIRICA-55・70・3S・52・83）。launcher.js が救済画面ではなく待ちの表示にし、前面に戻ったら
+//     一度だけ読み直す（boot-network.js の decideBootInterrupted）。読み直しても開けないときだけ報告する。
+//     あわせて、ネイティブの診断が端末のオフライン・TLS の失敗を記録した起動（MISSRIRICA-6P・8K。navigator.onLine は true）も
+//     通信できない起動として待ちにする（decideNetworkWait の 'native-offline'）。どちらも beforeSend ではなく送る側（launcher.js）で止めている
 //   - 前面に戻る・裏に回る瞬間（切り替えから 5 秒以内、または裏に回っている間）の、null・undefined での reject
 //     （2026-12-16、MISSRIRICA-5P・4N、オーナー了承済み。isEmptyRejectionAroundVisibilityChange）。iOS の WebKit が裏に回ったときに
 //     IndexedDB の接続を切り、Misskey 本体の idb-keyval が reject(tx.error = null) になる。画面は動き続け、MissRirica では直せない。
@@ -303,7 +308,8 @@ export function reportVersionMismatch({ serverVersion, host, variant, variantVer
  * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。
  * 原因の種類（cause: 'network' / 'cors' / 'server-down' / 'app-import' / 'other'）と variant の組で 1 issue にまとめる（boot-error.js）。
  * サーバーの停止（server-down）だけは、サーバー（host）ごとに warning でまとめる（MissRirica では直せない。2026-12-16、MISSRIRICA-6P）。
- * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗）、
+ * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗 / server: サーバーの 5xx /
+ * native-offline: ネイティブの診断で端末がオフライン・TLS の失敗〔2026-12-25〕）、
  * retried は「つながったら読み直す」の読み直しのあとの失敗か
  */
 export function reportBootError({ details, host, variant, variantVersion, cause, conditions = [], retried = false }) {

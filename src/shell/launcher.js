@@ -30,7 +30,7 @@ import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js
 import { CAPTCHA_GUIDE, describeSigninFailure, interpretLegacySignin, isSigninFlowMissing, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
-import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage } from './boot-network.js';
+import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideBootInterrupted, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNativeOfflineText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage, parseBootErrorCodes } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
 	STORAGE_FULL_RELOAD_KEY,
@@ -1188,13 +1188,25 @@ try {
 
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
 const bootFailures = [];
+// 同じ失敗の元の値（裏での起動の一時的な失敗かの判定に使う。boot-network.js の decideBootInterrupted）。
+// 記録しきれなかったら bootFailureOverflow を立てる（見ていない失敗があるので、一時的な失敗とはみなさない）
+const BOOT_FAILURE_REASONS_MAX = 20;
+const bootFailureReasons = [];
+let bootFailureOverflow = false;
+const noteBootFailureReason = (kind, reason) => {
+	if (bootFailureReasons.length < BOOT_FAILURE_REASONS_MAX) bootFailureReasons.push({ kind, reason });
+	else bootFailureOverflow = true;
+};
 const onBootRejection = (e) => {
 	noteBootStorageFull(e.reason);
+	noteBootFailureReason('promise', e.reason);
 	if (bootFailures.length < 6) bootFailures.push(`[promise] ${describeFailure(e.reason)}`);
 };
 const onBootError = (e) => {
 	noteBootStorageFull(e.error);
-	if (e.message == null || bootFailures.length >= 6) return;
+	if (e.message == null) return;
+	noteBootFailureReason('error', e.error ?? null);
+	if (bootFailures.length >= 6) return;
 	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
 };
 window.addEventListener('unhandledrejection', onBootRejection);
@@ -1499,11 +1511,29 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				showNetworkWait(instanceUrl, decision.reasons);
 				return;
 			}
+			// 裏での起動が一時的な失敗（IndexedDB の切断・ビュー遷移の中断・空の reject など）で止まっただけなら、
+			// 同じ待ちにして前面に戻ったら読み直す（救済画面・報告を出さず、この版を成功にする。boot-network.js の decideBootInterrupted）
+			const interrupted = decideBootInterrupted({
+				wasHidden,
+				retried,
+				failures: bootFailureReasons,
+				overflow: bootFailureOverflow,
+				screenCodes: parseBootErrorCodes(bootScreenText()),
+			});
+			if (interrupted.wait) {
+				showNetworkWait(instanceUrl, interrupted.reasons);
+				return;
+			}
 			showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditions: decision.reasons, retried, wasHidden });
 		}, 1500);
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
 	teardownBootErrorRescue = cleanup;
+}
+
+/** boot.js のエラーの表示（#errors の中の文字）。ERROR CODE の見立てと報告に使う */
+function bootScreenText() {
+	return [...document.querySelectorAll('#errors details code')].map((el) => el.textContent ?? '').join('\n');
 }
 
 /** 接続先の URL のホスト（診断の 1 行の「診断 <host>（ネイティブ）」と同じ形。解釈できなければ null） */
@@ -1576,12 +1606,12 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 	// 続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
 	(async () => {
 		await waitOriginProbes();
-		const screenText = [...document.querySelectorAll('#errors details code')]
-			.map((el) => el.textContent ?? '').join('\n');
+		const screenText = bootScreenText();
 		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
 			+ ` / サーバーの 5xx: ${probeResults.some((t) => isServerDownProbeText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
+			+ ` / 端末のオフライン・TLS の失敗（診断）: ${probeResults.some((t) => isNativeOfflineText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
 			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`
 			+ `\n${describeStorageFull({ quotaExceeded: bootQuotaExceeded, fallback: bootQuotaFallback ?? measureIdbFallbackKeys(localStorage), reloaded: afterStorageFullReload, dropped: fallbackWritesDropped })}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
