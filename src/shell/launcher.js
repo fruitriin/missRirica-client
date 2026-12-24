@@ -24,12 +24,13 @@ import { reselectAutoVariants, variantToSave } from './variant-reselect.js';
 import { autoSwitchKey, autoSwitchTried, clearPendingSwitchNotice, createSendingCounter, markAutoSwitch, onlyWaitingForSend, savePendingSwitchNotice, snapshotForSwitch, switchBlockers, takePendingSwitchNotice } from './variant-auto-switch.js';
 import { withParticle } from './ja-particle.js';
 import { shareHandoff } from './share-dialog.js';
+import { alertDialog, confirmDialog } from './dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, interpretLegacySignin, isSigninFlowMissing, securitySettingsUrl } from './signin-error.js';
 import { createShellUserAgent } from './user-agent.js';
 import { describeProbeResponse, nativeGetFailure, postJson } from './native-http.js';
-import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage } from './boot-network.js';
+import { SERVER_DOWN_RETRY_MS, allApiFailedByNetwork, canRetryNow, classifyBootError, decideBootInterrupted, decideNetworkWait, isCorsMissingProbeText, isDnsFailureText, isNativeOfflineText, isNetworkFetchError, isServerDownProbeText, networkWaitMessage, parseBootErrorCodes } from './boot-network.js';
 import { IDB_LOST_RELOAD_KEY, decideIdbLost, isIdbConnectionLost, readLastIdbReload } from './idb-lost.js';
 import {
 	STORAGE_FULL_RELOAD_KEY,
@@ -1187,13 +1188,25 @@ try {
 
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
 const bootFailures = [];
+// 同じ失敗の元の値（裏での起動の一時的な失敗かの判定に使う。boot-network.js の decideBootInterrupted）。
+// 記録しきれなかったら bootFailureOverflow を立てる（見ていない失敗があるので、一時的な失敗とはみなさない）
+const BOOT_FAILURE_REASONS_MAX = 20;
+const bootFailureReasons = [];
+let bootFailureOverflow = false;
+const noteBootFailureReason = (kind, reason) => {
+	if (bootFailureReasons.length < BOOT_FAILURE_REASONS_MAX) bootFailureReasons.push({ kind, reason });
+	else bootFailureOverflow = true;
+};
 const onBootRejection = (e) => {
 	noteBootStorageFull(e.reason);
+	noteBootFailureReason('promise', e.reason);
 	if (bootFailures.length < 6) bootFailures.push(`[promise] ${describeFailure(e.reason)}`);
 };
 const onBootError = (e) => {
 	noteBootStorageFull(e.error);
-	if (e.message == null || bootFailures.length >= 6) return;
+	if (e.message == null) return;
+	noteBootFailureReason('error', e.error ?? null);
+	if (bootFailures.length >= 6) return;
 	bootFailures.push(`[error] ${e.message} @ ${(e.filename ?? '').split('/').pop()}:${e.lineno ?? ''}:${e.colno ?? ''}\n${describeFailure(e.error)}`);
 };
 window.addEventListener('unhandledrejection', onBootRejection);
@@ -1315,7 +1328,7 @@ function isAppMounted() {
  * variant の画面が描画先（isAppMounted）に描かれたら confirmAppReady() を呼ぶ。
  * 12 秒たっても描かれないときは、起動の失敗の印（JS のエラー・boot.js のエラー表示・tempura 型の [FAILED] 表示）が
  * 無ければ通信待ちとみなして成功にする。印があれば成功にせず、ライブアップデートの版ならプラグインが
- * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面と 2 本指の長押しで抜ける）
+ * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（boot.js がエラーを出していれば救済画面のボタンで抜ける）
  */
 function confirmWhenMounted() {
 	const mounted = isAppMounted;
@@ -1498,11 +1511,36 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				showNetworkWait(instanceUrl, decision.reasons);
 				return;
 			}
+			// 裏での起動が一時的な失敗（IndexedDB の切断・ビュー遷移の中断・空の reject など）で止まっただけなら、
+			// 同じ待ちにして前面に戻ったら読み直す（救済画面・報告を出さず、この版を成功にする。boot-network.js の decideBootInterrupted）
+			const interrupted = decideBootInterrupted({
+				wasHidden,
+				retried,
+				failures: bootFailureReasons,
+				overflow: bootFailureOverflow,
+				screenCodes: parseBootErrorCodes(bootScreenText()),
+			});
+			if (interrupted.wait) {
+				// 落としすぎに後から気づけるよう、待ちにしたことを操作の記録に残す（このページで別のエラーが送られたときに見える）
+				startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+					category: 'boot',
+					level: 'warning',
+					message: '裏での起動が一時的な失敗で止まったため、救済画面ではなく待ちにした',
+					data: { failures: bootFailureReasons.length },
+				})).catch(() => {});
+				showNetworkWait(instanceUrl, interrupted.reasons);
+				return;
+			}
 			showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditions: decision.reasons, retried, wasHidden });
 		}, 1500);
 	});
 	observer.observe(document.documentElement, { childList: true, subtree: true });
 	teardownBootErrorRescue = cleanup;
+}
+
+/** boot.js のエラーの表示（#errors の中の文字）。ERROR CODE の見立てと報告に使う */
+function bootScreenText() {
+	return [...document.querySelectorAll('#errors details code')].map((el) => el.textContent ?? '').join('\n');
 }
 
 /** 接続先の URL のホスト（診断の 1 行の「診断 <host>（ネイティブ）」と同じ形。解釈できなければ null） */
@@ -1575,12 +1613,12 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 	// 続けて追加されるエラーと通信の診断（probeOriginNatively）もまとめて送る
 	(async () => {
 		await waitOriginProbes();
-		const screenText = [...document.querySelectorAll('#errors details code')]
-			.map((el) => el.textContent ?? '').join('\n');
+		const screenText = bootScreenText();
 		const fetchText = recentFetches.length > 0 ? `\n--- 直前の通信 ---\n${recentFetches.join('\n')}` : '';
 		const stateText = `\n--- 端末の状態 ---\n裏に回った・裏で起動: ${wasHidden ? 'はい' : 'いいえ'} / navigator.onLine: ${String(navigator.onLine)}`
 			+ ` / DNS 解決の失敗: ${probeResults.some(isDnsFailureText) ? 'はい' : 'いいえ'} / CORS なし: ${probeResults.some(isCorsMissingProbeText) ? 'はい' : 'いいえ'}`
 			+ ` / サーバーの 5xx: ${probeResults.some((t) => isServerDownProbeText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
+			+ ` / 端末のオフライン・TLS の失敗（診断）: ${probeResults.some((t) => isNativeOfflineText(t, hostOf(instanceUrl))) ? 'はい' : 'いいえ'}`
 			+ ` / 読み直しのあと: ${retried ? 'はい' : 'いいえ'}`
 			+ `\n${describeStorageFull({ quotaExceeded: bootQuotaExceeded, fallback: bootQuotaFallback ?? measureIdbFallbackKeys(localStorage), reloaded: afterStorageFullReload, dropped: fallbackWritesDropped })}`;
 		const details = `${bootFailures.join('\n\n')}${fetchText}${stateText}\n--- boot.js の表示 ---\n${screenText}`.slice(0, 8000);
@@ -1627,7 +1665,7 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 	bundleInfo().then((bundle) => {
 		if (bundle.kind !== 'ota') return;
 		bar.append(rescueButton(`アプリに同梱の版に戻す（今は ${bundle.version}）`, false, () => {
-			resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+			resetToBuiltin().catch((error) => alertDialog(`戻せませんでした: ${String(error?.message ?? error)}`));
 		}));
 	}).catch(() => { /* 版が分からなければ出さない */ });
 	document.body.appendChild(bar);
@@ -1792,34 +1830,43 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}, { passive: true, capture: true });
 		}
 		let diagTimer = null;
+		let diagShown = false; // 診断を出している間は、重ねて出さない
 		window.addEventListener('touchstart', (e) => {
 			if (e.touches.length !== 3) {
 				if (diagTimer != null) { window.clearTimeout(diagTimer); diagTimer = null; }
 				return;
 			}
+			if (diagShown) return;
 			diagTimer = window.setTimeout(async () => {
-				const bundle = await bundleInfo();
-				const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-				const centerDesc = center == null ? 'null'
-					: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
-				const bodyLast = [...document.body.children].slice(-3)
-					.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
-				const formattedTrace = riricaInputTrace.length > 0
-					? [...riricaInputTrace].reverse().map(([at, text]) => `${new Date(at).toISOString().slice(14, 23)} ${text}`)
-					: ['(なし)'];
-				window.alert([
-					`診断 ${location.pathname}`,
-					`アプリの版: ${shellDisplayVersion(bundle.version)}（${bundle.version}・${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
-					`中央最前面: ${centerDesc}`,
-					`body末尾: ${bodyLast}`,
-					'--- 入力イベント（新しい順）---',
-					...formattedTrace,
-					'--- 直近のエラー ---',
-					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
-				].join('\n'));
-				// ライブアップデートの版で不具合が起きたときの逃げ道
-				if (bundle.kind === 'ota' && window.confirm(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`)) {
-					resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+				diagTimer = null;
+				diagShown = true;
+				try {
+					const bundle = await bundleInfo();
+					const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+					const centerDesc = center == null ? 'null'
+						: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
+					const bodyLast = [...document.body.children].slice(-3)
+						.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
+					const formattedTrace = riricaInputTrace.length > 0
+						? [...riricaInputTrace].reverse().map(([at, text]) => `${new Date(at).toISOString().slice(14, 23)} ${text}`)
+						: ['(なし)'];
+					// JS の alert / confirm は使わない（出したまま裏に回ると iOS でアプリが落ちる。dialog.js の冒頭、MISSRIRICA-2Z）
+					await alertDialog([
+						`診断 ${location.pathname}`,
+						`アプリの版: ${shellDisplayVersion(bundle.version)}（${bundle.version}・${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
+						`中央最前面: ${centerDesc}`,
+						`body末尾: ${bodyLast}`,
+						'--- 入力イベント（新しい順）---',
+						...formattedTrace,
+						'--- 直近のエラー ---',
+						...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
+					].join('\n'), { monospace: true });
+					// ライブアップデートの版で不具合が起きたときの逃げ道
+					if (bundle.kind === 'ota' && await confirmDialog(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`, { okLabel: '戻す' })) {
+						resetToBuiltin().catch((error) => alertDialog(`戻せませんでした: ${String(error?.message ?? error)}`));
+					}
+				} finally {
+					diagShown = false;
 				}
 			}, 800);
 		}, { passive: true, capture: true });
@@ -1897,50 +1944,9 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			return nativeFetch(input, init);
 		};
 
-		// ログイン済み状態から Riricaメニューへ戻るジェスチャー導線: 2本指で 800ms 長押し。
-		// アプリ側のハンドラが stopPropagation してもバブリングに依存しないよう capture で拾い、
-		// 指の微小なブレ（30px まで）は touchmove でもキャンセルしない
-		let longPressTimer = null;
-		let startTouches = null;
-		const onTwoFingerMove = (e) => {
-			if (startTouches == null) return;
-			const moved = [...e.touches].some((t, i) => {
-				const s = startTouches[i];
-				return s == null || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 30;
-			});
-			if (moved) cancelLongPress();
-		};
-		const cancelLongPress = () => {
-			if (longPressTimer != null) {
-				window.clearTimeout(longPressTimer);
-				longPressTimer = null;
-			}
-			if (startTouches != null) {
-				startTouches = null;
-				window.removeEventListener('touchmove', onTwoFingerMove, { capture: true });
-			}
-		};
-		window.addEventListener('touchstart', (e) => {
-			if (e.touches.length === 2) {
-				cancelLongPress();
-				// 入力中（下書き等）の誤発火でリロードしないよう、編集中は無効にする
-				const active = document.activeElement;
-				if (active != null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
-				startTouches = [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
-				window.addEventListener('touchmove', onTwoFingerMove, { passive: true, capture: true });
-				longPressTimer = window.setTimeout(() => {
-					cancelLongPress();
-					if (window.confirm('Riricaメニュー（接続設定）を開きますか？ページを再読み込みします。')) {
-						window.__ririca.openLauncher();
-					}
-				}, 800);
-			} else if (e.touches.length > 2) {
-				cancelLongPress();
-			}
-		}, { passive: true, capture: true });
-		for (const type of ['touchend', 'touchcancel']) {
-			window.addEventListener(type, cancelLongPress, { passive: true, capture: true });
-		}
+		// Riricaメニューへ戻る 2 本指の長押し（800ms）は 2026-12-25 に外した（オーナー判断）。Riricaメニューへは
+		// Misskey のアカウントメニュー（__ririca.openLauncher）から戻る。boot.js がエラーを出したときは救済画面・待ちの表示のボタンで戻る。
+		// エラーも出さずに描かれないまま止まったとき（confirmWhenMounted の 12 秒）は、戻る手段が無い
 
 		// 端末端スワイプの「戻る」はネイティブに任せる（2026-12-02 実機確認）:
 		// iOS は allowsBackForwardNavigationGestures（ViewController.swift）が pushState の
@@ -3726,8 +3732,8 @@ function renderAccountList() {
 			deleteButton.className = 'account-delete';
 			deleteButton.textContent = '✕';
 			deleteButton.setAttribute('aria-label', 'このアカウントを削除');
-			deleteButton.addEventListener('click', () => {
-				if (window.confirm(`@${entry.username}（${new URL(entry.instanceUrl).host}）を一覧から削除しますか？`)) {
+			deleteButton.addEventListener('click', async () => {
+				if (await confirmDialog(`@${entry.username}（${new URL(entry.instanceUrl).host}）を一覧から削除しますか？`, { okLabel: '削除' })) {
 					unsubscribePush(entry).finally(() => {
 						removeAccount(entry.id);
 						renderAccountList();

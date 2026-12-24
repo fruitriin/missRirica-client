@@ -177,8 +177,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 
 - **3 本指で 800ms 長押し**: 診断の表示を出す。今のパス、画面中央の最前面の要素、body 末尾の要素、
   直近の JS エラーと unhandledrejection（8 件）、入力イベントの記録（touch / pointer / click の直近 24 件）。
-  「タップが効かない」ときに click が発火しているかを見る用途（launcher.js の riricaDiagLog / riricaInputTrace）
-- **2 本指で 800ms 長押し**: ログイン済みの画面から Riricaメニューへ戻る
+  「タップが効かない」ときに click が発火しているかを見る用途（launcher.js の riricaDiagLog / riricaInputTrace）。
+  表示はページの中に重ねる（`src/shell/dialog.js`。シェルは JS の `alert` / `confirm` を使わない。出したまま裏に回ると iOS でアプリが落ちるため、MISSRIRICA-2Z）
+- Riricaメニューへ戻る 2 本指の長押しは 2026-12-25 に外した。ログイン済みの画面からは Misskey のアカウントメニューから戻る
 - **起動エラーの救済**: frontend の boot.js が「読み込みに失敗しました」を出したら、シェルが
   「保存データを消して開き直す／Riricaメニューに戻る」と「詳細」（エラーの型・プロパティ・cause・
   IndexedDB の状態・直前の通信）を重ねる。エラー報告がオンなら同じ内容を Sentry に送る

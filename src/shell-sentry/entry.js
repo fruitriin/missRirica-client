@@ -98,6 +98,10 @@ function foregroundState() {
 //     （原因 storage-full）として launcher.js が報告し、容量超過のエラー自体もタグ storage_full: after-reload で送る
 //   - API の ALREADY_*・NOT_REACTED（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06、NOT_REACTED は 2026-12-16）。
 //   - ap/show の REQUEST_FAILED（リモートの投稿・ユーザーを取れなかった。2026-12-16、MISSRIRICA-6W）。
+//   - 消えたノートへのリアクション: notes/reactions/create・notes/reactions/delete・notes/reactions の NO_SUCH_NOTE
+//     （2026-12-25、MISSRIRICA-4Y、オーナー了承済み。isVanishedNoteReaction）。タイムラインに残っているノートが削除済みで、
+//     サーバーが正しく断った結果。notes/show などほかの API の NO_SUCH_NOTE は、共有・通知のタップで開くノートを取れない
+//     不具合の手がかりなので送る
 //     2026-12-16 から tempura の MisskeyApiError（Error を継承した形。MISSRIRICA-45）にも、この判定と下の管理用 API の権限不足の判定が効く
 //     （misskey-api-error.js の isMisskeyApiError）
 //   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）
@@ -117,12 +121,18 @@ function foregroundState() {
 //     message に「Transition was aborted because of invalid state」を含むもの。Misskey 本体の theme.ts の applyTheme() が
 //     startViewTransition を呼んだ直後に画面が隠れると出る（本家 issue #16562）。見た目に影響がなく MissRirica では直せない。
 //     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る。
-//     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も足した
+//     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も、
+//     2026-12-25 に「Skipping view transition because document visibility state has become hidden」（遷移の途中で裏に回った。MISSRIRICA-2A）も足した
 //   - 起動の失敗のうち、ネイティブの診断でサーバーが 5xx を返したもの（2026-12-16、MISSRIRICA-6P。charisskey.com が
 //     Cloudflare Tunnel の 530・error 1033）。サーバーの停止で MissRirica では直せない。launcher.js が救済画面ではなく
 //     待ちの表示にして 30 秒後に読み直し、その間は送らない（boot-network.js の decideNetworkWait の 'server'）。
 //     読み直しても開けないときだけ、原因 server-down としてサーバー（host）ごとの warning で送る（reportBootError。どのサーバーが
 //     止まっていたかの記録）。beforeSend ではなく送る側（launcher.js）で止めている
+//   - 起動の失敗のうち、裏での起動が一時的な失敗（IndexedDB の切断・ビュー遷移の中断・空の reject・ホストの付かない Load failed）で
+//     止まっただけのもの（2026-12-25、MISSRIRICA-55・70・3S・52・83）。launcher.js が救済画面ではなく待ちの表示にし、前面に戻ったら
+//     一度だけ読み直す（boot-network.js の decideBootInterrupted）。読み直しても開けないときだけ報告する。
+//     あわせて、ネイティブの診断が端末のオフライン・TLS の失敗を記録した起動（MISSRIRICA-6P・8K。navigator.onLine は true）も
+//     通信できない起動として待ちにする（decideNetworkWait の 'native-offline'）。どちらも beforeSend ではなく送る側（launcher.js）で止めている
 //   - 前面に戻る・裏に回る瞬間（切り替えから 5 秒以内、または裏に回っている間）の、null・undefined での reject
 //     （2026-12-16、MISSRIRICA-5P・4N、オーナー了承済み。isEmptyRejectionAroundVisibilityChange）。iOS の WebKit が裏に回ったときに
 //     IndexedDB の接続を切り、Misskey 本体の idb-keyval が reject(tx.error = null) になる。画面は動き続け、MissRirica では直せない。
@@ -303,7 +313,8 @@ export function reportVersionMismatch({ serverVersion, host, variant, variantVer
  * boot.js が自分で捕まえて画面に出すため、SDK の自動収集には乗らない。
  * 原因の種類（cause: 'network' / 'cors' / 'server-down' / 'app-import' / 'other'）と variant の組で 1 issue にまとめる（boot-error.js）。
  * サーバーの停止（server-down）だけは、サーバー（host）ごとに warning でまとめる（MissRirica では直せない。2026-12-16、MISSRIRICA-6P）。
- * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗）、
+ * conditions は通信の状態（hidden: 起動中に裏に回った / offline / dns: DNS 解決の失敗 / server: サーバーの 5xx /
+ * native-offline: ネイティブの診断で端末がオフライン・TLS の失敗〔2026-12-25〕）、
  * retried は「つながったら読み直す」の読み直しのあとの失敗か
  */
 export function reportBootError({ details, host, variant, variantVersion, cause, conditions = [], retried = false }) {

@@ -230,3 +230,105 @@ test('classifyBootError: 起動中の容量超過は storage-full（API が全�
 	assert.deepEqual(bootErrorFingerprint('storage-full', '2026.12.0', 'yodangang.express'), ['boot-error', 'storage-full', '2026.12.0']);
 	assert.match(bootErrorTitle('storage-full', '2026.12.0', 'yodangang.express'), /IndexedDB が使えず localStorage が容量超過.*: 2026\.12\.0$/);
 });
+
+// 2026-12-25: ネイティブの診断で端末がオフライン・TLS の失敗（MISSRIRICA-6P・8K。navigator.onLine は true だった）
+test('isNativeOfflineText: iOS のオフライン（-1009）と TLS の失敗（-1200）の文言を、日本語・英語とも拾う', async () => {
+	const { isNativeOfflineText } = await import('../../src/shell/boot-network.js');
+	// 6P（nicomedkey.cc）・8K（uneune.one）の診断の 1 行そのまま
+	assert.equal(isNativeOfflineText('診断 nicomedkey.cc（ネイティブ）→ 失敗 インターネット接続がオフラインのようです。'), true);
+	assert.equal(isNativeOfflineText('診断 uneune.one（ネイティブ）→ 失敗 TLSエラーが起きたため、セキュリティ保護された接続を確立できませんでした。', 'uneune.one'), true);
+	assert.equal(isNativeOfflineText('診断 a.example（ネイティブ）→ 失敗 The Internet connection appears to be offline.'), true);
+	assert.equal(isNativeOfflineText('診断 a.example（ネイティブ）→ 失敗 A TLS error caused the secure connection to fail.', 'a.example'), true);
+	assert.equal(isNativeOfflineText('診断 a.example（ネイティブ）→ 失敗 An SSL error has occurred and a secure connection to the server cannot be made.', 'a.example'), true);
+	// オフラインはどのホストの診断でも端末の状態（更新サーバーの診断に出ても数える）
+	assert.equal(isNativeOfflineText('診断 ririca.riinswork.space（ネイティブ）→ 失敗 インターネット接続がオフラインのようです。', 'nicomedkey.cc'), true);
+	// TLS の失敗は、接続先が分かるときは接続先の診断だけ
+	assert.equal(isNativeOfflineText('診断 ririca.riinswork.space（ネイティブ）→ 失敗 TLSエラーが起きたため、セキュリティ保護された接続を確立できませんでした。', 'uneune.one'), false);
+	// 応答があったもの・ほかの失敗は当てない
+	assert.equal(isNativeOfflineText('診断 charisskey.com（ネイティブ）→ 530 server=cloudflare cf-mitigated=- acao=- type=text/plain 本文=error code: 1033'), false);
+	assert.equal(isNativeOfflineText('診断 a.example（ネイティブ）→ 失敗 timeout'), false);
+	assert.equal(isNativeOfflineText('診断 a.example（ネイティブ）→ 200 本文=インターネット接続がオフライン'), false);
+	assert.equal(isNativeOfflineText(null), false);
+});
+
+test('decideNetworkWait: ネイティブの診断が端末のオフライン・TLS の失敗なら、navigator.onLine が true でも待つ（native-offline）', () => {
+	const base = { apiRecords: ALL_NETWORK, shellOrigin: SHELL, wasHidden: false, online: true, retried: false, instanceHost: 'uneune.one' };
+	assert.deepEqual(decideNetworkWait({ ...base, probeTexts: ['診断 uneune.one（ネイティブ）→ 失敗 TLSエラーが起きたため、セキュリティ保護された接続を確立できませんでした。'] }),
+		{ wait: true, reasons: ['native-offline'] });
+	assert.deepEqual(decideNetworkWait({ ...base, instanceHost: 'nicomedkey.cc', probeTexts: ['診断 nicomedkey.cc（ネイティブ）→ 失敗 インターネット接続がオフラインのようです。'] }),
+		{ wait: true, reasons: ['native-offline'] });
+	// API が応答しているなら待たない・読み直したあとは待たない
+	assert.equal(decideNetworkWait({ ...base, apiRecords: API_OK, probeTexts: ['診断 uneune.one（ネイティブ）→ 失敗 The Internet connection appears to be offline.'] }).wait, false);
+	assert.deepEqual(decideNetworkWait({ ...base, retried: true, probeTexts: ['診断 uneune.one（ネイティブ）→ 失敗 The Internet connection appears to be offline.'] }),
+		{ wait: false, reasons: ['native-offline'] });
+});
+
+test('networkWaitMessage: 端末のオフライン（診断）が重なればサーバーの文言にしない。途中で止まっただけなら通信の文言にしない', async () => {
+	const { networkWaitMessage } = await import('../../src/shell/boot-network.js');
+	assert.equal(networkWaitMessage(['native-offline']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
+	assert.equal(networkWaitMessage(['server', 'native-offline']), 'MissRirica: 通信できませんでした。つながったら読み込み直します。');
+	assert.equal(networkWaitMessage(['server']), 'MissRirica: サーバーが応答していません。しばらくしてから読み込み直します。');
+	assert.equal(networkWaitMessage(['hidden', 'interrupted']), 'MissRirica: 読み込みが途中で止まりました。もう一度読み込みます。');
+});
+
+// 2026-12-25: 裏での起動の一時的な失敗（MISSRIRICA-55・70・3S・52・83）。Sentry の起動の失敗の details と同じ値で確かめる
+const domException = (name, message) => Object.assign(new Error(message), { name });
+const IDB_NO_TX = domException('UnknownError', 'Attempt to get a record from database without an in-progress transaction');
+const VT_HIDDEN = domException('InvalidStateError', 'Skipping view transition because document visibility state has become hidden.');
+const VT_ABORTED = domException('InvalidStateError', 'Transition was aborted because of invalid state. Document hidden');
+
+test('isInterruptedBootFailure: 裏での起動で一時的に起きる失敗だけを拾う', async () => {
+	const { isInterruptedBootFailure } = await import('../../src/shell/boot-network.js');
+	const p = (reason) => ({ kind: 'promise', reason });
+	assert.equal(isInterruptedBootFailure(p(IDB_NO_TX)), true); // 55・70
+	assert.equal(isInterruptedBootFailure(p(domException('UnknownError', 'Connection to Indexed Database server lost. Refresh the page to try again'))), true);
+	assert.equal(isInterruptedBootFailure(p(VT_HIDDEN)), true); // 52
+	assert.equal(isInterruptedBootFailure(p(VT_ABORTED)), true); // 55（Android）
+	assert.equal(isInterruptedBootFailure(p(null)), true); // 3S（[promise] null）
+	assert.equal(isInterruptedBootFailure(p(undefined)), true);
+	assert.equal(isInterruptedBootFailure(p(new TypeError('Load failed'))), true); // 83（本文を読む途中）
+	// 接続先の API の通信の失敗（シェルがホストを付ける）は、通信の判定（decideNetworkWait）に任せる
+	assert.equal(isInterruptedBootFailure(p(new TypeError('Load failed (mk.shrimpia.network)'))), false);
+	assert.equal(isInterruptedBootFailure(p(new TypeError('Failed to fetch'))), false);
+	// ほかの失敗は当てない
+	assert.equal(isInterruptedBootFailure(p(new TypeError('Importing a module script failed.'))), false);
+	assert.equal(isInterruptedBootFailure(p(domException('InvalidStateError', 'The object is in an invalid state.'))), false);
+	assert.equal(isInterruptedBootFailure(p(new TypeError("Cannot read properties of undefined (reading 'accounts')"))), false);
+	assert.equal(isInterruptedBootFailure(p('Load failed')), false);
+	// window の error で値が無いもの（読めないスクリプトのエラーなど）は一時的なものにしない
+	assert.equal(isInterruptedBootFailure({ kind: 'error', reason: null }), false);
+	assert.equal(isInterruptedBootFailure({ kind: 'error', reason: IDB_NO_TX }), true);
+	assert.equal(isInterruptedBootFailure(null), false);
+});
+
+test('decideBootInterrupted: 裏で起動して、失敗がどれも一時的なものなら待つ（報告しない）', async () => {
+	const { decideBootInterrupted } = await import('../../src/shell/boot-network.js');
+	const base = { wasHidden: true, retried: false, overflow: false, screenCodes: ['SOMETHING_HAPPENED_IN_PROMISE'] };
+	const p = (reason) => ({ kind: 'promise', reason });
+	const waiting = { wait: true, reasons: ['hidden', 'interrupted'] };
+	// 55・70: IndexedDB の切断が 2〜3 件（2 件目からは Sentry の印付き）
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [p(IDB_NO_TX), p(IDB_NO_TX), p(IDB_NO_TX)] }), waiting);
+	// boot.js の表示が無いとき（55 の 12-20 のイベント）
+	assert.deepEqual(decideBootInterrupted({ ...base, screenCodes: [], failures: [p(IDB_NO_TX)] }), waiting);
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [p(VT_HIDDEN)] }), waiting); // 52
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [p(null)] }), waiting); // 3S
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [p(new TypeError('Load failed')), p(new TypeError('Load failed'))] }), waiting); // 83
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [p(VT_ABORTED), p(IDB_NO_TX), p(null)] }), waiting);
+});
+
+test('decideBootInterrupted: 前面での起動・読み直したあと・ほかの失敗が混ざる・記録しきれないときは待たない', async () => {
+	const { decideBootInterrupted } = await import('../../src/shell/boot-network.js');
+	const base = { wasHidden: true, retried: false, overflow: false, screenCodes: ['SOMETHING_HAPPENED_IN_PROMISE'], failures: [{ kind: 'promise', reason: IDB_NO_TX }] };
+	const none = { wait: false, reasons: [] };
+	// 7Y（前面での Load failed）は従来どおり救済画面と報告
+	assert.deepEqual(decideBootInterrupted({ ...base, wasHidden: false, failures: [{ kind: 'promise', reason: new TypeError('Load failed') }] }), none);
+	assert.deepEqual(decideBootInterrupted({ ...base, retried: true }), none);
+	assert.deepEqual(decideBootInterrupted({ ...base, overflow: true }), none);
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [...base.failures, { kind: 'promise', reason: new TypeError("Cannot read properties of null (reading 'id')") }] }), none);
+	// 失敗の記録が無い（boot.js の表示だけ）は、何が起きたか分からないので待たない
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [] }), none);
+	// boot.js が APP_IMPORT を出していれば当てない（6X）
+	assert.deepEqual(decideBootInterrupted({ ...base, screenCodes: ['APP_IMPORT', 'SOMETHING_HAPPENED_IN_PROMISE'] }), none);
+	// window の error で boot.js が SOMETHING_HAPPENED を出したもの（スクリプトの実行時エラー）は、IndexedDB の文言でも当てない
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [{ kind: 'error', reason: IDB_NO_TX }], screenCodes: ['SOMETHING_HAPPENED'] }), none);
+});

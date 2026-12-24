@@ -16,7 +16,7 @@ import { apiEndpointOf, isMisskeyApiError, rewriteMisskeyApiErrorEvent } from '.
 import { isNetworkFailureEvent, rewriteNetworkFailureEvent } from './network-failure.js';
 import {
 	isAbortError, isAiScriptError, isAlreadyStateApiError, isRemoteLookupFailure, isDevEvent, isEmptyRejectionAroundVisibilityChange, isRestrictedTokenAdminDenied,
-	isViewTransitionAborted,
+	isVanishedNoteReaction, isViewTransitionAborted,
 	shouldDropNetworkFailure, shouldDropNetworkFailureBeforeFirstApi,
 } from './noise-filter.js';
 import { routeShape } from './screen-route.js';
@@ -74,6 +74,8 @@ export function shapeEvent(event, hint, env) {
 			if (isRestrictedTokenAdminDenied(reason, { tokenKind: event.tags?.token_kind, endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
 			// リモートの投稿・ユーザーを取りに行って取れなかった（ap/show の REQUEST_FAILED）は送らない
 			if (isRemoteLookupFailure(reason, { endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
+			// 消えたノートへのリアクション（notes/reactions/create・delete・notes/reactions の NO_SUCH_NOTE）は送らない
+			if (isVanishedNoteReaction(reason, { endpoint: apiEndpointOf(reason, event.breadcrumbs) })) return null;
 			if (!env.seenApiErrors.first(reason)) return null;
 			rewriteMisskeyApiErrorEvent(event, reason);
 			kind = 'api';

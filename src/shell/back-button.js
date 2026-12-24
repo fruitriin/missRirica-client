@@ -14,8 +14,10 @@
 //      （Root launcher activities are no longer finished on Back press）
 // Riricaメニュー（ランチャ）では履歴をたどらない（同じ文書の URL が変わるだけで画面は戻らないため）。
 // 開いている「よくある質問」のパネルがあれば閉じ、無ければアプリを離れる。
-// Misskey のトップから Riricaメニューへ戻ることはない（Riricaメニューへは 2 本指の長押しかアカウントメニューから）。
+// Misskey のトップから Riricaメニューへ戻ることはない（Riricaメニューへはアカウントメニューから）。
 // 画面に依存しない判断はここに置き、node --test で確かめる（test/shell/back-button.test.mjs）。
+
+import { closeTopDialog } from './dialog.js';
 
 /** User-Agent から Android のメジャー版を読む（読めなければ null） */
 export function androidMajorVersion(userAgent) {
@@ -81,6 +83,8 @@ export async function setupAndroidBackButton({ launcherEl }) {
 		if (app?.addListener == null) return;
 		const leave = leaveAction(androidMajorVersion(navigator.userAgent));
 		await app.addListener('backButton', ({ canGoBack }) => {
+			// シェルの確認・お知らせの表示（dialog.js）が出ていれば、それをキャンセルする（window.confirm と同じ）
+			if (closeTopDialog()) return;
 			const launcherShowing = launcherEl.isConnected && !launcherEl.hidden;
 			const launcherDialog = launcherShowing ? launcherEl.querySelector('dialog[open]') : null;
 			const overlay = launcherShowing ? null : findTopOverlay();

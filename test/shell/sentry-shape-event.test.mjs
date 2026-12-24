@@ -68,6 +68,26 @@ test('NOT_REACTED（MISSRIRICA-2G）と ap/show の REQUEST_FAILED（MISSRIRICA-
 	assert.notEqual(shapeEvent(withCrumb('https://misskey.systems/api/notes/create'), { originalException: failed }, env()), null);
 });
 
+test('消えたノートへのリアクションの NO_SUCH_NOTE（MISSRIRICA-4Y）は送らず、notes/show の NO_SUCH_NOTE は送る', () => {
+	const make = (url) => ({
+		...rejection('Error', 'Object captured as promise rejection with keys: code, id, kind, message', [frame('app:///sentry.js', null, false)], { synthetic: true }),
+		breadcrumbs: [{ category: 'fetch', data: { method: 'POST', url, status_code: 400 } }],
+	});
+	const noSuchNote = { code: 'NO_SUCH_NOTE', id: 'x', kind: 'client', message: 'No such note.' };
+	for (const path of ['/api/notes/reactions/create', '/api/notes/reactions/delete', '/api/notes/reactions']) {
+		assert.equal(shapeEvent(make(`https://misskey.systems${path}`), { originalException: noSuchNote }, env()), null, path);
+	}
+	const shown = shapeEvent(make('https://misskey.systems/api/notes/show'), { originalException: noSuchNote }, env());
+	assert.notEqual(shown, null);
+	assert.equal(shown.tags.kind, 'api');
+	// tempura の MisskeyApiError（Error を継承した形。endpoint を持つ）でも同じ
+	const tempura = Object.assign(new Error('No such note.'), { name: 'NO_SUCH_NOTE', code: 'NO_SUCH_NOTE', id: 'x', kind: 'client', endpoint: 'notes/reactions/create' });
+	const tempuraEvent = rejection('NO_SUCH_NOTE', 'No such note.', [frame('app:///vite/tempura/ja-JP/a.js', 'misskeyApi')]);
+	assert.equal(shapeEvent(tempuraEvent, { originalException: tempura }, env()), null);
+	const tempuraShow = Object.assign(new Error('No such note.'), { ...tempura, endpoint: 'notes/show' });
+	assert.notEqual(shapeEvent(rejection('NO_SUCH_NOTE', 'No such note.', [frame('app:///vite/tempura/ja-JP/a.js', 'misskeyApi')]), { originalException: tempuraShow }, env()), null);
+});
+
 test('Error でない値: [画面のエラー] Error でない値・型とキーと variant の題名', () => {
 	const event = rejection('Error', 'Object captured as promise rejection with keys: foo, token',
 		[frame('app:///sentry.js', 'oe', false)], { synthetic: true });
@@ -209,6 +229,13 @@ test('AbortError の reject（MISSRIRICA-3Y の形）は送らず、TimeoutError
 	const timeout = rejection('TimeoutError', 'signal timed out', [frame('app:///vite/mistems/ja-JP/a.js', 'misskeyApi')]);
 	const out = shapeEvent(timeout, { originalException: new globalThis.DOMException('signal timed out', 'TimeoutError') }, env());
 	assert.equal(out.tags.kind, 'network');
+});
+
+test('遷移の途中で裏に回って飛ばされたビュー遷移（MISSRIRICA-2A の形）は送らない', () => {
+	const DOMEx = globalThis.DOMException;
+	const msg = 'Skipping view transition because document visibility state has become hidden.';
+	const vt = rejection('InvalidStateError', msg, [frame('app:///vite/shrimpia/ja-JP/theme.js', 'applyTheme')]);
+	assert.equal(shapeEvent(vt, { originalException: new DOMEx(msg, 'InvalidStateError') }, env()), null);
 });
 
 test('画面が隠れて中断されたビュー遷移（MISSRIRICA-5D の形）は送らず、IndexedDB の InvalidStateError は送る', () => {
