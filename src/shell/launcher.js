@@ -24,6 +24,7 @@ import { reselectAutoVariants, variantToSave } from './variant-reselect.js';
 import { autoSwitchKey, autoSwitchTried, clearPendingSwitchNotice, createSendingCounter, markAutoSwitch, onlyWaitingForSend, savePendingSwitchNotice, snapshotForSwitch, switchBlockers, takePendingSwitchNotice } from './variant-auto-switch.js';
 import { withParticle } from './ja-particle.js';
 import { shareHandoff } from './share-dialog.js';
+import { alertDialog, confirmDialog } from './dialog.js';
 import { createRequest as createServerProbeRequest, displayHost as previewHost, isOldMiauthServer, parseServerInput, probeServer } from './server-preview.js';
 import { formatUsers, suggestQueryOf, suggestServers } from './server-suggest.js';
 import { CAPTCHA_GUIDE, describeSigninFailure, interpretLegacySignin, isSigninFlowMissing, securitySettingsUrl } from './signin-error.js';
@@ -1315,7 +1316,7 @@ function isAppMounted() {
  * variant の画面が描画先（isAppMounted）に描かれたら confirmAppReady() を呼ぶ。
  * 12 秒たっても描かれないときは、起動の失敗の印（JS のエラー・boot.js のエラー表示・tempura 型の [FAILED] 表示）が
  * 無ければ通信待ちとみなして成功にする。印があれば成功にせず、ライブアップデートの版ならプラグインが
- * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面と 2 本指の長押しで抜ける）
+ * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面のボタンで抜ける）
  */
 function confirmWhenMounted() {
 	const mounted = isAppMounted;
@@ -1627,7 +1628,7 @@ function showBootErrorRescue(instanceUrl, variantName, variantVersion, { conditi
 	bundleInfo().then((bundle) => {
 		if (bundle.kind !== 'ota') return;
 		bar.append(rescueButton(`アプリに同梱の版に戻す（今は ${bundle.version}）`, false, () => {
-			resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+			resetToBuiltin().catch((error) => alertDialog(`戻せませんでした: ${String(error?.message ?? error)}`));
 		}));
 	}).catch(() => { /* 版が分からなければ出さない */ });
 	document.body.appendChild(bar);
@@ -1792,34 +1793,43 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			}, { passive: true, capture: true });
 		}
 		let diagTimer = null;
+		let diagShown = false; // 診断を出している間は、重ねて出さない
 		window.addEventListener('touchstart', (e) => {
 			if (e.touches.length !== 3) {
 				if (diagTimer != null) { window.clearTimeout(diagTimer); diagTimer = null; }
 				return;
 			}
+			if (diagShown) return;
 			diagTimer = window.setTimeout(async () => {
-				const bundle = await bundleInfo();
-				const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
-				const centerDesc = center == null ? 'null'
-					: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
-				const bodyLast = [...document.body.children].slice(-3)
-					.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
-				const formattedTrace = riricaInputTrace.length > 0
-					? [...riricaInputTrace].reverse().map(([at, text]) => `${new Date(at).toISOString().slice(14, 23)} ${text}`)
-					: ['(なし)'];
-				window.alert([
-					`診断 ${location.pathname}`,
-					`アプリの版: ${shellDisplayVersion(bundle.version)}（${bundle.version}・${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
-					`中央最前面: ${centerDesc}`,
-					`body末尾: ${bodyLast}`,
-					'--- 入力イベント（新しい順）---',
-					...formattedTrace,
-					'--- 直近のエラー ---',
-					...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
-				].join('\n'));
-				// ライブアップデートの版で不具合が起きたときの逃げ道
-				if (bundle.kind === 'ota' && window.confirm(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`)) {
-					resetToBuiltin().catch((error) => window.alert(`戻せませんでした: ${String(error?.message ?? error)}`));
+				diagTimer = null;
+				diagShown = true;
+				try {
+					const bundle = await bundleInfo();
+					const center = document.elementFromPoint(window.innerWidth / 2, window.innerHeight / 2);
+					const centerDesc = center == null ? 'null'
+						: `${center.tagName}.${String(center.className).slice(0, 40)} z=${getComputedStyle(center).zIndex}`;
+					const bodyLast = [...document.body.children].slice(-3)
+						.map((el) => `${el.tagName}.${String(el.className).slice(0, 30)}`).join(' / ');
+					const formattedTrace = riricaInputTrace.length > 0
+						? [...riricaInputTrace].reverse().map(([at, text]) => `${new Date(at).toISOString().slice(14, 23)} ${text}`)
+						: ['(なし)'];
+					// JS の alert / confirm は使わない（出したまま裏に回ると iOS でアプリが落ちる。dialog.js の冒頭、MISSRIRICA-2Z）
+					await alertDialog([
+						`診断 ${location.pathname}`,
+						`アプリの版: ${shellDisplayVersion(bundle.version)}（${bundle.version}・${bundle.kind === 'ota' ? 'ライブアップデート' : '同梱'}）`,
+						`中央最前面: ${centerDesc}`,
+						`body末尾: ${bodyLast}`,
+						'--- 入力イベント（新しい順）---',
+						...formattedTrace,
+						'--- 直近のエラー ---',
+						...(riricaDiagLog.length > 0 ? riricaDiagLog : ['(なし)']),
+					].join('\n'), { monospace: true });
+					// ライブアップデートの版で不具合が起きたときの逃げ道
+					if (bundle.kind === 'ota' && await confirmDialog(`ライブアップデートの版（${bundle.version}）をやめて、アプリに同梱の版に戻しますか？すぐに再読み込みします。`, { okLabel: '戻す' })) {
+						resetToBuiltin().catch((error) => alertDialog(`戻せませんでした: ${String(error?.message ?? error)}`));
+					}
+				} finally {
+					diagShown = false;
 				}
 			}, 800);
 		}, { passive: true, capture: true });
@@ -1897,50 +1907,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 			return nativeFetch(input, init);
 		};
 
-		// ログイン済み状態から Riricaメニューへ戻るジェスチャー導線: 2本指で 800ms 長押し。
-		// アプリ側のハンドラが stopPropagation してもバブリングに依存しないよう capture で拾い、
-		// 指の微小なブレ（30px まで）は touchmove でもキャンセルしない
-		let longPressTimer = null;
-		let startTouches = null;
-		const onTwoFingerMove = (e) => {
-			if (startTouches == null) return;
-			const moved = [...e.touches].some((t, i) => {
-				const s = startTouches[i];
-				return s == null || Math.hypot(t.clientX - s.x, t.clientY - s.y) > 30;
-			});
-			if (moved) cancelLongPress();
-		};
-		const cancelLongPress = () => {
-			if (longPressTimer != null) {
-				window.clearTimeout(longPressTimer);
-				longPressTimer = null;
-			}
-			if (startTouches != null) {
-				startTouches = null;
-				window.removeEventListener('touchmove', onTwoFingerMove, { capture: true });
-			}
-		};
-		window.addEventListener('touchstart', (e) => {
-			if (e.touches.length === 2) {
-				cancelLongPress();
-				// 入力中（下書き等）の誤発火でリロードしないよう、編集中は無効にする
-				const active = document.activeElement;
-				if (active != null && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.isContentEditable)) return;
-				startTouches = [...e.touches].map((t) => ({ x: t.clientX, y: t.clientY }));
-				window.addEventListener('touchmove', onTwoFingerMove, { passive: true, capture: true });
-				longPressTimer = window.setTimeout(() => {
-					cancelLongPress();
-					if (window.confirm('Riricaメニュー（接続設定）を開きますか？ページを再読み込みします。')) {
-						window.__ririca.openLauncher();
-					}
-				}, 800);
-			} else if (e.touches.length > 2) {
-				cancelLongPress();
-			}
-		}, { passive: true, capture: true });
-		for (const type of ['touchend', 'touchcancel']) {
-			window.addEventListener(type, cancelLongPress, { passive: true, capture: true });
-		}
+		// Riricaメニューへ戻る 2 本指の長押し（800ms）は 2026-12-25 に外した（オーナー判断）。Riricaメニューへは
+		// Misskey のアカウントメニュー（__ririca.openLauncher）から戻る。起動できないときは救済画面のボタンで戻る
 
 		// 端末端スワイプの「戻る」はネイティブに任せる（2026-12-02 実機確認）:
 		// iOS は allowsBackForwardNavigationGestures（ViewController.swift）が pushState の
@@ -3726,8 +3694,8 @@ function renderAccountList() {
 			deleteButton.className = 'account-delete';
 			deleteButton.textContent = '✕';
 			deleteButton.setAttribute('aria-label', 'このアカウントを削除');
-			deleteButton.addEventListener('click', () => {
-				if (window.confirm(`@${entry.username}（${new URL(entry.instanceUrl).host}）を一覧から削除しますか？`)) {
+			deleteButton.addEventListener('click', async () => {
+				if (await confirmDialog(`@${entry.username}（${new URL(entry.instanceUrl).host}）を一覧から削除しますか？`, { okLabel: '削除' })) {
 					unsubscribePush(entry).finally(() => {
 						removeAccount(entry.id);
 						renderAccountList();

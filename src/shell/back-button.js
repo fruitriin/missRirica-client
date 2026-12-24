@@ -14,7 +14,7 @@
 //      （Root launcher activities are no longer finished on Back press）
 // Riricaメニュー（ランチャ）では履歴をたどらない（同じ文書の URL が変わるだけで画面は戻らないため）。
 // 開いている「よくある質問」のパネルがあれば閉じ、無ければアプリを離れる。
-// Misskey のトップから Riricaメニューへ戻ることはない（Riricaメニューへは 2 本指の長押しかアカウントメニューから）。
+// Misskey のトップから Riricaメニューへ戻ることはない（Riricaメニューへはアカウントメニューから）。
 // 画面に依存しない判断はここに置き、node --test で確かめる（test/shell/back-button.test.mjs）。
 
 /** User-Agent から Android のメジャー版を読む（読めなければ null） */
