@@ -98,6 +98,10 @@ function foregroundState() {
 //     （原因 storage-full）として launcher.js が報告し、容量超過のエラー自体もタグ storage_full: after-reload で送る
 //   - API の ALREADY_*・NOT_REACTED（利用者の操作とサーバーの状態がぶつかっただけ。2026-12-06、NOT_REACTED は 2026-12-16）。
 //   - ap/show の REQUEST_FAILED（リモートの投稿・ユーザーを取れなかった。2026-12-16、MISSRIRICA-6W）。
+//   - 消えたノートへのリアクション: notes/reactions/create・notes/reactions/delete・notes/reactions の NO_SUCH_NOTE
+//     （2026-12-25、MISSRIRICA-4Y、オーナー了承済み。isVanishedNoteReaction）。タイムラインに残っているノートが削除済みで、
+//     サーバーが正しく断った結果。notes/show などほかの API の NO_SUCH_NOTE は、共有・通知のタップで開くノートを取れない
+//     不具合の手がかりなので送る
 //     2026-12-16 から tempura の MisskeyApiError（Error を継承した形。MISSRIRICA-45）にも、この判定と下の管理用 API の権限不足の判定が効く
 //     （misskey-api-error.js の isMisskeyApiError）
 //   - 端末の状態による通信の失敗（オフライン・裏に回っている・前面に戻った直後。2026-12-05）
@@ -117,7 +121,8 @@ function foregroundState() {
 //     message に「Transition was aborted because of invalid state」を含むもの。Misskey 本体の theme.ts の applyTheme() が
 //     startViewTransition を呼んだ直後に画面が隠れると出る（本家 issue #16562）。見た目に影響がなく MissRirica では直せない。
 //     ほかの InvalidStateError（IndexedDB など、シェルの不具合の可能性があるもの）は送る。
-//     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も足した
+//     2026-12-13 に iOS の「Skipping view transition because viewport size changed」（遷移の途中で画面の大きさが変わった。MISSRIRICA-5Z）も、
+//     2026-12-25 に「Skipping view transition because document visibility state has become hidden」（遷移の途中で裏に回った。MISSRIRICA-2A）も足した
 //   - 起動の失敗のうち、ネイティブの診断でサーバーが 5xx を返したもの（2026-12-16、MISSRIRICA-6P。charisskey.com が
 //     Cloudflare Tunnel の 530・error 1033）。サーバーの停止で MissRirica では直せない。launcher.js が救済画面ではなく
 //     待ちの表示にして 30 秒後に読み直し、その間は送らない（boot-network.js の decideNetworkWait の 'server'）。

@@ -72,6 +72,23 @@ export function isAlreadyStateApiError(reason) {
 /** ALREADY_* のほかに、利用者の操作とサーバーの状態がぶつかっただけとみなす code */
 const STATE_CONFLICT_CODES = new Set(['NOT_REACTED']);
 
+// 消えたノートへのリアクションとみなす API（付ける・外す・リアクションの一覧）
+const NOTE_REACTION_ENDPOINTS = new Set(['/api/notes/reactions/create', '/api/notes/reactions/delete', '/api/notes/reactions']);
+
+/**
+ * 消えたノートへのリアクション（notes/reactions/create・delete・notes/reactions の NO_SUCH_NOTE）か。
+ * 2026-12-25 追加（MISSRIRICA-4Y、オーナー了承済み）。タイムラインに残っているノートが、作者の削除・サーバーの削除で
+ * もう無いときに、リアクションを付ける・外す・一覧を開くと出る。サーバーが正しく断った結果で、isAlreadyStateApiError と同じく
+ * 画面の表示が古いことで起きるもので、MissRirica の不具合ではない。
+ * notes/show などほかの API の NO_SUCH_NOTE は落とさない（共有・通知のタップで開くノートを取れない不具合の手がかりになる）
+ * @param {unknown} reason isMisskeyApiError を満たす値
+ * @param {{ endpoint?: string | null }} context 失敗した API のパス（/api/...。apiEndpointOf）
+ */
+export function isVanishedNoteReaction(reason, { endpoint } = {}) {
+	return reason != null && typeof reason === 'object' && reason.code === 'NO_SUCH_NOTE'
+		&& typeof endpoint === 'string' && NOTE_REACTION_ENDPOINTS.has(endpoint);
+}
+
 /**
  * リモートの投稿・ユーザーを URL で取りに行って取れなかった（ap/show の REQUEST_FAILED）か。
  * 2026-12-16 追加（MISSRIRICA-6W、オーナー了承済み）。検索欄に URL を入れたときなどに、サーバーが相手のサーバーから
@@ -136,9 +153,12 @@ export function isAbortError(reason) {
  */
 // 2026-12-13 追加（MISSRIRICA-5Z、オーナー了承済み）: iOS（WebKit）で、遷移の途中に画面の大きさが変わって飛ばされたときの
 // 「Skipping view transition because viewport size changed.」も同じ applyTheme() の遷移なので落とす
+// 2026-12-25 追加（MISSRIRICA-2A、オーナー了承済み）: iOS（WebKit）で、遷移の途中に画面が隠れた（裏に回った）ときの
+// 「Skipping view transition because document visibility state has become hidden.」も同じ applyTheme() の遷移なので落とす
 const VIEW_TRANSITION_ABORT_MESSAGES = [
 	'Transition was aborted because of invalid state',
 	'Skipping view transition because viewport size changed',
+	'Skipping view transition because document visibility state has become hidden',
 ];
 
 export function isViewTransitionAborted(reason) {

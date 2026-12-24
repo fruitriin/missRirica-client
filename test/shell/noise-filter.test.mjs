@@ -112,6 +112,9 @@ test('画面が隠れて中断されたビュー遷移の InvalidStateError は�
 	// iOS で遷移の途中に画面の大きさが変わったもの（MISSRIRICA-5Z）
 	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because viewport size changed.', 'InvalidStateError')), true);
 	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because viewport size changed.', 'AbortError')), false);
+	// iOS で遷移の途中に裏に回ったもの（MISSRIRICA-2A、2026-12-25）
+	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because document visibility state has become hidden.', 'InvalidStateError')), true);
+	assert.equal(isViewTransitionAborted(new DOMEx('Skipping view transition because document visibility state has become hidden.', 'AbortError')), false);
 	// ほかの InvalidStateError（IndexedDB など）は送る
 	assert.equal(isViewTransitionAborted(new DOMEx("Failed to execute 'transaction' on 'IDBDatabase': The database connection is closing.", 'InvalidStateError')), false);
 	assert.equal(isViewTransitionAborted(new DOMEx('An attempt was made to use an object that is not, or is no longer, usable', 'InvalidStateError')), false);
@@ -162,4 +165,21 @@ test('NOT_REACTED も状態のぶつかりとみなし、ap/show の REQUEST_FAI
 	assert.equal(isRemoteLookupFailure(apiError('REQUEST_FAILED'), {}), false);
 	assert.equal(isRemoteLookupFailure(apiError('NO_SUCH_OBJECT'), { endpoint: '/api/ap/show' }), false);
 	assert.equal(isRemoteLookupFailure(null, { endpoint: '/api/ap/show' }), false);
+});
+
+test('消えたノートへのリアクション（notes/reactions/create・delete・notes/reactions の NO_SUCH_NOTE）は送らず、notes/show の NO_SUCH_NOTE は送る（MISSRIRICA-4Y）', async () => {
+	const { isVanishedNoteReaction } = await import('../../src/shell-sentry/noise-filter.js');
+	const noSuchNote = { code: 'NO_SUCH_NOTE', id: 'x', kind: 'client', message: 'No such note.' };
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: '/api/notes/reactions/create' }), true);
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: '/api/notes/reactions/delete' }), true);
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: '/api/notes/reactions' }), true);
+	// 共有・通知のタップで開くノートを取れない不具合の手がかり
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: '/api/notes/show' }), false);
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: '/api/notes/reactions/create/x' }), false);
+	// どの API か分からないときは送る
+	assert.equal(isVanishedNoteReaction(noSuchNote, { endpoint: null }), false);
+	assert.equal(isVanishedNoteReaction(noSuchNote), false);
+	// リアクションの API でも、ほかの code は送る
+	assert.equal(isVanishedNoteReaction({ ...noSuchNote, code: 'NO_SUCH_EMOJI' }, { endpoint: '/api/notes/reactions/create' }), false);
+	assert.equal(isVanishedNoteReaction(null, { endpoint: '/api/notes/reactions/create' }), false);
 });
