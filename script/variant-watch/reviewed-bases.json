@@ -42,6 +42,12 @@
 			"commit": "cabe3275d8195ca65b9675ef08c7427cb2ae62b8",
 			"date": "2026-12-24",
 			"reason": "ZerglingGo/misskey の bscone（milkiyatelier.quest、2026.10.1+bscone.b。AGPL-3.0 の LICENSE のまま）。本家 2026.10.1 との依存・ビルドの入口の差分は scripts/run-integrity-checks.sh の追加だけ（package.json は version と repository.url だけ、pnpm-lock.yaml・pnpm-workspace.yaml は本家と同じ）。このスクリプトは開発者が手で実行する点検用で（pnpm install --frozen-lockfile・pnpm audit・typecheck・lint・build・test を順に実行し、reports/integrity-logs/ にログを書く）、package.json の scripts・CI・ほかのスクリプトのどこからも呼ばれず、MissRirica のビルドでは動かない。秘密の読み出し・外部への送信は無い（通信は pnpm の install と audit だけ）。呼んでいる scripts/generate-integrity-report.mjs はツリーに無い。ほかは .devcontainer（開発用コンテナ）の変更だけ"
+		},
+		{
+			"flavor": "type4ny",
+			"commit": "f5389f564dc7959bedac0d9bd25719117021a62c",
+			"date": "2026-12-24",
+			"reason": "Type4ny-project/Misskey の develop 4495ae2628（2026.12.1-beta.3）のツリーを、develop が取り込んだ本家 develop の最後のコミット ebc8d12353（beta.3 の 7 コミット後、beta.4 の前）の上に 1 コミットで載せた base-type4ny。前回の base-type4ny（c87f4bbda1、2026.12.0 の上）から fork 独自の依存・ビルドの入口の差分が増えたのは pnpm-lock.yaml だけで、lockfile の項目はどれも本家（ebc8d12353・beta.3・beta.4・develop）か前回の base にある（integrity も同じ。新しい git・tarball の依存なし。違いは packageManager の pnpm 12.28.0 の項目など）。package.json・pnpm-workspace.yaml・rolldown.config.ts・vite.config.ts・scripts/ の fork 独自の差分は前回と同じ。ツリーに秘密は無い（packages/frontend-worker/terraform は前回と同じで、tfvars.example の値は replace-me）"
 		}
 	]
 }
