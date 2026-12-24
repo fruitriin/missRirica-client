@@ -30,10 +30,15 @@ class FakeElement {
 		return e;
 	}
 	focus() { this.ownerDocument.activeElement = this; }
+	contains(node) {
+		for (let n = node; n != null; n = n.parent) if (n === this) return true;
+		return false;
+	}
+	getBoundingClientRect() { return this.rect ?? { left: 0, top: 0, right: 100, bottom: 40 }; }
 	get isConnected() {
 		let node = this;
 		while (node.parent != null) node = node.parent;
-		return node === this.ownerDocument.body;
+		return node === this.ownerDocument.documentElement;
 	}
 	findAll(predicate, out = []) {
 		for (const c of this.children) {
@@ -59,10 +64,11 @@ function fakeDocument() {
 		dispatch(type) {
 			for (const fn of [...(doc.listeners[type] ?? [])]) fn({ type });
 		},
-		buttons() { return doc.body.findAll((el) => el.tagName === 'BUTTON'); },
-		dialogs() { return doc.body.children.filter((el) => el.getAttribute('data-ririca-dialog') != null); },
+		buttons() { return doc.documentElement.findAll((el) => el.tagName === 'BUTTON'); },
+		dialogs() { return doc.documentElement.children.filter((el) => el.getAttribute('data-ririca-dialog') != null); },
 	};
-	doc.body = new FakeElement(doc, 'body');
+	doc.documentElement = new FakeElement(doc, 'html');
+	doc.body = doc.documentElement.appendChild(new FakeElement(doc, 'body'));
 	return doc;
 }
 
@@ -191,4 +197,57 @@ test('alertDialog: monospace なら整形済みの文（pre）で出す。文は
 	assert.equal(text.textContent, '診断 /\n<b>x</b>');
 	doc.key('Enter');
 	await shown;
+});
+
+test('body の中身が丸ごと置き換えられても（boot.js の起動エラーの表示）、表示は残って閉じられる', async () => {
+	const doc = fakeDocument();
+	const answer = confirmDialog('a', { doc });
+	// body.innerHTML = ... と同じく、body の子を全部入れ替える
+	doc.body.children = [];
+	assert.equal(doc.dialogs().length, 1);
+	doc.buttons()[1].dispatch('click');
+	assert.equal(await answer, true);
+});
+
+test('touchend: 指をボタンの外へずらして離したときは押さない', async () => {
+	const doc = fakeDocument();
+	const answer = confirmDialog('a', { okLabel: '削除', doc });
+	const ok = doc.buttons()[1];
+	const outside = ok.dispatch('touchend', { changedTouches: [{ clientX: 300, clientY: 200 }] });
+	assert.equal(outside.defaultPrevented, true);
+	assert.equal(await isPending(answer), true);
+	ok.dispatch('touchend', { changedTouches: [{ clientX: 50, clientY: 20 }] });
+	assert.equal(await answer, true);
+});
+
+test('Enter: 押しっぱなしの繰り返しでは閉じない。フォーカスが表示の外にあれば決めない', async () => {
+	const doc = fakeDocument();
+	const answer = confirmDialog('a', { doc });
+	doc.key('Enter', doc.activeElement);
+	assert.equal(await answer, true);
+
+	const second = confirmDialog('b', { doc });
+	const repeat = { key: 'Enter', repeat: true, target: doc.activeElement, preventDefault() {}, stopPropagation() {} };
+	for (const fn of [...doc.listeners.keydown]) fn(repeat);
+	assert.equal(await isPending(second), true);
+	// Tab で後ろの要素へ移ってから Enter
+	const behind = doc.body.appendChild(doc.createElement('button'));
+	doc.key('Enter', behind);
+	assert.equal(await isPending(second), true);
+	doc.key('Escape', behind);
+	assert.equal(await second, false);
+});
+
+test('closeTopDialog: 一番上の表示をキャンセルで閉じる（Android の戻る）。無ければ false', async () => {
+	const { closeTopDialog } = await import('../../src/shell/dialog.js');
+	const doc = fakeDocument();
+	assert.equal(closeTopDialog(), false);
+	const lower = confirmDialog('下', { doc });
+	const upper = alertDialog('上', { doc });
+	assert.equal(closeTopDialog(), true);
+	assert.equal(await upper, undefined);
+	assert.equal(await isPending(lower), true);
+	assert.equal(closeTopDialog(), true);
+	assert.equal(await lower, false);
+	assert.equal(openDialogCount(), 0);
 });

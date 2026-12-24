@@ -1328,7 +1328,7 @@ function isAppMounted() {
  * variant の画面が描画先（isAppMounted）に描かれたら confirmAppReady() を呼ぶ。
  * 12 秒たっても描かれないときは、起動の失敗の印（JS のエラー・boot.js のエラー表示・tempura 型の [FAILED] 表示）が
  * 無ければ通信待ちとみなして成功にする。印があれば成功にせず、ライブアップデートの版ならプラグインが
- * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（救済画面のボタンで抜ける）
+ * appReadyTimeout（20 秒）で前の版へ戻す。同梱の版では何も起きない（boot.js がエラーを出していれば救済画面のボタンで抜ける）
  */
 function confirmWhenMounted() {
 	const mounted = isAppMounted;
@@ -1521,6 +1521,13 @@ function installBootErrorRescue(instanceUrl, variantName, variantVersion) {
 				screenCodes: parseBootErrorCodes(bootScreenText()),
 			});
 			if (interrupted.wait) {
+				// 落としすぎに後から気づけるよう、待ちにしたことを操作の記録に残す（このページで別のエラーが送られたときに見える）
+				startErrorReporting().then((mod) => mod?.addShellBreadcrumb?.({
+					category: 'boot',
+					level: 'warning',
+					message: '裏での起動が一時的な失敗で止まったため、救済画面ではなく待ちにした',
+					data: { failures: bootFailureReasons.length },
+				})).catch(() => {});
 				showNetworkWait(instanceUrl, interrupted.reasons);
 				return;
 			}
@@ -1938,7 +1945,8 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 		};
 
 		// Riricaメニューへ戻る 2 本指の長押し（800ms）は 2026-12-25 に外した（オーナー判断）。Riricaメニューへは
-		// Misskey のアカウントメニュー（__ririca.openLauncher）から戻る。起動できないときは救済画面のボタンで戻る
+		// Misskey のアカウントメニュー（__ririca.openLauncher）から戻る。boot.js がエラーを出したときは救済画面・待ちの表示のボタンで戻る。
+		// エラーも出さずに描かれないまま止まったとき（confirmWhenMounted の 12 秒）は、戻る手段が無い
 
 		// 端末端スワイプの「戻る」はネイティブに任せる（2026-12-02 実機確認）:
 		// iOS は allowsBackForwardNavigationGestures（ViewController.swift）が pushState の

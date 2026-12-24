@@ -7,6 +7,9 @@
 //
 // Misskey の画面の上でも使う（3 本指の診断）。Misskey の起動後は launcher.css が外れるので、見た目はここで直に付ける
 // （Riricaメニューのよくある質問のパネル・救済画面と同じ色）。
+// 置き場所は body ではなく <html> の直下にする（本家の boot.js の起動エラーの表示は body.innerHTML を丸ごと置き換えるので、
+// body に置くと表示だけが消えて Promise が終わらないまま残る）。
+// Android の戻るは一番上の表示をキャンセルする（closeTopDialog。back-button.js）
 // 画面に依存しない部分だけを document を差し替えて node --test で確かめる（test/shell/dialog.test.mjs）
 
 const Z_INDEX = 2147483647;
@@ -37,6 +40,14 @@ export function alertDialog(message, { okLabel = 'OK', monospace = false, doc = 
 /** 開いている表示の数（テスト用） */
 export function openDialogCount() {
 	return openStack.length;
+}
+
+/** 一番上の表示をキャンセル（確認なら false）で閉じる。閉じたら true（Android の戻る。back-button.js） */
+export function closeTopDialog() {
+	const top = openStack[openStack.length - 1];
+	if (top == null) return false;
+	top.finish(false);
+	return true;
 }
 
 function openDialog(doc, { message, okLabel, cancelLabel, monospace = false }) {
@@ -81,6 +92,8 @@ function openDialog(doc, { message, okLabel, cancelLabel, monospace = false }) {
 		const onKey = (e) => {
 			// 上に別の表示が重なっていれば、そちらに任せる
 			if (openStack[openStack.length - 1] !== entry) return;
+			// 押しっぱなしの繰り返しでは閉じない（開いたときの Enter の続きで、そのまま OK にしない）
+			if (e.repeat === true) return;
 			if (e.key === 'Escape') {
 				e.preventDefault();
 				e.stopPropagation?.();
@@ -88,8 +101,10 @@ function openDialog(doc, { message, okLabel, cancelLabel, monospace = false }) {
 			} else if (e.key === 'Enter') {
 				e.preventDefault();
 				e.stopPropagation?.();
-				// キャンセルにフォーカスを移していればキャンセル、それ以外は OK（window.confirm と同じ）
-				finish(cancel == null || e.target !== cancel);
+				// キャンセルにフォーカスを移していればキャンセル、それ以外は OK（window.confirm と同じ）。
+				// フォーカスが表示の外（Tab で後ろの要素へ移った）なら、どちらにも決めない
+				if (cancel != null && e.target === cancel) finish(false);
+				else if (e.target === ok || e.target == null || e.target === doc.body || e.target === doc.documentElement || card.contains?.(e.target)) finish(true);
 			}
 		};
 		const entry = { finish };
@@ -102,7 +117,7 @@ function openDialog(doc, { message, okLabel, cancelLabel, monospace = false }) {
 		card.appendChild(text);
 		card.appendChild(actions);
 		backdrop.appendChild(card);
-		doc.body.appendChild(backdrop);
+		(doc.documentElement ?? doc.body).appendChild(backdrop);
 		openStack.push(entry);
 		doc.addEventListener('keydown', onKey, true);
 		try { ok.focus({ preventScroll: true }); } catch { /* フォーカスできなくても押せる */ }
@@ -119,7 +134,8 @@ function dialogButton(doc, label, primary, onPress) {
 			? 'border:none;background:linear-gradient(90deg,rgb(134,179,0),rgb(74,179,0));color:#1a2214'
 			: 'border:1px solid #4a5a4e;background:transparent;color:#cfe3a8',
 	].join(';'));
-	// click が合成されない状態（3 本指の診断を出すのはそういうとき）でも押せるよう、touchend でも反応させる（救済画面のボタンと同じ）
+	// click が合成されない状態（3 本指の診断を出すのはそういうとき）でも押せるよう、touchend でも反応させる（救済画面のボタンと同じ）。
+	// touchend は触れ始めた要素に届くので、指をボタンの外へずらして離したときは押さない（window.confirm と同じくやめられるように）
 	let done = false;
 	const run = (e) => {
 		e?.preventDefault?.();
@@ -128,6 +144,14 @@ function dialogButton(doc, label, primary, onPress) {
 		onPress();
 	};
 	b.addEventListener('click', run);
-	b.addEventListener('touchend', run);
+	b.addEventListener('touchend', (e) => {
+		const t = e?.changedTouches?.[0];
+		const r = t == null ? null : b.getBoundingClientRect?.();
+		if (r != null && (t.clientX < r.left || t.clientX > r.right || t.clientY < r.top || t.clientY > r.bottom)) {
+			e.preventDefault?.();
+			return;
+		}
+		run(e);
+	});
 	return b;
 }

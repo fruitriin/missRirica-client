@@ -329,4 +329,6 @@ test('decideBootInterrupted: 前面での起動・読み直したあと・ほか
 	assert.deepEqual(decideBootInterrupted({ ...base, failures: [] }), none);
 	// boot.js が APP_IMPORT を出していれば当てない（6X）
 	assert.deepEqual(decideBootInterrupted({ ...base, screenCodes: ['APP_IMPORT', 'SOMETHING_HAPPENED_IN_PROMISE'] }), none);
+	// window の error で boot.js が SOMETHING_HAPPENED を出したもの（スクリプトの実行時エラー）は、IndexedDB の文言でも当てない
+	assert.deepEqual(decideBootInterrupted({ ...base, failures: [{ kind: 'error', reason: IDB_NO_TX }], screenCodes: ['SOMETHING_HAPPENED'] }), none);
 });

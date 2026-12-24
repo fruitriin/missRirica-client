@@ -88,7 +88,8 @@ export function snapshotForSwitch(doc, loc) {
 		activeEditable: isTextEditable(doc.activeElement),
 		filledEditable: editables.some(hasText),
 		postFormFiles: postFormHasFiles(doc),
-		modalOpen: doc.querySelector('._modalBg, .pswp--open, dialog[open]') != null,
+		// [data-ririca-dialog] はシェルの確認・お知らせの表示（dialog.js）
+		modalOpen: doc.querySelector('._modalBg, .pswp--open, dialog[open], [data-ririca-dialog]') != null,
 		mediaPlaying: [...doc.querySelectorAll('video, audio')].some((m) => m.paused === false && m.ended !== true),
 	};
 }
