@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.2.4"
+			"2.0.6+ota.2.5"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -173,8 +173,8 @@
 				"part": "7887a2e48aced6a90d26b63d5c974b3525cadf58ec148e3c7ba07ae4cc88b3ad"
 			},
 			"type4ny": {
-				"version": "2026.12.0-ririca.0",
-				"part": "a2c101e9cdf96697bbd200b32543290c94690a08667add3a3ae3649c8c2bb1eb"
+				"version": "2026.12.1-beta.3-ririca.0",
+				"part": "9b71adbd803a6860b5c15b7d287e6c4f83f02bce456aa67499e57b705e8feeea"
 			},
 			"ug4v": {
 				"version": "2026.12.0-ug4v-ririca.0",
@@ -195,6 +195,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-24",
+			"versions": [
+				"2.0.6+ota.2.5"
+			],
+			"changes": [
+				{
+					"variant": "type4ny",
+					"change": "updated",
+					"from": "2026.12.0-ririca.0",
+					"to": "2026.12.1-beta.3-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-24",
 			"versions": [
