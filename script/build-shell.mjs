@@ -15,7 +15,11 @@
 
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+
+// 実体のディレクトリか（シンボリックリンクは false）。www の client-assets がリンクだと ota-publish の走査が中を見ず、
+// 素材が丸ごと manifest から落ちる（2026-12-23 の 2.0.6+ota.2.1。variant-watch の view の client-assets はリンク）
+const isRealDir = (p) => { try { const s = lstatSync(p); return s.isDirectory() && !s.isSymbolicLink(); } catch { return false; } };
 import { parseArgs } from 'node:util';
 import { parseChangelog } from '../src/shell/changelog.js';
 import { computeShellHash, updateStoreShellRecord } from './lib/shell-hash.mjs';
@@ -422,7 +426,7 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 	const canReuseAssetsCache = !isFilteredBuild && combinedTreeStamp != null
 		&& cachedAssetsStamp === combinedTreeStamp && existsSync(assetsCache) && existsSync(variantAssetsRoot);
 	const canReuseFilteredWwwAssets = isFilteredBuild && !cleanBuild && combinedTreeStamp != null
-		&& prevOutState.clientAssetsStamp === combinedTreeStamp && existsSync(join(wwwDir, 'client-assets'))
+		&& prevOutState.clientAssetsStamp === combinedTreeStamp && isRealDir(join(wwwDir, 'client-assets'))
 		&& existsSync(variantAssetsRoot);
 
 	let activeClientAssetsStamp = combinedTreeStamp ?? cachedAssetsStamp;
@@ -432,11 +436,12 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 	} else if (canReuseAssetsCache) {
 		const canReuseWww = !cleanBuild && activeClientAssetsStamp != null
 			&& prevOutState.clientAssetsStamp === activeClientAssetsStamp
-			&& existsSync(join(wwwDir, 'client-assets'));
+			&& isRealDir(join(wwwDir, 'client-assets'));
 		if (!canReuseWww) {
 			rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
-			cpSync(assetsCache, join(wwwDir, 'client-assets'), {
+			cpSync(realpathSync(assetsCache), join(wwwDir, 'client-assets'), {
 				recursive: true,
+				dereference: true,
 				filter: (src) => {
 					const name = basename(src);
 					return name !== '.stamp' && !isMacJunkName(name) && !isVariantOnlyClientAsset(name);
@@ -498,11 +503,12 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 	} else if (existsSync(assetsCache)) {
 		const canReuseWww = !cleanBuild && activeClientAssetsStamp != null
 			&& prevOutState.clientAssetsStamp === activeClientAssetsStamp
-			&& existsSync(join(wwwDir, 'client-assets'));
+			&& isRealDir(join(wwwDir, 'client-assets'));
 		if (!canReuseWww) {
 			rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
-			cpSync(assetsCache, join(wwwDir, 'client-assets'), {
+			cpSync(realpathSync(assetsCache), join(wwwDir, 'client-assets'), {
 				recursive: true,
+				dereference: true,
 				filter: (src) => {
 					const name = basename(src);
 					return name !== '.stamp' && !isMacJunkName(name) && !isVariantOnlyClientAsset(name);

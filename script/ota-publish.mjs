@@ -267,6 +267,8 @@ function walkFiles(root) {
 	const walk = (dir) => {
 		for (const entry of readdirSync(dir, { withFileTypes: true })) {
 			const full = join(dir, entry.name);
+			// シンボリックリンクは黙って飛ばさずに止める。2.0.6+ota.2.1 は www の client-assets がリンクで、素材が丸ごと manifest から落ちた
+			if (entry.isSymbolicLink()) fail(`組んだ www にシンボリックリンクがあります（${relative(root, full)}）。中身が manifest に入らないので配れません`);
 			if (entry.isDirectory()) walk(full);
 			else if (entry.isFile() && entry.name !== '.DS_Store' && !entry.name.startsWith('._') && entry.name !== 'ota-builtin-hashes.json') {
 				out.push(relative(root, full).split(sep).join('/'));
@@ -439,7 +441,12 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 			}
 		}
 	};
-	for (const path of walkFiles(staging)) {
+	const stagedFiles = walkFiles(staging);
+	// 素材（効果音・バブルゲームなど）が入っていない www は配らない。シェルの指紋は client-assets を除くので、欠けても版名では気付けない
+	if (!stagedFiles.some((p) => p.startsWith('client-assets/sounds/')) || !stagedFiles.some((p) => p.startsWith('client-assets/drop-and-fusion/'))) {
+		fail('組んだ www に client-assets（効果音・バブルゲームの素材）がありません。npm run build:shell を確かめてください');
+	}
+	for (const path of stagedFiles) {
 		if (!LATE_SHELL_FILES.includes(path)) addFile(path);
 	}
 	for (const dir of unknownDirs) console.warn(`警告: vite/${dir}/ は ririca-assets.json の variants に無いので上げません`);
