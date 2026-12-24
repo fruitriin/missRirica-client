@@ -10,6 +10,7 @@
 		{ "version": "2026.10.1-buiso.1", "repositoryUrl": "https://github.com/i544c-me/buicha-social-misskey", "expect": "buiso" },
 		{ "version": "2026.12.0", "repositoryUrl": "https://github.com/jj1guj/jiskey", "expect": "jiskey" },
 		{ "version": "2026.12.0-nicomedkey", "repositoryUrl": "https://github.com/uboar/nicomedkey", "expect": "nicomedkey" },
-		{ "version": "2026.12.19+350c8c", "repositoryUrl": "https://codeberg.org/calckey/calckey", "expect": "cluckey" }
+		{ "version": "2026.12.19+350c8c", "repositoryUrl": "https://codeberg.org/calckey/calckey", "expect": "cluckey" },
+		{ "version": "2026.12.0-ug4v", "repositoryUrl": "https://github.com/ugfv-org/ugfv", "expect": "ug4v" }
 	]
 }
