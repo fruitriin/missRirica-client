@@ -17,6 +17,7 @@ import { setupAndroidClipboardRead } from './clipboard.js';
 import { instanceRewrite } from './instance-path.js';
 import { isCrossOrigin } from './cross-origin-credentials.js';
 import { pathAfterAccountSwitch } from './account-switch.js';
+import { accountTokenFor } from './account-token.js';
 import { accountForBoot, accountForLedger } from './account-snapshot.js';
 import { installEmbedRewrite } from './embed-relay.js';
 import { hasQuirk, recommendVariant as selectVariantByRules, recommendVariantDetail, sameServerVersion, variantLabelsFromRules } from './variant-select.js';
@@ -1749,8 +1750,16 @@ async function bootApp(instanceUrl, account, preferredVariant) {
 					// 'native'（パスワードログイン）/ 'miauth' / 'manual'。fork 側が
 					// メール未設定警告の抑制などトークン種別依存の表示に使う
 					tokenKind: a.tokenKind ?? null,
+					// Misskey のユーザー id（台帳の id とは別）。投稿フォームのアカウントの選択で、frontend の $i と突き合わせる
+					userId: a.account?.id ?? null,
 					active: a.id === activeId,
 				}));
+			},
+			// 投稿フォームで別のアカウントとして投稿するときに、選んだアカウントのトークンを渡す（fork の accounts.ts の standalone 分岐）。
+			// 接続中のサーバーの台帳のアカウントのものだけを返し、ほかは null（account-token.js）。トークンはログに出さない
+			getAccountToken(id) {
+				if (account == null) return Promise.resolve(null);
+				return Promise.resolve(accountTokenFor(loadAccounts(), id, instanceUrl));
 			},
 			// 共有の受け渡し（fork の utility/standalone-share.ts が起動時に一度だけ呼ぶ）。
 			// routeShare が置いた共有の内容（URLSearchParams の文字列）を渡し、今の画面の上で投稿ダイアログを開いてもらう
