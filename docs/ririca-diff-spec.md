@@ -99,7 +99,13 @@ v1.5 での該当差分:
 fork 側は signin の入口2つ（MkVisitorDashboard.signin / pleaseLogin）を standalone 時に
 `window.__ririca.openLauncher()` へ委譲するだけ（+33行。`utility/ririca-bridge.ts` を
 ブリッジのハブとして新設し、フック無しでは従来ダイアログにフォールバック = 挙動不変）。
-同一サーバーのアカウント追加用 MkSigninDialog（accounts.ts）は据え置き。
+同一サーバーのアカウント追加用 MkSigninDialog（accounts.ts の `getAccountWithSigninDialog`）は、2026-12-25 から standalone では
+Riricaメニューに委ねる（`eed196e952`。追加したアカウントが台帳に入らず一覧から消えるため）。フックが無ければ従来どおりダイアログを出す。
+2026-12-25 から、投稿フォームのアカウントの選択（`getAccountMenu` の `withExtraOperation: false`）と `getAccounts()` も
+standalone では台帳の接続中のサーバーのアカウントから組み、トークンはシェルのブリッジ `getAccountToken(id)`
+（接続中のサーバーの台帳のアカウントのトークンだけを返す）から受け取る（`8d5466551b`。Cluckey は `ririca-cluckey/standalone` の
+`7916375cc3`・`f1908e6752`。トークンが取れなければ投稿を止める）。
+`prefer.s.accounts` に残った台帳に無いアカウントは出さない。
 MiAuth 導線は未実装（将来、Riricaメニュー側の改善として検討する。fork 差分は不要の見込み）。
 
 ### U4: multi-account（インスタンス横断のアカウント管理）
