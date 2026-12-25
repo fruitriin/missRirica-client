@@ -48,6 +48,7 @@
 			"commit": "f5389f564dc7959bedac0d9bd25719117021a62c",
 			"date": "2026-12-24",
 			"reason": "Type4ny-project/Misskey の develop 4495ae2628（2026.12.1-beta.3）のツリーを、develop が取り込んだ本家 develop の最後のコミット ebc8d12353（beta.3 の 7 コミット後、beta.4 の前）の上に 1 コミットで載せた base-type4ny。前回の base-type4ny（c87f4bbda1、2026.12.0 の上）から fork 独自の依存・ビルドの入口の差分が増えたのは pnpm-lock.yaml だけで、lockfile の項目はどれも本家（ebc8d12353・beta.3・beta.4・develop）か前回の base にある（integrity も同じ。新しい git・tarball の依存なし。違いは packageManager の pnpm 12.28.0 の項目など）。package.json・pnpm-workspace.yaml・rolldown.config.ts・vite.config.ts・scripts/ の fork 独自の差分は前回と同じ。ツリーに秘密は無い（packages/frontend-worker/terraform は前回と同じで、tfvars.example の値は replace-me）"
-		}
+		},
+		{ "flavor": "ltn", "commit": "bc6730718d9a3aa889b3d993c37b631d6f1395e5", "date": "2026-12-25", "reason": "review-ltn.md を全部と misskey-games/build.js の全文を読んだ。止める項目なし。lockfile の新しい依存は @moq/web-transport 0.1.6 とプラットフォーム別のバイナリ 5 本だけで、npm レジストリ・integrity 一致・MIT OR Apache-2.0、install スクリプトなし（scripts は build・test などの開発用だけ）、allowBuilds の追加もない。backend の依存で、rolldown の external にしてありビルド時には読み込まれない。新しい workspace パッケージ misskey-games の build.js は esbuild と tsc（execa）を実行するだけで、通信・秘密の読み出し・リポジトリの外への書き込みはない（misskey-reversi の build.js と同じ形）。vite.config.ts は shiki の CDN 外部化の取りやめ・クラス名のハッシュの種・data-cy 属性の除去で、ビルドの設定の変更。scripts/ の差分は clean・dev・lint の対象の追加だけ（variant-watch の確認の段で review-ltn.md を読んで通した。20261225-131443）" }
 	]
 }
