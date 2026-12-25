@@ -4,13 +4,14 @@
 // インスタンスごとのプロファイルとして退避・復元する。
 
 import { IDB_FALLBACK_PREFIX, stripIdbFallbackFromProfile } from './storage-full.js';
+import { isShellKey } from './storage-clear.js';
 
 export const PROFILE_PREFIX = 'ririca:profile:';
 export const IDB_MAIN_DB = 'keyval-store';
 export const IDB_STORE = 'keyval';
 export const IDB_PROFILE_PREFIX = 'ririca-idb-profile::';
 
-// frontend が使う localStorage のキー（ririca:* 以外すべて）。消すとき（プロファイルの入れ替え・保存データの消去）はこれを全部消す。
+// frontend が使う localStorage のキー（ririca:* 以外すべて。Misskey の画面の localStorage.clear() が消す範囲〔storage-clear.js〕と同じ）。消すとき（プロファイルの入れ替え・保存データの消去）はこれを全部消す。
 // 退避（snapshotFrontendStorage）と復元（restoreFrontendStorage）では `idbfallback::` のキーを除く（2026-12-16、MISSRIRICA-6S・6R）。
 // IndexedDB が使えなかったときに Misskey の画面が localStorage に書いた IndexedDB の代わりのデータで、カスタム絵文字の一覧のように
 // 数 MB になりうる。退避に入れると、別のサーバーを使っている間も localStorage を圧迫し続ける。消しても次に IndexedDB を使えたときに取り直される
@@ -18,7 +19,7 @@ export function listFrontendKeys() {
 	const keys = [];
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
-		if (key != null && !key.startsWith('ririca:')) keys.push(key);
+		if (key != null && !isShellKey(key)) keys.push(key);
 	}
 	return keys;
 }

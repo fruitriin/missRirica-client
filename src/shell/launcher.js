@@ -44,6 +44,7 @@ import {
 	removeIdbFallbackKeys,
 	wrapStorageSetItemForFallback,
 } from './storage-full.js';
+import { wrapStorageClearKeepingShellKeys } from './storage-clear.js';
 import {
 	availableVariantLangs,
 	availableVariants,
@@ -97,6 +98,7 @@ import {
 	upsertAccountsBatch,
 } from './ledger.js';
 import {
+	PROFILE_PREFIX,
 	flushInstanceStorage,
 	skipOnboarding,
 	stripIdbFallbackFromProfiles,
@@ -1185,6 +1187,28 @@ try {
 	});
 } catch (error) {
 	console.warn('[storage] setItem を包めませんでした', error);
+}
+
+// Misskey の画面の `localStorage.clear()`（signout.ts。設定のログアウト・起動時に使用中のアカウントが削除・凍結と判定されたとき・
+// トークンの再生成など）で、台帳（ririca:accounts）・ほかのサーバーの退避（ririca:profile:<url>）などシェルのキーまで消えないよう、
+// clear を包んで ririca:* を残す（2026-12-26。判定は storage-clear.js）。boot.js を差し込む前に包む。
+// ログアウトのあとは Riricaメニューに戻す。台帳のアカウントはそのまま残す（台帳から消すのは Riricaメニューの操作だけ）:
+// - 使用中のアカウント（ririca:activeAccountId）を外す。signout() は clear のあと IndexedDB の削除などを待ってから読み直すので、
+//   その間にストリームの更新で account が書き戻されると、エントリポイントの signedOutInApp（account が消えたか）だけでは
+//   ログアウトを見分けられず、台帳のトークンで開き直してしまうため
+// - 今のサーバーの退避（ririca:profile:<ririca:lastBootOrigin>）も消す。前に別のサーバーへ切り替えたときの frontend のキー
+//   （ログアウト前の account を含む）が入っており、以前の clear で消えていたもの
+// 包めない環境（Storage.prototype を差し替えられない）では、今までどおり全部消える
+try {
+	const wrapped = wrapStorageClearKeepingShellKeys(window.Storage?.prototype, () => window.localStorage, ({ removed, kept, fallback }) => {
+		localStorage.removeItem(ACTIVE_KEY);
+		const bootOrigin = localStorage.getItem(LAST_BOOT_KEY);
+		if (bootOrigin != null) localStorage.removeItem(PROFILE_PREFIX + bootOrigin);
+		console.warn(`[storage] Misskey の画面が localStorage を消そうとしたため、シェルのキー ${kept} 件を残して ${removed} 件を消しました${fallback ? '（全部消してから書き戻した）' : ''}`);
+	});
+	if (!wrapped) console.warn('[storage] clear を包めませんでした（clear が無いか、すでに包まれています）');
+} catch (error) {
+	console.warn('[storage] clear を包めませんでした', error);
 }
 
 /** boot 中に捕まえた失敗の記録（救済画面と Sentry 報告に使う。起動完了後にリスナーを外す） */
