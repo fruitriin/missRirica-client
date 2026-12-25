@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.3.0"
+			"2.0.6+ota.3.1"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -109,8 +109,8 @@
 				"part": "f6b966610706f6b6505423d7394e962d73ff17d91456b5af8e50c8ae3a3f4f97"
 			},
 			"ltn": {
-				"version": "2026.12.0-ltn.29225-ririca.0",
-				"part": "9c175ce950f959ce1ca8a22ba88db2f4863669a76be63801a7e4d3ba78a2e001"
+				"version": "2026.12.1-ltn.29309-ririca.0",
+				"part": "2ee6c76e6a207f5b0b8bf5a124ff4ca114f93939395d4c5926f4a33f9f87667a"
 			},
 			"maniakey": {
 				"version": "2026.9.1-MA-ririca.0",
@@ -195,6 +195,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-25",
+			"versions": [
+				"2.0.6+ota.3.1"
+			],
+			"changes": [
+				{
+					"variant": "ltn",
+					"change": "updated",
+					"from": "2026.12.0-ltn.29225-ririca.0",
+					"to": "2026.12.1-ltn.29309-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-24",
 			"versions": [
