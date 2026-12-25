@@ -1,7 +1,11 @@
 {
 	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{core} = {base} から試験版の接尾辞〔-beta.0 など〕を外した x.y.z、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
 	"flavors": [
-		{ "flavor": "mistems", "base": "mistems/mistems-main" },
+		{
+			"flavor": "mistems",
+			"base": "mistems/mistems-main",
+			"notes": "統合後に、standalone 配信では「アカウント一覧を再読み込み」（accounts.ts の refreshAccounts）で失効した使用中でないアカウントの保存と設定を消さない手直しコミット（404406f3ce）を旧 ririca-main-mistems から cherry-pick し直すこと（台帳に残って一覧に出続け、設定だけが消えるため。mistems 独自の refreshAccounts なので ririca/token-signin では直せない）"
+		},
 		{
 			"flavor": "io",
 			"base": "io/main",
@@ -50,7 +54,7 @@
 		{
 			"flavor": "square",
 			"base": "square/yuriha-master",
-			"notes": "frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので legacy-frontend-loader.mjs が差し替える"
+			"notes": "frontend の loader/boot.js が翻訳をサーバーの /assets/locales/ から取る形なので legacy-frontend-loader.mjs が差し替える。統合後に、standalone 配信でのサブアカウントの閉鎖・投稿フォームの使用中のアカウント・トークン失効時のログインし直し・サブアカウントの同期をシェルの台帳に合わせる手直しコミット（32c377f32f。accounts.ts と pages/settings/accounts.vue）を旧 ririca-main-square から cherry-pick し直すこと（square 独自のサブアカウントと再ログインの処理なので ririca/token-signin では直せない）"
 		},
 		{
 			"flavor": "mewl",
