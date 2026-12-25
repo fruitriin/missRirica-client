@@ -109,7 +109,7 @@ standalone では台帳の接続中のサーバーのアカウントから組み
 2026-12-26 から、設定のアカウントの一覧（`pages/settings/accounts.vue`）も standalone では台帳の接続中のサーバーのアカウントから組む
 （store にユーザー情報が無いアカウントは台帳の名前とアバターで出す）。切り替え（`switchAccount`）は台帳の使用中のアカウントを変えて開き直し、
 追加は Riricaメニューのログインの画面（`openLauncher({ view: 'signin' })`）、削除は「Riricaメニューで削除」として Riricaメニューのアカウントのタブを開く
-（`5dcd5b3120`。Cluckey は `ririca-cluckey/standalone` の `62ade8990a`）。frontend の保存だけを書き換えると、開き直したときにシェルが台帳の使用中のアカウントで開くため。
+（`ff6ef52e1b`。Cluckey は `ririca-cluckey/standalone` の `62ade8990a`）。frontend の保存だけを書き換えると、開き直したときにシェルが台帳の使用中のアカウントで開くため。
 MiAuth 導線は未実装（将来、Riricaメニュー側の改善として検討する。fork 差分は不要の見込み）。
 
 ### U4: multi-account（インスタンス横断のアカウント管理）
