@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.4.0"
+			"2.0.6+ota.4.1"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -81,8 +81,8 @@
 				"part": "048aff0d2c92e950c20b58f1be77e904ca8c1a925f4dc55b810544be58b514f0"
 			},
 			"ikaskey": {
-				"version": "2026.10.1-ikaskey-ririca.0",
-				"part": "7c8126c77fbb956e97f7a0ce464f667cfef5c1b6e63a5a01484475626fefb9b6"
+				"version": "2026.12.0-ikaskey-ririca.0",
+				"part": "4d15de94f4fedfb60bb9bdf8810d7175fdcb91d5c2e78dab9128a71f375d0be8"
 			},
 			"inokashiraskey": {
 				"version": "2026.12.0-inokashiraskey.2-ririca.0",
@@ -195,6 +195,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-26",
+			"versions": [
+				"2.0.6+ota.4.1"
+			],
+			"changes": [
+				{
+					"variant": "ikaskey",
+					"change": "updated",
+					"from": "2026.10.1-ikaskey-ririca.0",
+					"to": "2026.12.0-ikaskey-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-26",
 			"versions": [
