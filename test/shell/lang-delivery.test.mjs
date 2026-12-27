@@ -7,6 +7,7 @@ import {
 	collectDeferredWantedLangs,
 	collectNeededLangs,
 	collectProfileLangs,
+	langToPin,
 	normalizeBundledLang,
 	pickFallbackLang,
 	recordUsedLang,
@@ -120,4 +121,12 @@ test('一時フォールバック時の希望言語保留: 元の選択を失わ
 	saveDeferredWantedLang(storage, url, 'ja-KS', 'ja-JP');
 	clearDeferredWantedLang(storage, url);
 	assert.deepEqual(collectDeferredWantedLangs(storage), []);
+});
+
+test('langToPin: 確かめた言語を boot.js に使わせるため、lang が無い・違うときだけ書く（MISSRIRICA-6X）', () => {
+	// 英語の端末で lang が無い: シェルは en-US を確かめる。書かないと misskey.io の boot.js は ja-JP を読みに行く
+	assert.equal(langToPin(null, resolveBootLang(null, 'en-GB')), 'en-US');
+	assert.equal(langToPin('ja', 'ja-JP'), 'ja-JP');
+	assert.equal(langToPin('ja-JP', 'ja-JP'), null);
+	assert.equal(langToPin('ja-JP', ''), null);
 });

@@ -68,6 +68,7 @@ import {
 } from './live-update.js';
 import {
 	clearDeferredWantedLang,
+	langToPin,
 	pickFallbackLang,
 	resolveDesiredBootLang,
 	saveDeferredWantedLang,
@@ -831,10 +832,12 @@ async function ensureBootLang(instanceUrl, variantName, variant) {
 	});
 	markLangUsed(wantedLang);
 	if (await isVariantLangAvailable(variantName, wantedLang, variant)) {
-		if (fromDeferred) {
-			try { localStorage.setItem('lang', wantedLang); } catch { /* 続行 */ }
-			clearDeferredWantedLang(localStorage, instanceUrl);
+		// 確かめた言語を boot.js にそのまま使わせる（fork の boot.js は lang が無いときの決め方が違うことがある。langToPin）
+		const pin = langToPin(localStorage.getItem('lang'), wantedLang);
+		if (pin != null) {
+			try { localStorage.setItem('lang', pin); } catch { /* 続行 */ }
 		}
+		if (fromDeferred) clearDeferredWantedLang(localStorage, instanceUrl);
 		return wantedLang;
 	}
 	const available = await availableVariantLangs(variantName, variant);

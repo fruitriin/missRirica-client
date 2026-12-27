@@ -236,6 +236,20 @@ export function clearDeferredWantedLang(storage, instanceUrl) {
  * 保留中の希望言語（ririca:wantedLangs）を踏まえて、今回の起動で使うべき言語を決める。
  * @returns {{ wantedLang: string, fromDeferred: boolean }}
  */
+/**
+ * 起動の前に localStorage.lang へ書いておく言語を返す（書かなくてよいときは null）。
+ * シェルが「揃っている」と確かめた言語を、boot.js にそのまま使わせるため。
+ * fork の boot.js は言語の決め方が本家と違うことがある（misskey.io は lang が無いと navigator を見ずに ja-JP にする）。
+ * 予測が外れると、言語別の配信で届いていない言語を読みに行って APP_IMPORT で止まる（MISSRIRICA-6X）
+ * @param {unknown} storedLang 今の localStorage.lang
+ * @param {string} bootLang シェルが確かめた言語
+ * @returns {string | null}
+ */
+export function langToPin(storedLang, bootLang) {
+	if (typeof bootLang !== 'string' || bootLang === '') return null;
+	return storedLang === bootLang ? null : bootLang;
+}
+
 export function resolveDesiredBootLang({ storage, instanceUrl, navigatorLang = '', supportedLangs = DEFAULT_BUNDLED_LANGS }) {
 	const storedLang = storage?.getItem?.('lang') ?? null;
 	const map = readWantedMap(storage);
