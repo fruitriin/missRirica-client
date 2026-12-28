@@ -518,12 +518,32 @@ async function skipHeldRun(state, { flavors, all, reason }) {
 		console.error(`鍵が取れない: ${(got.judged ?? judgeLock(got.existing)).reason}`);
 		return 2;
 	}
+	// ここから先で予期しない例外が出たら、鍵を外してから投げ直す（段の失敗は failedStage で扱う）
+	try {
+		return await skipHeldLocked(state, plan, { flavors, all, reason });
+	} catch (err) {
+		releaseLock(lockPath(), { kind: 'auto' });
+		throw err;
+	}
+}
+
+async function skipHeldLocked(state, plan, { flavors, all, reason }) {
+	const release = () => releaseLock(lockPath(), { kind: 'auto' });
 	// 鍵を取ってから読み直す（ほかの run・skip が先に進めていたら、その state で判断し直す）
 	const latest = loadState(statePath());
 	const again = latest?.runId === state.runId ? planPublishSkip(latest, { flavors, all, reason, at: plan.state.publishSkips.at(-1).at }) : { ok: false, error: '配信待ちの実行が変わった。status で確かめ直す' };
 	if (!again.ok) {
-		releaseLock(lockPath(), { kind: 'auto' });
+		release();
 		console.error(again.error);
+		return 1;
+	}
+	// run の再開と同じ、始める前の確認（Sentry・GitHub・OTA の鍵・管理 API・ディスクの空き。作業場所は前の実行のもの）
+	const checks = runPreflight({ wt, native: latest.natives?.[0], allowOwnLock: { runId: latest.runId }, skipWorktree: true });
+	console.log(formatChecks(checks));
+	const failed = summarizePreflight(checks).failed;
+	if (failed.length > 0) {
+		release();
+		console.error(`始める前の確認で止めた（見送りも記録していない）\n${formatChecks(failed)}`);
 		return 1;
 	}
 	keepAwake();

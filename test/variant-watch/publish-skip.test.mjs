@@ -252,3 +252,67 @@ test('run.mjs skip: 見送れない配信待ちは鍵も state も触らずに�
 		rmSync(dir, { recursive: true, force: true });
 	}
 });
+
+test('2.0 から外すコミット: 外した op を記録し、production にある variant は外さず、push 済みの再開は記録だけ進める', async () => {
+	const fork = opsForNewFork({ flavor: 'buiso', base: 'buiso/main', versionRule: '-buiso([.+\\d-]|$)', label: 'buicha.social', exampleVersion: '2026.10.1-buiso.1' });
+	const tag = opsForUpstreamTag('2026.12.1');
+	const ops = [...fork, ...tag];
+	const held = heldState({ targets: [target('buiso', { id: 'C:buicha.social', kind: 'C' }), target('2026.12.1', { id: 'B:2026.12.1', kind: 'B' }), target('kinel')], ops });
+	const st = planPublishSkip(held, { flavors: ['buiso', '2026.12.1'], reason: REASON }).state;
+	const calls = [];
+	const saved = [];
+	const deps = (overrides = {}) => ({
+		productionVariants: async () => new Set(['kinel']),
+		commitAndPush: async (_s, input) => {
+			calls.push(input);
+			return { ok: true, sha: 'b'.repeat(40) };
+		},
+		fastForwardMain: () => '早送りした',
+		...overrides,
+	});
+	const out = await revertSkippedData(st, { mainRoot: '/main', save: (s) => saved.push(s), deps: deps() });
+	assert.equal(calls.length, 1);
+	assert.ok(calls[0].ops.every((o) => o.remove === true));
+	assert.deepEqual([...new Set(calls[0].ops.map((o) => o.file))].sort(), ['script/flavors.json', 'script/variant-rules.json', 'test/variant-watch/rule-cases.json']);
+	assert.match(calls[0].message, /^\[script\] variant-watch: 配信を見送った buiso・2026\.12\.1 の規則・flavors\.json を外す/);
+	assert.match(calls[0].message, /Co-Authored-By: Claude Opus 5\.5/);
+	assert.ok(out.targets.filter((t) => t.status === 'skipped').every((t) => t.publishSkip.revert === 'b'.repeat(40)));
+	assert.deepEqual(out.ops, [], '外した op は state.ops から除く');
+	assert.equal(out.skipRevertStarted, false);
+	assert.equal(saved[0].skipRevertStarted, true, 'push の前に始めた印を書く');
+	assert.match(formatReport(out), /2\.0: 見送った buiso・2026\.12\.1 の規則・flavors\.json を外した bbbbbbbbbb を origin\/2\.0 に push（いつものチェックアウト: 早送りした）/);
+	// 何度呼んでもよい（もう pending が無い）
+	assert.equal(await revertSkippedData(out, { deps: deps({ commitAndPush: async () => assert.fail('二度コミットしない') }) }), out);
+
+	// production にもうある variant（見送っているあいだに別の配信が出した）は外さない
+	const kept = await revertSkippedData(st, { deps: deps({ productionVariants: async () => new Set(['buiso']) }) });
+	assert.equal(kept.targets.find((t) => t.flavor === 'buiso').publishSkip.revert, 'kept');
+	assert.ok(calls.at(-1).ops.every((o) => o.value?.variant !== 'buiso' && o.name !== 'buiso' && o.value?.flavor !== 'buiso' && o.value?.expect !== 'buiso'), 'buiso の行は外す op に入れない');
+	assert.match(formatReport(kept), /いまの production にあるので、2\.0 の規則・flavors\.json は外さない/);
+	// catalog を読めなければ外さずに投げる（次の run が publish からやり直す）
+	await assert.rejects(revertSkippedData(st, { deps: deps({ productionVariants: async () => { throw new Error('/check を読めない'); } }) }), /\/check/);
+
+	// push したあと記録する前に落ちた: 次は「変更なし」で、始めた印を見て push 済みとして記録し、早送りも試す
+	let ff = 0;
+	const resumed = await revertSkippedData({ ...st, skipRevertStarted: true }, { mainRoot: '/main', deps: deps({ commitAndPush: async () => ({ ok: true, sha: 'c'.repeat(40), nothing: true }), fastForwardMain: () => { ff++; return '早送りした'; } }) });
+	assert.equal(ff, 1);
+	assert.ok(resumed.targets.filter((t) => t.status === 'skipped').every((t) => t.publishSkip.revert === 'resumed'));
+	assert.match(formatReport(resumed), /前の試みで外して push 済み/);
+	// 始めていないのに変更なし（2.0 の行を手で直した・外した）は、何もせず報告に注意を出す
+	const nothing = await revertSkippedData(st, { mainRoot: '/main', deps: deps({ commitAndPush: async () => ({ ok: true, sha: 'c'.repeat(40), nothing: true }), fastForwardMain: () => assert.fail('早送りしない') }) });
+	assert.match(formatReport(nothing), /2\.0 に外す行が無かった/);
+	// コミットに失敗したら投げる（state は publish の段のまま残り、次の run が続きからやり直す）
+	await assert.rejects(revertSkippedData(st, { deps: deps({ commitAndPush: async () => ({ ok: false, error: '2.0 の上に当て直したら npm test が失敗した' }) }) }), /npm test/);
+});
+
+test('--all と variant の指定は一緒に使わない。2 回見送ったら、残りは最後の見送りのものだけを出す', () => {
+	assert.match(planPublishSkip(heldState(), { all: true, flavors: ['io'], reason: REASON }).error, /一緒に使わない/);
+	const first = planPublishSkip(heldState(), { flavors: ['io'], reason: REASON }).state;
+	// 残りを配ったら、また配信の判断で止まった（kinel の Debug ID）
+	const heldAgain = { ...first, phase: 'held', resumeFrom: 'publish', publishDecision: { native: '2.0.6', mode: 'partial', decisions: [{ kind: 'local-debug-ids', names: ['kinel'] }], reason: 'kinel' } };
+	const second = planPublishSkip(heldAgain, { flavors: ['kinel'], reason: 'kinel も今日は直せないので見送る' }).state;
+	const report = formatReport(second);
+	assert.doesNotMatch(report, /残りの kinel を配る/);
+	assert.match(report, /配るものが残らないので、OTA は出さずに実行を終える/);
+	assert.equal((report.match(/^配信の段で見送った: /gm) ?? []).length, 2);
+});

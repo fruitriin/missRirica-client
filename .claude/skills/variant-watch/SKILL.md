@@ -192,13 +192,17 @@ node script/variant-watch/run.mjs skip --all --reason "…"       # 全部（配
 - 見送ったものは status が `skipped` になり、publish・check の対象から外れる。残りがあれば publish → check → report まで進め、残りが無ければ配らずに実行を完了にする（次の `run` は新しい版の不一致を拾う）
 - 止めた理由に挙がった variant を見送らずに残すと、注意が出る（残りを配ると同じ理由でまた配信待ちになる）
 - 見送れない種類（基準の版・引き継ぐ variant・手元の `frontends/` が原因のもの）と、シェルの更新・`/check` の NG の配信待ちは断る。ほかのストアの版にもう配った実行（`published` がある）も、版ごとに variant が分かれるので断る
+- 始める前の確認（preflight）は `run` の再開と同じものを行い、通らなければ見送りを記録せずに断る。`--all` と variant の指定は一緒に使わない
 
 見送った variant の手元と 2.0 の扱い:
 
 - **手元の `frontends/`**: 作った variant は check の段（配り終えたあと）まで `frontends/` に入れないので、配信待ちの時点では前の版のまま。戻すものは無い。
   作った成果物は `frontends.bak/vw-<runId>/staging/<flavor>` に残り、実行の後始末で消える。次の全量の配信は `frontends/` の前の版を、次の差分の配信は production の版を引き継ぐので、見送った版が黙って出ることは無い
 - **2.0**: 作り直し（A）の variant は 2.0 に何も足していないので、何もしない（確認の段で通した記録 `reviewed-bases.json` は、配らなくても読んだ判断が変わらないので残す）。
-  新しい fork（C）・本家のタグ（B）は、この実行が足した判定の規則・`labels`・`flavors.json`・規則の確かめの例を、publish の段が**配る前に**外すコミットにして origin/2.0 に push する（中身がまったく同じ行だけを外す。npm test・lint を通してから）。外さないと、残りの OTA に production に無い variant を指す規則が載る
+  新しい fork（C）・本家のタグ（B）は、この実行が足した判定の規則・`labels`・`flavors.json`・規則の確かめの例を、publish の段が**配る前に**外すコミットにして origin/2.0 に push する（中身がまったく同じ行だけを外す。npm test・lint を通してから）。外さないと、残りの OTA に production に無い variant を指す規則が載る。
+  ただし、いまの production の catalog にもうある variant（見送っているあいだに別の配信が出した。`downgrade` で止まったときなど）は production の定義なので外さない。`/check` を読めなければ外さずに止まり、次の `run` が publish からやり直す。
+  外すコミットが失敗し続ける（2.0 の上で npm test・lint が通らないなど）と、毎日の `run` が publish で失敗する（`skip`・`abort` では抜けられない）。報告のエラーを見て 2.0 を直すか、
+  鍵を取って手で 2.0 からその行を外して push する。次の `run` は「外す行が無い」として記録だけ進める
 - **fork**: push 済みの `ririca-main-<flavor>`・`base-<flavor>` はそのまま（消さない・force push しない）。次の作り直しが `--force-with-lease` で上書きする
 
 次の実行での扱い: 見送ったものは `history.json` の持ち越し（status `skipped`）に入り、新しいイベントが無くても次の `run` の候補に戻る。

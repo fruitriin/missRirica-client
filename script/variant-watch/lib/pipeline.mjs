@@ -998,6 +998,7 @@ export function planPublishSkip(state, { flavors = [], all = false, reason, at =
 		return { ok: false, error: `止めた理由 ${kinds} は、作った variant を見送っても片付かない（基準の版・引き継ぐ variant・手元の frontends/ の問題）。報告の「次の手」のとおり、オーナーに確かめて片付ける` };
 	}
 	const pushed = (state.targets ?? []).filter((t) => t.status === 'pushed').map((t) => t.flavor);
+	if (all && flavors.filter(Boolean).length > 0) return { ok: false, error: '--all と variant の指定は一緒に使わない（どちらか 1 つ）' };
 	const wanted = all ? pushed : [...new Set(flavors.filter(Boolean))];
 	if (wanted.length === 0) return { ok: false, error: `見送る variant を指定する（配る予定のもの: ${pushed.join('・') || 'なし'}。全部なら --all）` };
 	const unknown = wanted.filter((f) => !pushed.includes(f));
@@ -1032,36 +1033,80 @@ export function planPublishSkip(state, { flavors = [], all = false, reason, at =
 	return { ok: true, state: next, skipped: wanted, remaining, warnings, historyEntries };
 }
 
+/** いまの production の catalog（ストアの版ごと）に入っている variant の名前。読めなければ投げる */
+async function productionVariants(state) {
+	const names = new Set();
+	for (const native of state.natives ?? []) {
+		const c = await fetchCheck(platformOf(state.storeVersions, native), native);
+		const variants = c?.catalog?.variants;
+		if (variants == null || typeof variants !== 'object') throw new Error(`/check（${native}）の catalog を読めない`);
+		for (const name of Object.keys(variants)) names.add(name);
+	}
+	return names;
+}
+
 /**
  * 見送った variant の分としてこの実行が 2.0 に足したデータ（判定の規則・flavors.json・規則の確かめの例）を外すコミットを、origin/2.0 に push する。
- * 外したあとで npm test・lint を通す（commitAndPush）。外すものが無い（作り直しの variant・もう外してある）ならコミットしない。
- * 何度呼んでもよい（push したあと記録する前に落ちても、次は「変更なし」になって記録だけ進む）
+ * 外したあとで npm test・lint を通す（commitAndPush）。外すものが無い（作り直しの variant・もう外してある・手で直してある）ならコミットしない。
+ * いまの production の catalog にもうある variant（見送っているあいだに別の配信が出した。downgrade で止まったときなど）は、production の定義なので外さない。
+ * catalog を読めなければ外さずに投げる（次の run が publish からやり直す）。
+ * 何度呼んでもよい（push したあと記録する前に落ちても、次は「変更なし」になり、始めた印〔skipRevertStarted〕を見て push 済みとして記録する）
+ * @param {object} state
+ * @param {{ mainRoot?: string | null, save?: (s: object) => void, deps?: { commitAndPush?: Function, productionVariants?: Function, fastForwardMain?: Function } }} [opts]
  */
-export async function revertSkippedData(state, { mainRoot = null, save = () => {} } = {}) {
+export async function revertSkippedData(state, { mainRoot = null, save = () => {}, deps = {} } = {}) {
 	const pending = (state.targets ?? []).filter((t) => t.publishSkip?.revert === 'pending');
 	if (pending.length === 0) return state;
-	const flavors = pending.map((t) => t.flavor);
+	const commitFn = deps.commitAndPush ?? commitAndPush;
+	const ffFn = deps.fastForwardMain ?? fastForwardMain;
+	const mark = (current, names, value) => ({ ...current, targets: current.targets.map((t) => (names.includes(t.flavor) && t.publishSkip?.revert === 'pending' ? { ...t, publishSkip: { ...t.publishSkip, revert: value } } : t)) });
+	let current = state;
+	const inProduction = await (deps.productionVariants ?? productionVariants)(state);
+	const kept = pending.map((t) => t.flavor).filter((f) => inProduction.has(f));
+	if (kept.length > 0) {
+		current = mark(current, kept, 'kept');
+		current = { ...current, skipReverts: [...(current.skipReverts ?? []), { flavors: kept, sha: null, kept: true, note: 'いまの production にあるので、2.0 の規則・flavors.json は外さない' }] };
+		log(current, `publish: 見送った ${kept.join('・')} は production にあるので、2.0 のデータを外さない`);
+	}
+	const flavors = pending.map((t) => t.flavor).filter((f) => !kept.includes(f));
 	const ops = revertOpsFor(state.ops, flavors);
-	const markAll = (current, value) => ({ ...current, targets: current.targets.map((t) => (flavors.includes(t.flavor) && t.publishSkip?.revert === 'pending' ? { ...t, publishSkip: { ...t.publishSkip, revert: value } } : t)) });
-	if (ops.length === 0) return markAll(state, 'none');
+	if (flavors.length === 0 || ops.length === 0) {
+		current = mark(current, flavors, 'none');
+		save(current);
+		return current;
+	}
+	const started = current.skipRevertStarted === true;
+	save({ ...current, skipRevertStarted: true });
 	const opFiles = [...new Set(ops.map((o) => o.file))];
 	const files = () => changedTracked(state.wt).filter((f) => opFiles.includes(f));
+	const targets = pending.filter((t) => flavors.includes(t.flavor));
 	const message = `[script] variant-watch: 配信を見送った ${flavors.join('・')} の規則・flavors.json を外す（${state.runId}）\n\n`
-		+ `${pending.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}）: ${safeText(t.publishSkip.reason, 200)}`).join('\n')}\n\n`
+		+ `${targets.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}）: ${safeText(t.publishSkip.reason, 200)}`).join('\n')}\n\n`
 		+ 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
-	const res = await commitAndPush(state, { ops, files, message, label: '見送った variant のデータを外すコミット' });
+	const res = await commitFn(current, { ops, files, message, label: '見送った variant のデータを外すコミット' });
 	if (!res.ok) throw new Error(res.error);
-	const ff = res.nothing || mainRoot == null ? '変更なし' : fastForwardMain(mainRoot, res.sha);
+	// 変更なし: 前の試みが push してから記録する前に落ちた（started）か、2.0 にもう外す行が無い（手で外した・手で直した）
+	const resumed = res.nothing === true && started;
+	const ff = mainRoot == null || (res.nothing && !started) ? '変更なし' : ffFn(mainRoot, res.sha);
 	const removed = new Set(ops.map((o) => JSON.stringify({ ...o, remove: undefined })));
-	let next = markAll(state, res.nothing ? 'none' : res.sha);
-	next = {
-		...next,
-		ops: (state.ops ?? []).filter((o) => !removed.has(JSON.stringify({ ...o, remove: undefined }))),
-		skipReverts: [...(state.skipReverts ?? []), { flavors, sha: res.nothing ? null : res.sha, nothing: res.nothing === true, fastForward: ff, files: opFiles }],
+	current = mark(current, flavors, res.nothing ? (resumed ? 'resumed' : 'none') : res.sha);
+	current = {
+		...current,
+		skipRevertStarted: false,
+		ops: (current.ops ?? []).filter((o) => !removed.has(JSON.stringify({ ...o, remove: undefined }))),
+		skipReverts: [...(current.skipReverts ?? []), {
+			flavors,
+			sha: res.nothing ? null : res.sha,
+			nothing: res.nothing === true,
+			resumed,
+			fastForward: ff,
+			files: opFiles,
+			...(res.nothing && !started ? { note: '2.0 に外す行が無かった（手で外した・手で直した）。2.0 の規則・flavors.json を確かめる' } : {}),
+		}],
 	};
-	save(next);
-	log(next, `publish: 見送った ${flavors.join('・')} のデータを 2.0 から外した（${res.nothing ? '変更なし' : res.sha.slice(0, 10)}、いつものチェックアウト: ${ff}）`);
-	return next;
+	save(current);
+	log(current, `publish: 見送った ${flavors.join('・')} のデータを 2.0 から外した（${res.nothing ? (resumed ? '前の試みで push 済み' : '変更なし') : res.sha.slice(0, 10)}、いつものチェックアウト: ${ff}）`);
+	return current;
 }
 
 /**
@@ -1280,15 +1325,20 @@ export function formatReport(state, { resolved = [], gaveUp = [], pendingCount =
 		lines.push('  次の手:');
 		for (const step of decision.next ?? []) lines.push(`  - ${step}`);
 	}
-	for (const s of state.publishSkips ?? []) {
+	const skips = state.publishSkips ?? [];
+	for (const [i, s] of skips.entries()) {
 		// 配信の段で見送ったもの（run.mjs skip）。止めた理由と見送った理由を出す
 		lines.push(`配信の段で見送った: ${(s.flavors ?? []).map((f) => safeText(f, 60)).join('・')}（止めた理由: ${(s.decisions ?? []).map((d) => DECISION_KINDS[d.kind] ?? '種類が分からない').join('・')}${s.native != null ? `、${safeText(s.native, 40)}` : ''}）`);
 		lines.push(`  見送った理由: ${safeError(s.reason, 300)}`);
 		if (s.decisionReason != null) lines.push(`  ota-publish の理由: ${safeError(s.decisionReason, 400)}`);
-		lines.push(`  ${(s.remaining ?? []).length > 0 ? `残りの ${s.remaining.map((f) => safeText(f, 60)).join('・')} を配る` : '配るものが残らないので、OTA は出さずに実行を終える'}。見送ったものは次の run が版の不一致からもう一度作り直す`);
+		// 残りは最後の見送りのものだけが今の予定（2 回見送ったとき、前の「残りを配る」を出さない）
+		if (i === skips.length - 1) lines.push(`  ${(s.remaining ?? []).length > 0 ? `残りの ${s.remaining.map((f) => safeText(f, 60)).join('・')} を配る` : '配るものが残らないので、OTA は出さずに実行を終える'}。見送ったものは次の run が版の不一致からもう一度作り直す`);
 	}
 	for (const r of state.skipReverts ?? []) {
-		if (r.sha != null) lines.push(`2.0: 見送った ${r.flavors.map((f) => safeText(f, 60)).join('・')} の規則・flavors.json を外した ${r.sha.slice(0, 10)} を origin/2.0 に push（いつものチェックアウト: ${r.fastForward}）`);
+		const names = (r.flavors ?? []).map((f) => safeText(f, 60)).join('・');
+		if (r.sha != null) lines.push(`2.0: 見送った ${names} の規則・flavors.json を外した ${r.sha.slice(0, 10)} を origin/2.0 に push（いつものチェックアウト: ${r.fastForward}）`);
+		else if (r.resumed) lines.push(`2.0: 見送った ${names} の規則・flavors.json は前の試みで外して push 済み（いつものチェックアウト: ${r.fastForward}）`);
+		else if (r.note != null) lines.push(`2.0: 見送った ${names}: ${r.note}`);
 	}
 	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => safeText(p.version, 60)).join(' / ')}（production）`);
 	for (const t of state.targets ?? []) {
