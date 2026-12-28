@@ -55,6 +55,11 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
 - 版のメタデータに「組み方の版」（build-shell の variant の展開・書き換えの版。今の `flavorStamp` の `v: 3`）を記録する。
   組み方が変わったら、前の版の variant は引き継げない
 - この項目より前に配った版には `assets` が無い。差分で配る最初の 1 回の前に、全量で 1 回配って種を作る
+- `GET /admin/parts/<sha256>` を足す（今は `PUT` だけ）。項目 3 で、前の版のシェルの断片から素材の項目を引き継ぐのに使う
+- **`/check` 用のスナップショット `recent:<native>` を軽くする**（レビュー指摘 2）。今の `saveRelease()` は版を丸ごと最新 10 件ぶん保存し、
+  `/check` のたびに全部を JSON.parse している（2026-12-28 時点で版 1 件が約 53KB）。ここへ 47 本ぶんの `assets`（約 27KB）を足すと重くなるので、
+  `recent:<native>` には `/check` が読む項目（version・native・channel・withdrawn・catalog など。実装のときに `handleCheck` が読む項目を洗い出して決める）だけを残し、
+  `variants` の詳細と `assets` は `release:<版名>` 側だけに置く。この軽量化は差分の配信と関係なく今の `/check` にも効く
 
 ### 項目 2: build-shell に「手元に無い variant を前の版の情報で埋める」モードを足す
 
@@ -67,12 +72,23 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
   - (b) 前の版のシェルの断片から `client-assets/`・`twemoji/`・`fluent-emoji/` の項目を引き継ぎ、新しい variant の素材だけを足す。`misskey/` が要らない
   - 推奨は (b)。手元以外でビルドするときにも使えるため。ただし素材はシェルの指紋の対象外なので、引き継ぎを誤っても採番では気付けない。
     テストで、全量で組んだ場合と項目の一覧が同じになることを確かめる
+  - **(b) は build-shell ではなく ota-publish の仕事になる**（レビュー指摘 1）。R2 の `parts/<sha256>.json` は manifest の項目（ファイル名・ハッシュ・download_url）で、
+    ファイルの実体ではない。build-shell は素材を www に置かず、ota-publish が前の版のシェルの断片を `GET /admin/parts/<sha256>` で取り、素材の項目を新しいシェルの断片へ合わせる（項目 3）
+  - (b) で `misskey/` を要らなくするには、新しく作った variant だけが持つ素材（`packages/frontend/assets` 由来のもの、`*.sf2` など）を、variant のビルドの成果物（`frontends/<flavor>/`）に退避しておく仕組みも要る
 
 ### 項目 3: ota-publish に差分の配信を足す
 
 - **対象**: `script/ota-publish.mjs`（組み立ては関数に切り出して `script/lib/` に置く）
-- `publish --reuse-previous`（とその対象を絞る `--only <a,b>`）を足す。基準は同じストアの版の、取り下げていない最新の版
-  （`--base <版名>` で指定もできる）
+- `publish --reuse-previous --only <a,b>` を足す。**`--reuse-previous` には `--only` を必須にする**（レビュー指摘 5）。手元の `frontends/` に古い variant が残っていても、
+  `--only` に挙げた variant だけを手元から取り、ほかは基準の版から引き継ぐ。手元の古い成果物で本番を巻き戻さないため
+  - 手元から取る variant の version が、基準の版の同じ variant より古ければ止める（`--allow-downgrade` を付けたときだけ通す）
+- 基準の版の選び方（レビュー指摘 3。`--base <版名>` で指定もできる）
+  - `--promote` を付けるとき（variant-watch はこれ）: 同じストアの版の、取り下げていない最新の **production** の版。それより新しい、取り下げていない beta の版があれば止めて、`--base` の指定を求める。
+    「取り下げていない最新の版」にすると、未昇格の beta にだけ入っている variant が production に漏れる
+  - `--promote` を付けないとき（beta に出す）: 取り下げていない最新の版（beta を含む）
+- シェルの断片の素材（項目 2 の (b)）: 基準の版のシェルの断片を `GET /admin/parts/<sha256>` で取り、`client-assets/`・`twemoji/`・`fluent-emoji/` の項目を新しいシェルの断片に合わせる
+  - 今 `ota-publish.mjs` の `walkFiles(staging)` の直後にある「client-assets が無ければ止める」確認（効果音・バブルゲームの素材。2026-12-25 の `2.0.6+ota.2.1` の事故で入れた）は、合わせたあとの項目に対して行う
+  - 引き継ぐ項目の download_url の向き先（本番の CDN か `--local` の Worker の `/files` か）が今回の送り先と違えば止める
   - 手元で組んだ variant は今までどおりハッシュを取り、署名して断片を作る
   - それ以外の variant は、基準の版の `variants[name]`（part・断片の分け方・version・assets）をそのまま写す
   - `catalog.variants`・フォーク・バージョンの更新ログ・採番（n・m）は、写したものを含めた全体で今までどおり決める
@@ -81,7 +97,10 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
   - 基準の版の「組み方の版」が今と違う、または基準の版に `assets` が無い
   - 基準の版が取り下げ済み
 - variant を外す `--drop <name>` を足す（今は `frontends/` から消すと外れる。差分の配信ではそれが「引き継ぐ」になるため、明示する）
-- `--native 2.0.6,2.0.5` のように複数のストアの版に出すときは、ストアの版ごとに基準の版を選ぶ
+- `--native 2.0.6,2.0.5` のように複数のストアの版に出すときは、ストアの版ごとに基準の版を選ぶ。基準の版が違うと www の中身も違うので、
+  ストアの版ごとに `.ota/staging/` を作り直す（前のストアの版の `staging/vite/` や `.www-build-state.json` を残さない。レビュー指摘 8）
+- 「組み方の版」は `script/lib/` の定数にして、build-shell（今は `flavorStamp` の `v: 3` が `build-shell.mjs` の中に直に書いてある）と
+  ota-publish（空のファイルの置き換え・言語の分け方の規則）の両方から読む。どちらかの規則を変えたら上げる（レビュー指摘 7）
 
 ### 項目 4: Sentry のソースマップを、変わった variant のぶんだけ上げる
 
@@ -91,12 +110,21 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
     variant を作ったときに 1 回上げればよい。ただし入れた時点で全 variant のファイルの中身が変わり、端末は一度だけ全部を取り直す
   - (b) release と URL の方式のまま、引き継いだ variant のマップを新しい release にも上げる。マップを手元に全部残すことになり、ストレージは減らない
 - (a) にする場合、Sentry の Debug ID と `rewriteFrame` が書き換える URL（`app:///vite/<flavor>/...`）の関係、
-  ストアのビルドの同梱分（`sync:store*` の `sourcemaps:store`）の扱いを先に調べる
+  ストアのビルドの同梱分（`sync:store*` の `sourcemaps:store`）の扱いを先に調べる。調べることの一覧（レビュー指摘 4）:
+  - Debug ID を入れる位置。言語別のバンドルとマップを作る `collect-frontend-sourcemaps`（locale inliner の出力に合わせる段）と、
+    build-shell の `/vite/` → `/vite/<flavor>/` の書き換え（マップの列のずれの補正）の両方と干渉しないこと
+  - Debug ID を中身から決める（ビルドのたびに変わると、変わっていない variant まで端末が取り直す）
+  - `src/shell-sentry/entry.js` は `integrations: (defaults) => [...defaults, rewriteFramesIntegration(...)]` の順で並べている。
+    `@sentry/capacitor` 4.6.0 の defaults が Debug ID の解決を含むか、それが `rewriteFrame` より先に動くかを確かめる
+  - 移行のやり方。48 本をフルビルドし直さず、手元の `frontends/` に Debug ID を後から入れて全量で 1 回配る形にできるか
 
 ### 項目 5: variant-watch を差分の配信に切り替える
 
 - **対象**: `script/variant-watch/lib/pipeline.mjs`・`workspace.mjs`・`preflight.mjs`
-- 作った variant だけで `publish --reuse-previous` を実行する。`makeView` で全 variant を並べる手順をやめる
+- 作った variant だけで `publish --reuse-previous --only <作った variant>` を実行する。`makeView` で全 variant を並べる手順をやめる
+  - `makeView` は publish の段だけでなく、確かめの段（visitorCheck）・push の段でも使っている（`pipeline.mjs` の 4 か所）。
+    確かめの段は、作った variant と既定の variant だけを並べた最小の場所で足りるかを決める（レビュー指摘 6）
+  - publish の段の `--dry-run`（版名を決める呼び出し）にも同じ `--reuse-previous --only` を渡す
 - 配り終えた variant を `frontends/` に入れる手順は残すかどうかを決める（入れない場合、手元の `frontends/` はキャッシュの扱いになる）
 - preflight のディスクの空きの下限（30GB）を見直す
 
@@ -136,13 +164,19 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
 
 ## 要オーナー確認
 
-1. Sentry のソースマップを Debug ID の方式に切り替えるか（項目 4。推奨は切り替える。代償は全 variant の一度だけの取り直し）
-2. 差分の配信を既定にするか、指定したときだけにするか（推奨: variant-watch は差分、手で出すときは `--reuse-previous` を付けたときだけ）
+1. Sentry のソースマップを Debug ID の方式に切り替えるか（項目 4。推奨は切り替える。代償は全 variant の一度だけの取り直し。
+   ただし、手元の `frontends/` に後から入れられるかを先に確かめる）
+2. 差分の配信を既定にするか、指定したときだけにするか（推奨: variant-watch は差分、手で出すときは `--reuse-previous` を付けたときだけ。
+   どちらも `--only` を必須にして、手元の古い variant で巻き戻さない）
 3. 全量で配り直す機会を決めるか（推奨: 組み方の版・鍵を変えたときはスクリプトが全量を求める。それ以外は全量を強制しない）
+
+レビュー（2026-12-28、Antigravity）の所見も 3 点とも推奨どおりだった。
 
 ## 完了条件
 
 - [ ] updater が版のメタデータに `assets` と組み方の版を保存し、`GET /admin/releases/<版名>` で返す（vitest）
+- [ ] updater の `GET /admin/parts/<sha256>` と、`recent:<native>` に `/check` が読む項目だけを残す軽量化（vitest。`/check` の応答が変わらないこと）
+- [ ] 基準の版の選び方（`--promote` は最新の production、より新しい beta があれば止める）と、`--only` の必須・version が古いときの停止（テスト）
 - [ ] `build-shell --reuse-from` で、手元に無い variant を前の版の情報で埋めた www を組める
 - [ ] 全量と差分の `--dry-run` で、引き継いだ variant の断片・assets とシェルの断片の項目の一覧が一致する（テストで確かめる）
 - [ ] 鍵・組み方の版が違う、または取り下げ済みの基準では、差分の配信が止まる（テスト）
@@ -151,6 +185,21 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
 - [ ] variant-watch が差分で配信する
 - [ ] `CLAUDE.repo.md` のライブアップデートの節を更新した
 
+## レビューの反映（2026-12-28）
+
+Antigravity の計画レビュー（Critical・High 4 件、Medium 4 件）を、コードと突き合わせてから反映した。8 件ともコードの事実と合っていた。
+
+| 指摘 | 確かめたこと | 反映先 |
+|---|---|---|
+| 1. 素材の引き継ぎは build-shell ではなく ota-publish の仕事。`GET /admin/parts` が無い。variant だけの素材の退避。client-assets の確認の位置・download_url の向き先 | `updater/src/index.ts` の parts は `PUT` だけ。client-assets の確認は `walkFiles(staging)` の直後 | 項目 1・2・3 |
+| 2. `recent:<native>` の肥大化 | `saveRelease()` は版を丸ごと最新 10 件保存し、`/check` で毎回 parse する。版 1 件 約 53KB・assets 約 27KB | 項目 1 |
+| 3. beta が production に漏れる | `promote` の仕組みがあり、基準を「取り下げていない最新」にすると未昇格の beta を拾う | 項目 3 |
+| 4. Debug ID の入れる位置・決め方・統合の順序・移行のやり方 | `entry.js` は defaults のあとに `rewriteFramesIntegration` を置いている | 項目 4 |
+| 5. 手元の古い frontends/ で巻き戻す事故 | 項目 6 で手元をキャッシュにすると起きうる | 項目 3（`--only` 必須・downgrade の停止） |
+| 6. variant-watch の makeView は publish 以外でも使う | `pipeline.mjs` の 4 か所（確かめ・push・publish）と `--dry-run` の呼び出し | 項目 5 |
+| 7. 組み方の版を共有の定数に | `flavorStamp` の `v: 3` は `build-shell.mjs` に直に書いてある | 項目 3 |
+| 8. 複数のストアの版に出すときの staging | `.ota/staging/` は 1 つで、ストアの版をまたいで使い回している | 項目 3 |
+
 ## AI 実装時間見積もり
 
-2〜3 セッション（Sentry の方式の調査を含む。Debug ID に切り替える場合は、variant の作り直しの時間が別にかかる）
+3〜4 セッション（Sentry の方式の調査と、レビューで足した updater の軽量化・基準の版の規則を含む。Debug ID に切り替える場合は、variant の作り直しの時間が別にかかる）
