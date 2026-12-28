@@ -15,7 +15,7 @@ if test -x $tsx
     or echo "[$flavor] ソースマップの取り出しに失敗しました（ビルドは続行。build-shell が .map を同梱から外します）" >&2
     # マップを取り出せた JS に Sentry の Debug ID を入れる（Plan 0028 項目 4。locale inliner の再現より後に入れる）
     if test -d misskey/built/_sourcemaps_
-        node script/inject-debug-ids.mjs misskey/built
+        node script/inject-debug-ids.mjs misskey/built --flavor $flavor
         or echo "[$flavor] Debug ID を入れられませんでした（ビルドは続行。Sentry は release と URL で突き合わせる）" >&2
     end
 else

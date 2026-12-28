@@ -53,3 +53,11 @@ test('injectDebugId: sentry CLI が「入っている」と判断する形（sni
 test('injectDebugId: コメントだけあって snippet の無い JS は止める', () => {
 	assert.throws(() => injectDebugId(`${js}\n//# debugId=${debugIdFor(js, map)}\n`, map), /snippet/);
 });
+
+test('debugIdFor: /vite/ を含む JS は variant の名前を混ぜる（build-shell の書き換えで中身が variant ごとに変わるため）', () => {
+	assert.notEqual(debugIdFor(js, map, 'io'), debugIdFor(js, map, 'nala'));
+	assert.equal(debugIdFor(js, map, 'io'), debugIdFor(js, map, 'io'));
+	const plain = 'console.log(1);';
+	assert.equal(debugIdFor(plain, map, 'io'), debugIdFor(plain, map, 'nala'), '/vite/ を含まない JS は variant をまたいで同じ ID（同じファイルを共有できる）');
+	assert.equal(injectDebugId(js, map, { flavor: 'io' }).id, debugIdFor(js, map, 'io'));
+});

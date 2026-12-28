@@ -17,9 +17,14 @@ import { createHash } from 'node:crypto';
 const ID_RE = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}';
 const COMMENT_RE = new RegExp(`//# debugId=(${ID_RE})(?![0-9a-fA-F-])`);
 
-/** 中身から決める Debug ID（sentry CLI 0.51 の injectDebugId と同じ作り方） */
-export function debugIdFor(jsText, mapText) {
-	const h = createHash('sha256').update(`${jsText}\0${mapText}`).digest('hex');
+/**
+ * 中身から決める Debug ID（sentry CLI 0.51 の injectDebugId と同じ作り方）。
+ * flavor を渡し、JS が `/vite/` を含むときは flavor も混ぜる。build-shell がこの JS を `/vite/<flavor>/` に書き換えるので、
+ * 書き換え前に中身が同じ JS でも、配るファイルとマップは variant ごとに違う。ID を同じにすると Sentry がどちらか一方のマップを使い、列がずれる
+ */
+export function debugIdFor(jsText, mapText, flavor = null) {
+	const salt = flavor != null && jsText.includes('/vite/') ? `\0${flavor}` : '';
+	const h = createHash('sha256').update(`${jsText}\0${mapText}${salt}`).digest('hex');
 	const variant = ['8', '9', 'a', 'b'][h.substring(16, 17).charCodeAt(0) % 4];
 	return `${h.substring(0, 8)}-${h.substring(8, 12)}-4${h.substring(13, 16)}-${variant}${h.substring(17, 20)}-${h.substring(20, 32)}`.toLowerCase();
 }
@@ -38,9 +43,10 @@ export function existingDebugId(jsText) {
  * JS とマップの組に Debug ID を入れる（純関数）。すでに入っていれば JS は変えず、マップの debug_id だけをそろえる
  * @param {string} jsText
  * @param {string} mapText マップのファイルの中身（JSON）
+ * @param {{ flavor?: string | null }} [opts] variant の名前（debugIdFor の説明）
  * @returns {{ js: string, map: string, id: string, changed: boolean }}
  */
-export function injectDebugId(jsText, mapText) {
+export function injectDebugId(jsText, mapText, { flavor = null } = {}) {
 	const map = JSON.parse(mapText);
 	const present = existingDebugId(jsText);
 	if (present != null && jsText.includes(`_sentryDebugIds[n]="${present}"`)) {
@@ -48,7 +54,7 @@ export function injectDebugId(jsText, mapText) {
 		return { js: jsText, map: JSON.stringify({ ...map, debug_id: present, debugId: present }), id: present, changed: true };
 	}
 	if (present != null) throw new Error(`debugId のコメントはあるが登録の snippet が無い（${present}）`);
-	const id = debugIdFor(jsText, mapText);
+	const id = debugIdFor(jsText, mapText, flavor);
 	const sep = jsText.endsWith('\n') ? '' : '\n';
 	const js = `${jsText}${sep}${debugIdSnippet(id)}\n//# debugId=${id}\n`;
 	return { js, map: JSON.stringify({ ...map, debug_id: id, debugId: id }), id, changed: true };

@@ -15,7 +15,7 @@ import { buildReview, checkRegistry, formatReview } from './review.mjs';
 import { snapshotSource, tarballSnapshot, treeSnapshot } from './snapshot.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
-import { publishArgs, readSettings } from './publish-mode.mjs';
+import { EXIT_NEEDS_DECISION, publishArgs, readSettings } from './publish-mode.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
 import { sameServerVersion } from '../../../src/shell/variant-select.js';
 import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
@@ -826,6 +826,20 @@ export async function publish(state, { save = () => {} } = {}) {
 		}
 		const dry = run(process.execPath, publishArgs({ mode, native, flavors, dryRun: true }), { cwd: wt, env, timeoutMs: 40 * 60_000 });
 		const version = parsePublishedVersion(dry.stdout);
+		if (dry.status === EXIT_NEEDS_DECISION) {
+			// 差分の配信の基準の版が決まらない・全量の配信を求められた・手元に無い variant が本番から消えるなど（Plan 0028）。
+			// 人が選ぶもの（--base・全量で配り直す・--drop）なので配らずに配信待ちにする。次の実行が publish からやり直す
+			const reason = safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-4).join(' '));
+			const count = (current.heldCount ?? 0) + 1;
+			return {
+				...current,
+				published,
+				publishPlanned: planned,
+				halt: `OTA を組めない（${native}、配り方 ${mode}）: ${reason}（配信待ち ${count} 回目。全量で配り直すか・基準の版を選ぶかを決めてから、publish からやり直す）`,
+				held: { resumeFrom: 'publish', reason: `OTA を組むのに人の判断が要る（${native}）` },
+				heldCount: count,
+			};
+		}
 		if (!dry.ok || version == null) throw new Error(`OTA の --dry-run に失敗（${native}）: ${safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-3).join(' '))}`);
 		if (isShellUpdate(version)) {
 			// シェルが変わった版名になる＝フォーク・バージョン以外の変更が混ざっている。Plan 0010「確認が必要なもの」

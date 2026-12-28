@@ -69,8 +69,8 @@ export interface VariantRef extends PartRef {
 	 * 差分の配信（Plan 0028）で、手元に無い variant の ririca-assets.json の項目を前の版から埋めるのに使う。古い版には無い
 	 */
 	assets?: VariantAssets;
-	/** variant の JS に Sentry の Debug ID が入っているか（Plan 0028 項目 4。差分の配信で引き継ぐときの確かめに使う。古い版には無い） */
-	debugIds?: boolean;
+	/** variant の JS に Sentry の Debug ID が入っているか（Plan 0028 項目 4。差分の配信で引き継ぐときの確かめに使う。'no-maps' はソースマップを作らない variant〔calckey 系〕。古い版には無い） */
+	debugIds?: boolean | 'no-maps';
 }
 
 /** ririca-assets.json の variants[name]（quirks を除く。quirks は配信のたびに script/variant-rules.json から付け直す） */

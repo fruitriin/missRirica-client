@@ -71,8 +71,10 @@ import {
 	inheritVariantRef,
 	latestUpstream,
 	mergeShellAssetEntries,
+	missingFromLatestProduction,
 	parsePartText,
 	planPartial,
+	regressionsFromLatestProduction,
 	reuseFromFor,
 	variantAssetsForRelease,
 } from './lib/ota-partial.mjs';
@@ -107,6 +109,7 @@ const { values: cli, positionals: positional } = parseArgs({
 		base: { type: 'string' },
 		drop: { type: 'string', multiple: true },
 		'allow-downgrade': { type: 'boolean', default: false },
+		'require-debug-ids': { type: 'boolean', default: false },
 		plain: { type: 'boolean', default: false },
 		pause: { type: 'boolean', default: false },
 		resume: { type: 'boolean', default: false },
@@ -133,6 +136,13 @@ const values = (name) => {
 function fail(message) {
 	console.error(message);
 	process.exit(1);
+}
+
+/** 人の判断が要る止め方（終了コード 3）。全量で配り直す・--base を選ぶ・--drop で外すことを認めるなど。variant-watch は配信待ちにする */
+const EXIT_NEEDS_DECISION = 3; // script/variant-watch/lib/publish-mode.mjs の EXIT_NEEDS_DECISION と同じ値
+function failDecision(message) {
+	console.error(message);
+	process.exit(EXIT_NEEDS_DECISION);
 }
 
 /** 同時実行で KV の版一覧・設定が競合しないようロックファイルを取る（一時ファイル＋linkSync で原子的に作成） */
@@ -395,10 +405,33 @@ async function findMissingHashes(keyId, allHashes) {
 	}
 }
 
+function countMapFiles(dir) {
+	let n = 0;
+	for (const e of readdirSync(dir, { withFileTypes: true })) {
+		if (e.isDirectory()) n += countMapFiles(join(dir, e.name));
+		else if (e.name.endsWith('.js.map')) n++;
+	}
+	return n;
+}
+
+/**
+ * 版のメタデータの debugIds（Plan 0028 項目 4）。
+ * - ソースマップを作らない variant（frontends/<flavor>/_sourcemaps_ が無い。calckey 系）は 'no-maps'
+ * - マップのある JS がすべて Debug ID を持つ（inject-debug-ids の一覧 debug-ids.json の数がマップの数と同じ）ときだけ true。
+ *   注入が途中で失敗した variant を true にしない
+ */
+function debugIdsState(name, idFilesInWww) {
+	const mapsDir = join(frontendsDir, name, '_sourcemaps_');
+	if (!existsSync(mapsDir)) return 'no-maps';
+	const listPath = join(frontendsDir, name, 'debug-ids.json');
+	if (!existsSync(listPath) || idFilesInWww === 0) return false;
+	return Object.keys(JSON.parse(readFileSync(listPath, 'utf-8'))).length === countMapFiles(mapsDir);
+}
+
 /** 差分の配信（--reuse-previous）の準備: 基準の版を選んで読み、引き継げるかを確かめ、引き継ぐ variant を決める */
 async function preparePartial(native, releases, keys, { only, drop }) {
 	const chosen = chooseBaseRelease(releases, { promote: flag('--promote'), baseVersion: value('--base') ?? null });
-	if ('error' in chosen) fail(`差分の配信の基準の版を決められません（ストアの版 ${native}）: ${chosen.error}`);
+	if ('error' in chosen) failDecision(`差分の配信の基準の版を決められません（ストアの版 ${native}）: ${chosen.error}`);
 	let baseRelease;
 	try {
 		({ release: baseRelease } = await admin('GET', `/admin/releases/${encodeURIComponent(chosen.version)}`));
@@ -407,22 +440,33 @@ async function preparePartial(native, releases, keys, { only, drop }) {
 		throw err;
 	}
 	const problems = checkBaseRelease(baseRelease, { keyId: keys.keyId, sessionKey: keys.sessionKey, buildFormat: BUILD_FORMAT });
-	if (problems.length > 0) fail(`基準の版 ${baseRelease.version} から引き継げません:\n${problems.map((p) => `- ${p}`).join('\n')}`);
+	if (problems.length > 0) failDecision(`基準の版 ${baseRelease.version} から引き継げません:\n${problems.map((p) => `- ${p}`).join('\n')}`);
 	const localVersions = {};
 	for (const name of only) {
 		const metaPath = join(frontendsDir, name, 'meta.json');
 		if (existsSync(metaPath)) localVersions[name] = JSON.parse(readFileSync(metaPath, 'utf-8')).version;
 	}
 	const plan = planPartial({ base: baseRelease, only, drop, localVersions, allowDowngrade: flag('--allow-downgrade') });
-	if (plan.errors.length > 0) fail(`差分の配信を組めません:\n${plan.errors.map((e) => `- ${e}`).join('\n')}`);
-	if (flag('--sentry')) {
-		const noIds = plan.inherited.filter((name) => baseRelease.variants[name].debugIds !== true);
+	if (plan.errors.length > 0) failDecision(`差分の配信を組めません:\n${plan.errors.map((e) => `- ${e}`).join('\n')}`);
+	// --promote で、最新の production より古い基準の版を土台にすると、引き継ぐ variant が黙って巻き戻る（--base を選んだとき）
+	if (flag('--promote') && !flag('--allow-downgrade')) {
+		const regressions = regressionsFromLatestProduction({ releases, base: baseRelease, only, drop });
+		if (regressions.length > 0) failDecision(`基準の版 ${baseRelease.version} を土台にすると、production の variant が戻ります（わざと戻すときは --allow-downgrade、外すときは --drop）:\n${regressions.map((r) => `- ${r}`).join('\n')}`);
+	}
+	// 引き継ぐ variant のマップは今回は上げないので、Debug ID で突き合わせられないとスタックが読めなくなる。
+	// --require-debug-ids は、--sentry を付けない --dry-run（variant-watch が版名を決める呼び出し）でも同じ確かめをする
+	if (flag('--sentry') || flag('--require-debug-ids')) {
+		const noIds = plan.inherited.filter((name) => baseRelease.variants[name].debugIds !== true && baseRelease.variants[name].debugIds !== 'no-maps');
 		if (noIds.length > 0) {
-			fail(`引き継ぐ variant に Sentry の Debug ID がありません: ${noIds.join('・')}。新しい release の名前では、これらのスタックが読めなくなります。`
+			failDecision(`引き継ぐ variant に Sentry の Debug ID がありません: ${noIds.join('・')}。新しい release の名前では、これらのスタックが読めなくなります。`
 				+ 'Debug ID を入れた全量の配信を先に行うか、--sentry を外してください（Plan 0028 項目 4）');
 		}
+		const noMaps = plan.inherited.filter((name) => baseRelease.variants[name].debugIds === 'no-maps');
+		if (noMaps.length > 0) console.warn(`  ソースマップを作らない variant（${noMaps.join('・')}）は、Sentry のスタックが元のファイルに戻りません（今までと同じ）`);
 	}
-	const baseShellEntries = parsePartText(await admin('GET', `/admin/parts/${baseRelease.shell.part}`, undefined, undefined, { raw: true }));
+	const baseShellText = await admin('GET', `/admin/parts/${baseRelease.shell.part}`, undefined, undefined, { raw: true });
+	if (sha256(baseShellText) !== baseRelease.shell.part) fail(`基準の版 ${baseRelease.version} のシェルの断片の中身が sha256 と合いません`);
+	const baseShellEntries = parsePartText(baseShellText);
 	console.log(`差分の配信: 基準の版 ${baseRelease.version}（${baseRelease.channel}）。手元から ${only.join('・')}、引き継ぎ ${plan.inherited.length} 本${drop.length > 0 ? `、外す ${drop.join('・')}` : ''}`);
 	return { base: baseRelease, only, drop, inherited: plan.inherited, baseShellEntries };
 }
@@ -456,6 +500,22 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	if (assets.updater?.url !== base) fail('組んだ ririca-assets.json の更新サーバーの URL が合いません');
 	for (const name of partial?.inherited ?? []) {
 		if (assets.variants?.[name] == null) fail(`組んだ ririca-assets.json に引き継ぐ variant ${name} がありません`);
+	}
+	// 全量の配信は手元の frontends/ にあるものを全 variant とみなす。手元を減らしていると（prune-frontends・--variants）、
+	// 足りない variant が本番から消えるので、最新の production の版と比べて止める。わざと外すときは --drop で挙げる
+	if (partial == null) {
+		const localNames = Object.keys(assets.variants ?? {});
+		const drop = values('--drop').flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
+		const present = drop.filter((n) => localNames.includes(n));
+		if (present.length > 0) fail(`--drop の ${present.join('・')} は手元にあります（全量の配信の --drop は、手元に無くて外してよい variant を挙げます）`);
+		const { reference, missing } = missingFromLatestProduction(releases, localNames);
+		const unexpected = missing.filter((n) => !drop.includes(n));
+		if (unexpected.length > 0) {
+			failDecision(`最新の production の版 ${reference} にある variant が手元にありません: ${unexpected.join('・')}。全量で配るとこれらが本番から消えます。`
+				+ '手元にそろえるか、変わった variant だけを --reuse-previous --only で配ってください（わざと外すときは --drop で挙げる）');
+		}
+		if (reference == null) console.warn(`  ストアの版 ${native} には production の版がまだ無いので、variant の欠けを確かめていません（手元の ${localNames.length} 本を配ります）`);
+		else if (missing.length > 0) console.log(`  外す variant（--drop）: ${missing.join('・')}`);
 	}
 
 	// 2. 版名を決める（シェルの指紋を直前の release と比べる。Plan 0024）
@@ -640,7 +700,7 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 			...(variantSplitMeta[name] ?? {}),
 			// 差分の配信で、次の版がこの variant を引き継ぐための起動情報と、Sentry の Debug ID の有無（Plan 0028）
 			assets: variantAssetsForRelease(assets.variants[name]),
-			debugIds: (debugIdFiles[name] ?? 0) > 0,
+			debugIds: debugIdsState(name, debugIdFiles[name] ?? 0),
 		}]));
 
 	const release = {
@@ -751,7 +811,8 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 			sentryFailures.push(msg);
 		}
 	} else {
-		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps && node script/upload-sourcemaps.mjs --release missririca@${version}`);
+		const sentryOnly = partial != null ? ` ${partial.only.join(' ')}` : '';
+		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${partial != null ? ` --variants ${partial.only.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
 	}
 }
 
@@ -776,8 +837,8 @@ async function publish() {
 		if (natives.length > 1 && value('--base') != null) fail('--base は 1 つのストアの版に配るときだけ使えます（基準の版はストアの版ごとに違う）');
 		if (dryRun && resolveAdminToken() == null) fail('差分の配信は --dry-run でも基準の版を読むので、管理 API のトークンが要ります');
 		reuse = { only, drop };
-	} else if (only.length > 0 || drop.length > 0 || value('--base') != null || flag('--allow-downgrade')) {
-		fail('--only・--drop・--base・--allow-downgrade は --reuse-previous と一緒に使ってください');
+	} else if (only.length > 0 || value('--base') != null || flag('--allow-downgrade') || flag('--require-debug-ids')) {
+		fail('--only・--base・--allow-downgrade・--require-debug-ids は --reuse-previous と一緒に使ってください');
 	}
 	const keys = loadKeys();
 

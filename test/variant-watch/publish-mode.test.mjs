@@ -20,7 +20,7 @@ test('全量の引数は今までどおり', () => {
 
 test('差分は --reuse-previous --only を --dry-run にも渡し、どちらも --promote の基準で選ぶ', () => {
 	const dry = publishArgs({ mode: 'partial', native: '2.0.6', flavors: ['mistems', 'io'], dryRun: true });
-	assert.deepEqual(dry, ['script/ota-publish.mjs', 'publish', '--remote', '--native', '2.0.6', '--reuse-previous', '--only', 'io,mistems', '--promote', '--dry-run']);
+	assert.deepEqual(dry, ['script/ota-publish.mjs', 'publish', '--remote', '--native', '2.0.6', '--reuse-previous', '--only', 'io,mistems', '--promote', '--dry-run', '--require-debug-ids']);
 	const real = publishArgs({ mode: 'partial', native: '2.0.6', flavors: ['io'], dryRun: false });
 	assert.deepEqual(real, ['script/ota-publish.mjs', 'publish', '--remote', '--native', '2.0.6', '--reuse-previous', '--only', 'io', '--promote', '--sentry']);
 	assert.throws(() => publishArgs({ mode: 'partial', native: '2.0.6', flavors: [], dryRun: true }), /variant/);

@@ -8,9 +8,11 @@ import {
 	inheritVariantRef,
 	latestUpstream,
 	mergeShellAssetEntries,
+	missingFromLatestProduction,
 	parseDownloadUrl,
 	parsePartText,
 	planPartial,
+	regressionsFromLatestProduction,
 	reuseFromFor,
 	variantAssetsForRelease,
 } from '../../script/lib/ota-partial.mjs';
@@ -77,6 +79,42 @@ test('compareVariantVersions: 数字の並びで比べる', () => {
 	assert.equal(compareVariantVersions('2026.12.0-MISTEMS.127-ririca.0', '2026.12.0-MISTEMS.125-ririca.0'), 1);
 	assert.equal(compareVariantVersions('2026.11.1-ririca.1', '2026.11.1-ririca.1'), 0);
 	assert.equal(compareVariantVersions('2026.11.1-ririca.0', '2026.11.1'), 1);
+});
+
+test('compareVariantVersions: prerelease は正式版より前、sha だけ違うものと印の違うものは比べない', () => {
+	assert.equal(compareVariantVersions('2026.12.0-ririca.0', '2026.12.0-beta.1-ririca.0'), 1);
+	assert.equal(compareVariantVersions('2026.12.1-beta.3-ririca.0', '2026.12.1-beta.4-ririca.0'), -1);
+	assert.equal(compareVariantVersions('2026.12.1-beta.3-ririca.0', '2026.12.0-ririca.0'), 1);
+	assert.equal(compareVariantVersions('2026.12.19-ririca.0+350c8c', '2026.12.19-ririca.0+abc123'), null);
+	assert.equal(compareVariantVersions('2026.12.19-ririca.0+350c8c', '2026.12.20-ririca.0+abc123'), -1);
+	assert.equal(compareVariantVersions('2026.12.19-ririca.0+350c8c', '2026.12.19-ririca.0+350c8c'), 0);
+	assert.equal(compareVariantVersions('2026.7.0-mhq.4a-ririca.0', '2026.7.0-mhq.5-ririca.0'), null);
+	assert.equal(compareVariantVersions('2026.7.0-mhq.5-ririca.0', '2026.7.0-mhq.5-ririca.1'), -1);
+	// 比べられないもの（null）は planPartial で巻き戻しとみなさない
+	assert.deepEqual(planPartial({ base: { version: 'b', variants: { c: { version: '2026.12.19-ririca.0+350c8c' } } }, only: ['c'], drop: [], localVersions: { c: '2026.12.19-ririca.0+abc' } }).errors, []);
+});
+
+test('missingFromLatestProduction: 全量で配ると消える variant', () => {
+	const releases = [
+		{ version: '2.0.6+ota.1.0', channel: 'production', withdrawn: false, variants: ['a', 'b', 'c'] },
+		{ version: '2.0.6+ota.1.1', channel: 'production', withdrawn: true, variants: ['a'] },
+		{ version: '2.0.6+ota.1.2', channel: 'beta', withdrawn: false, variants: ['a', 'd'] },
+	];
+	assert.deepEqual(missingFromLatestProduction(releases, ['a']), { reference: '2.0.6+ota.1.0', missing: ['b', 'c'] });
+	assert.deepEqual(missingFromLatestProduction([], ['a']), { reference: null, missing: [] });
+});
+
+test('regressionsFromLatestProduction: 古い基準の版から戻る・消える variant', () => {
+	const releases = [
+		{ version: '2.0.6+ota.1.0', channel: 'production', withdrawn: false },
+		{ version: '2.0.6+ota.1.1', channel: 'production', withdrawn: false, variantInfo: { a: { version: '1.1' }, b: { version: '2.0' }, c: { version: '1' }, d: { version: '1' } } },
+	];
+	const base = { version: '2.0.6+ota.1.0', variants: { a: { version: '1.0' }, b: { version: '2.0' } } };
+	const got = regressionsFromLatestProduction({ releases, base, only: ['c'], drop: [] });
+	assert.equal(got.length, 2);
+	assert.match(got[0], /a が最新の production の版 2\.0\.6\+ota\.1\.1 の 1\.1 から 1\.0 に戻る/);
+	assert.match(got[1], /d は.*無い（配ると消える）/);
+	assert.deepEqual(regressionsFromLatestProduction({ releases, base: { version: '2.0.6+ota.1.1', variants: {} }, only: [], drop: [] }), []);
 });
 
 test('planPartial: --only を手元から、ほかを引き継ぎ、--drop を外す', () => {

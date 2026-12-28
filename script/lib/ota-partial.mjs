@@ -64,18 +64,80 @@ export function checkBaseRelease(base, { keyId, sessionKey, buildFormat }) {
 }
 
 /**
- * variant の版（meta.json の version。例 2026.12.1-azk.1-ririca.0）の大小。数字の並びを前から比べる。
- * 数字の並びが同じなら 0（文字だけが違うものは比べられないので、古いとはみなさない）
+ * variant の版（meta.json の version。例 2026.12.1-azk.1-ririca.0）の大小。-1・0・1、比べられなければ null（古いとはみなさない）。
+ * - `+<sha>`（calckey 系の build metadata）は大小に使わない。ほかが同じで sha だけが違えば null
+ * - 末尾の `-ririca.<N>` は、ほかが同じときだけ比べる
+ * - 本体の版（2026.12.1）を数字で比べ、同じなら `-` の後ろ（fork の印や prerelease）を比べる。
+ *   alpha・beta・rc・pre は印の無い正式版より前とする（2026.12.0-beta.1 < 2026.12.0）。
+ *   印の文字が同じもの（azk.1 と azk.2）は数字の並びで比べ、文字が違うもの（mhq.4a と mhq.5）は null
  */
 export function compareVariantVersions(a, b) {
-	const nums = (v) => String(v).split(/[^0-9]+/).filter((s) => s !== '').map(Number);
-	const x = nums(a);
-	const y = nums(b);
-	for (let i = 0; i < Math.max(x.length, y.length); i++) {
-		const d = (x[i] ?? -1) - (y[i] ?? -1);
-		if (d !== 0) return d < 0 ? -1 : 1;
+	const parse = (v) => {
+		let s = String(v);
+		const plus = s.indexOf('+');
+		const build = plus >= 0 ? s.slice(plus + 1) : '';
+		if (plus >= 0) s = s.slice(0, plus);
+		const rm = /-ririca\.(\d+)$/.exec(s);
+		const ririca = rm != null ? Number(rm[1]) : -1;
+		if (rm != null) s = s.slice(0, rm.index);
+		const dash = s.indexOf('-');
+		return { core: (dash >= 0 ? s.slice(0, dash) : s).split('.'), tail: dash >= 0 ? s.slice(dash + 1) : '', ririca, build };
+	};
+	const cmpNums = (x, y) => {
+		for (let i = 0; i < Math.max(x.length, y.length); i++) {
+			const d = (x[i] ?? -1) - (y[i] ?? -1);
+			if (Number.isNaN(d)) return null;
+			if (d !== 0) return d < 0 ? -1 : 1;
+		}
+		return 0;
+	};
+	const nums = (t) => t.split(/[^0-9]+/).filter((n) => n !== '').map(Number);
+	const isPre = (t) => /^(alpha|beta|rc|pre)/i.test(t);
+	const x = parse(a);
+	const y = parse(b);
+	const core = cmpNums(x.core.map(Number), y.core.map(Number));
+	if (core !== 0) return core;
+	let tail;
+	if (x.tail === y.tail) tail = 0;
+	else if (x.tail === '' && isPre(y.tail)) tail = 1;
+	else if (y.tail === '' && isPre(x.tail)) tail = -1;
+	else if (x.tail !== '' && y.tail !== '' && x.tail.replace(/[0-9.]+/g, '') === y.tail.replace(/[0-9.]+/g, '')) tail = cmpNums(nums(x.tail), nums(y.tail));
+	else tail = null;
+	if (tail !== 0) return tail;
+	if (x.ririca !== y.ririca) return x.ririca < y.ririca ? -1 : 1;
+	return x.build === y.build ? 0 : null;
+}
+
+/**
+ * 全量の配信で、最新の production の版にあって手元に無い variant（配ると本番から消える）。
+ * releases は GET /admin/releases の一覧（version・channel・withdrawn・variants〔名前の配列〕）
+ * @returns {{ reference: string | null, missing: string[] }}
+ */
+export function missingFromLatestProduction(releases, localNames) {
+	const production = releases.filter((r) => !r.withdrawn && r.channel === 'production')
+		.sort((a, b) => compareOtaVersions(a.version, b.version)).at(-1);
+	if (production == null) return { reference: null, missing: [] };
+	return { reference: production.version, missing: (production.variants ?? []).filter((n) => !localNames.includes(n)).sort() };
+}
+
+/**
+ * 差分の配信で --base に最新の production より古い版を選んだとき、最新の production から古くなる・消える variant
+ * （--promote のときに確かめる。古い基準の版を土台にすると、引き継ぐ variant が黙って巻き戻るため）
+ * @param {{ releases: object[], base: object, only: string[], drop: string[] }} input
+ * @returns {string[]} 理由の一覧（空なら問題なし）
+ */
+export function regressionsFromLatestProduction({ releases, base, only, drop }) {
+	const production = releases.filter((r) => !r.withdrawn && r.channel === 'production')
+		.sort((a, b) => compareOtaVersions(a.version, b.version)).at(-1);
+	if (production == null || production.version === base.version) return [];
+	const out = [];
+	for (const [name, info] of Object.entries(production.variantInfo ?? {})) {
+		if (only.includes(name) || drop.includes(name)) continue;
+		const prev = base.variants?.[name]?.version;
+		if (prev == null) out.push(`${name} は最新の production の版 ${production.version} にあり、基準の版 ${base.version} に無い（配ると消える）`);
+		else if (info?.version != null && compareVariantVersions(prev, info.version) < 0) out.push(`${name} が最新の production の版 ${production.version} の ${info.version} から ${prev} に戻る`);
 	}
-	return 0;
+	return out;
 }
 
 /**
@@ -129,7 +191,7 @@ export function inheritVariantRef(ref) {
 	if (ref.commonPart != null) out.commonPart = clone(ref.commonPart);
 	if (ref.langParts != null) out.langParts = clone(ref.langParts);
 	if (ref.assets != null) out.assets = clone(ref.assets);
-	if (typeof ref.debugIds === 'boolean') out.debugIds = ref.debugIds;
+	if (typeof ref.debugIds === 'boolean' || ref.debugIds === 'no-maps') out.debugIds = ref.debugIds;
 	return out;
 }
 

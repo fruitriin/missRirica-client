@@ -185,7 +185,11 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
   sourcemaps の JS とマップの Debug ID が全数一致し、www の JS と sourcemaps の JS が全数同じ中身で、元の build-shell の出力の先頭がそのまま残っていた
   （mappings も末尾の `;` を除いて全数一致）
 - **ID の決め方**: `sha256(JS + "\0" + マップ)` から作る UUID v4 の形（sentry CLI 0.51 の `sourcemap inject` と同じ作り方）。
-  同じ variant に 2 回入れても、別のコピーに入れても、同じ ID・同じファイルになることを確かめた
+  ただし JS が `/vite/` を含むときは variant の名前も混ぜる（build-shell が `/vite/<flavor>/` に書き換えるので、書き換え前に同じ中身でも配るファイルとマップは variant ごとに違う。
+  コードレビューで、本体の frontends/ の ja-JP に variant をまたいで同じ中身の JS が 6 組あると分かった）。
+  同じ variant に 2 回入れても、別のコピーに入れても、同じ ID・同じファイルになることを確かめた。2026.11.1 と io のあいだで同じ ID は 0 件だった
+- **マップを作らない variant**: calckey 系（cluckey）は `_sourcemaps_` を作らないので、版のメタデータの `debugIds` を `'no-maps'` にする。
+  差分の配信で引き継いでも止めない（スタックは今までどおり元のファイルに戻らない）
 - **sentry CLI との関係**: `npx sentry sourcemap inject --dry-run` に入れたあとの io（1342 本）を渡すと、全数を「入っている」と判定し（modified 0・skipped 1342）、
   ID も入れたものと一致した。そのため `upload-sourcemaps.mjs` は、variant の JS がすべて Debug ID を持つときだけ `--no-rewrite` を外して上げる
   （CLI は既存の ID をそのまま使い、ファイルを書き換えない）。release と URL も付けるので、Debug ID を持たない古い端末の版でもこれまでどおり読める
@@ -201,6 +205,22 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
 2. variant-watch の鍵を取り、`node script/inject-debug-ids.mjs --all frontends --frontends-in-place` で既存の frontends/ に Debug ID を入れる
 3. 全量の配信を 1 回行い、差分の配信の種を作る（`publish --remote --native <版> --promote --sentry`。Sentry には全 variant のマップを Debug ID で上げる）
 4. 以後、手で出すときは `--reuse-previous --only <a,b>`。variant-watch は `script/variant-watch/settings.json` の `publishMode` を `partial` にすると差分になる
+5. 差分に切り替えたあとで手元の frontends/ を減らすなら `node script/prune-frontends.mjs`（`--apply` は `publishMode` が `partial` のときだけ動く）
+
+## コードレビューの反映（2026-12-28、addf-code-review-agent）
+
+| 指摘 | 対応 |
+|---|---|
+| Critical: frontends/ を減らした状態で全量を配ると、外した variant が本番から消える | 全量の配信で最新の production の版と variant の名前を比べ、欠けがあれば止める（`--drop` で挙げたものだけ外せる）。prune の `--apply` は `publishMode` が `partial` のときだけ |
+| High: cluckey は `_sourcemaps_` が無く、`--sentry` 付きの差分の配信が必ず止まる | `debugIds: 'no-maps'` を足し、引き継いでも止めない。variant-watch の `--dry-run` に `--require-debug-ids` を付け、本番の配信の前に確かめる |
+| Medium: variant をまたいで同じ中身の JS の Debug ID が衝突する | `/vite/` を含む JS は variant の名前を ID に混ぜる |
+| Medium: `debugIds` が注入の途中の失敗でも true になる | debug-ids.json の数がマップの数と同じときだけ true |
+| Medium: `compareVariantVersions` が prerelease と sha を誤る | prerelease は正式版より前、sha だけ違うもの・印の違うものは比べない（null、巻き戻しとみなさない） |
+| Medium: 古い `--base` で引き継ぐ variant が黙って戻る | `--promote` のとき最新の production と比べ、戻る・消えるものがあれば止める（`--allow-downgrade`・`--drop`） |
+| Medium: 差分の配信が止まると variant-watch が毎日同じところで落ちる | ota-publish は人の判断が要る止め方を終了コード 3 にし、variant-watch はそれを配信待ち（held）にする |
+| Medium: fork 独自の client-assets の更新が差分では反映されない | **直していない**。同じ名前の素材は、手元に本家の最新の variant があるときだけ手元を使う。素材の出どころ（どの variant の素材か）を版に持たないと全量と同じ重ね方にできない。fork 独自の素材を変えたときは全量で配る |
+| Medium: `debugIds` が true でも Sentry に上がっているとは限らない（`--sentry` なし・アップロードの失敗） | **一部だけ**。Debug ID のマップは release に依存しないので、あとから `upload-sourcemaps.mjs` で上げ直せば読める。上げたかどうかは版に記録していない |
+| Low: シェルの断片の sha256 の照合・inject の位置引数の frontends/ のガード・prune の鍵・差分のときの Sentry の案内 | 4 件とも直した |
 
 ## 完了条件
 

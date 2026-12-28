@@ -334,14 +334,14 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 			if (parsedAssets == null || parsedAssets.version !== ver) return { error: `invalid assets: ${name}` };
 			assets = parsedAssets;
 		}
-		if (vrRaw?.debugIds !== undefined && typeof vrRaw.debugIds !== 'boolean') return { error: `invalid debugIds: ${name}` };
+		if (vrRaw?.debugIds !== undefined && typeof vrRaw.debugIds !== 'boolean' && vrRaw.debugIds !== 'no-maps') return { error: `invalid debugIds: ${name}` };
 		variants[name] = {
 			...part,
 			version: ver,
 			...(commonPart !== undefined ? { commonPart } : {}),
 			...(langParts !== undefined ? { langParts } : {}),
 			...(assets !== undefined ? { assets } : {}),
-			...(typeof vrRaw?.debugIds === 'boolean' ? { debugIds: vrRaw.debugIds } : {}),
+			...(typeof vrRaw?.debugIds === 'boolean' || vrRaw?.debugIds === 'no-maps' ? { debugIds: vrRaw.debugIds as boolean | 'no-maps' } : {}),
 		};
 	}
 	if (r.catalog == null || typeof r.catalog !== 'object' || Array.isArray(r.catalog)

@@ -447,7 +447,7 @@ describe('差分の配信のための版のメタデータ（Plan 0028 項目 1�
 		const v2 = partText([entry('vite/mistems/loader/boot.js', 'boot-mistems'), entry('vite/mistems/a.js', 'a')]);
 		withAssets.variants = {
 			'2026.11.1': { part: sha256(v1), files: 1, bytes: 13, version: '2026.11.1-ririca.0', assets: assetsOf('2026.11.1-ririca.0'), debugIds: true },
-			mistems: { part: sha256(v2), files: 2, bytes: 13, version: '2026.12.0-MISTEMS.125-ririca.0', assets: { ...assetsOf('2026.12.0-MISTEMS.125-ririca.0'), clientAssets: ['x.sf2'] } },
+			mistems: { part: sha256(v2), files: 2, bytes: 13, version: '2026.12.0-MISTEMS.125-ririca.0', assets: { ...assetsOf('2026.12.0-MISTEMS.125-ririca.0'), clientAssets: ['x.sf2'] }, debugIds: 'no-maps' },
 		};
 		return publish(env, token, version, { channel, ...withAssets });
 	}
@@ -457,11 +457,12 @@ describe('差分の配信のための版のメタデータ（Plan 0028 項目 1�
 		expect((await publishWithAssets(env, adminToken, '2.0.1+ota.1.0')).status).toBe(200);
 		const res = await call(env, 'GET', '/admin/releases/2.0.1%2Bota.1.0', undefined, adminToken);
 		expect(res.status).toBe(200);
-		const { release } = await res.json() as { release: { buildFormat: number, variants: Record<string, { assets: unknown, debugIds?: boolean }> } };
+		const { release } = await res.json() as { release: { buildFormat: number, variants: Record<string, { assets: unknown, debugIds?: boolean | 'no-maps' }> } };
 		expect(release.buildFormat).toBe(4);
 		expect(release.variants['2026.11.1'].assets).toEqual(assetsOf('2026.11.1-ririca.0'));
 		expect(release.variants['2026.11.1'].debugIds).toBe(true);
 		expect(release.variants.mistems.assets).toMatchObject({ clientAssets: ['x.sf2'] });
+		expect(release.variants.mistems.debugIds).toBe('no-maps');
 		expect((await call(env, 'GET', '/admin/releases/2.0.1%2Bota.9.9', undefined, adminToken)).status).toBe(404);
 		expect((await call(env, 'GET', '/admin/releases/2.0.1%2Bota.1.0')).status).toBe(401);
 		// 一覧には基準に使えるかの印を載せる

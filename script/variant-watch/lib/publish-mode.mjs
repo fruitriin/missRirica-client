@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const PUBLISH_MODES = ['full', 'partial'];
+/** ota-publish.mjs が人の判断が要るときに返す終了コード（全量で配り直す・--base を選ぶ・欠けた variant を外すなど）。配信待ちにする */
+export const EXIT_NEEDS_DECISION = 3;
 const DEFAULTS = { publishMode: 'full', minFreeGbFull: 30, minFreeGbPartial: 15 };
 
 /** 設定の中身を正す（純関数）。知らない値は既定（full）に倒す */
@@ -33,7 +35,7 @@ export function minFreeGb(settings) {
  * ota-publish.mjs に渡す引数（純関数）。
  * - full: 今までどおり（--dry-run は --promote なし、配信は --promote --sentry）
  * - partial: --reuse-previous --only <作った variant>。基準の版は --promote の規則（最新の production）で選ぶので、
- *   版名を決める --dry-run にも --promote を付けて同じ基準を使う
+ *   版名を決める --dry-run にも --promote を付けて同じ基準を使う。--dry-run には --require-debug-ids も付ける
  * @param {{ mode: 'full' | 'partial', native: string, flavors: string[], dryRun: boolean }} input
  */
 export function publishArgs({ mode, native, flavors, dryRun }) {
@@ -41,7 +43,8 @@ export function publishArgs({ mode, native, flavors, dryRun }) {
 	if (mode === 'partial') {
 		if (flavors.length === 0) throw new Error('差分の配信に渡す variant がありません');
 		args.push('--reuse-previous', '--only', [...flavors].sort().join(','), '--promote');
-		if (dryRun) args.push('--dry-run');
+		// 版名を決める --dry-run でも、引き継ぐ variant の Debug ID を確かめる（本番の配信は --sentry で確かめるので、fork へ push したあとに止まらないよう先に見る）
+		if (dryRun) args.push('--dry-run', '--require-debug-ids');
 		else args.push('--sentry');
 		return args;
 	}

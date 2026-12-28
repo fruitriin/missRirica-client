@@ -31,6 +31,10 @@ function writeVariant(root, name, version, salt) {
 		writeFileSync(join(vite, rel), content);
 	}
 	writeFileSync(join(root, name, 'meta.json'), JSON.stringify({ version }));
+	// マップは 1 本（ja-JP/c.js）だけ。Debug ID は入れてある（debug-ids.json の数とマップの数が同じなので debugIds: true）
+	mkdirSync(join(root, name, '_sourcemaps_', 'ja-JP'), { recursive: true });
+	writeFileSync(join(root, name, '_sourcemaps_', 'ja-JP', 'c.js.map'), JSON.stringify({ version: 3, sources: [], names: [], mappings: '' }));
+	writeFileSync(join(root, name, 'debug-ids.json'), JSON.stringify({ 'ja-JP/c.js': '0d6b6c9f-2b55-4b2e-9a43-6d1f0a9a0d11' }));
 }
 
 function writeClientAssets(root) {
@@ -144,7 +148,7 @@ test('全量と差分の --dry-run で、版のメタデータとシェルの断
 		const refuse = async (patch, args, pattern, dir) => {
 			state.releases[0] = { ...original, ...patch };
 			const r = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', ...args], { frontends: partialDir, otaDir: join(work, dir) });
-			assert.notEqual(r.code, 0, r.out);
+			assert.equal(r.code, 3, r.out);
 			assert.match(r.out, pattern);
 		};
 		await refuse({ buildFormat: 3 }, [], /組み方の版が違う/, 'ota5');
@@ -152,6 +156,35 @@ test('全量と差分の --dry-run で、版のメタデータとシェルの断
 		await refuse({ sessionKey: 'other:other' }, [], /セッションの鍵/, 'ota8');
 		await refuse({ withdrawn: true }, ['--base', '2.0.6+ota.5.0'], /取り下げ済み/, 'ota9');
 		state.releases[0] = original;
+
+		// 全量の配信で、最新の production にある variant が手元に無ければ止める（終了コード 3）。--drop で挙げれば外せる
+		const lacking = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote'], { frontends: partialDir, otaDir: join(work, 'ota10') });
+		assert.equal(lacking.code, 3, lacking.out);
+		assert.match(lacking.out, /2026\.11\.1・mistems/);
+		const dropDir = join(work, 'drop');
+		cpSync(partialDir, dropDir, { recursive: true });
+		writeClientAssets(dropDir);
+		const dropped = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--drop', '2026.11.1,mistems'], { frontends: dropDir, otaDir: join(work, 'ota11') });
+		assert.equal(dropped.code, 0, dropped.out);
+		assert.deepEqual(Object.keys(dropped.release.variants), ['io']);
+
+		// 引き継ぐ variant に Debug ID が無ければ、--require-debug-ids の --dry-run で止める。ソースマップを作らない variant（no-maps）は通す
+		state.releases[0] = { ...original, variants: { ...original.variants, mistems: { ...original.variants.mistems, debugIds: false } } };
+		const noIds = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', '--require-debug-ids'], { frontends: partialDir, otaDir: join(work, 'ota12') });
+		assert.equal(noIds.code, 3, noIds.out);
+		assert.match(noIds.out, /Debug ID がありません: mistems/);
+		state.releases[0] = { ...original, variants: { ...original.variants, mistems: { ...original.variants.mistems, debugIds: 'no-maps' } } };
+		const noMaps = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', '--require-debug-ids'], { frontends: partialDir, otaDir: join(work, 'ota13') });
+		assert.equal(noMaps.code, 0, noMaps.out);
+		assert.equal(noMaps.release.variants.mistems.debugIds, 'no-maps');
+		state.releases[0] = original;
+
+		// --promote で最新の production より古い --base を選ぶと、引き継ぐ variant が戻るので止める
+		state.releases.push({ ...original, version: '2.0.6+ota.5.2', variants: { ...original.variants, mistems: { ...original.variants.mistems, version: '2026.12.0-MISTEMS.130-ririca.0' } } });
+		const older = await publish(['--server', url, '--version', '2.0.6+ota.5.3', '--promote', '--reuse-previous', '--only', 'io', '--base', '2.0.6+ota.5.0'], { frontends: partialDir, otaDir: join(work, 'ota14') });
+		assert.equal(older.code, 3, older.out);
+		assert.match(older.out, /mistems が最新の production の版 2\.0\.6\+ota\.5\.2 の 2026\.12\.0-MISTEMS\.130-ririca\.0 から/);
+		state.releases.pop();
 
 		// --only なしの --reuse-previous は止める
 		const noOnly = await publish(['--server', url, '--reuse-previous'], { frontends: partialDir, otaDir: join(work, 'ota6') });
