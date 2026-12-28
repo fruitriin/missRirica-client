@@ -140,16 +140,32 @@ export function regressionsFromLatestProduction({ releases, base, only, drop }) 
 	return out;
 }
 
+/** --only に書くと「手元から取る variant は 0 本」の意味になる値（シェルだけ・variant-rules.json だけ・--drop だけの差分の配信） */
+export const ONLY_NONE = 'none';
+
+/**
+ * --only の値（カンマ区切りを分けたもの）を読む。`none` は単独のときだけ「手元から取らない」とする
+ * @param {string[]} list
+ * @returns {{ only: string[], noLocal: boolean, error: string | null }}
+ */
+export function parseOnlyList(list) {
+	if (!list.includes(ONLY_NONE)) return { only: list, noLocal: false, error: null };
+	if (list.length > 1) return { only: [], noLocal: true, error: `--only ${ONLY_NONE} とほかの variant は一緒に挙げられません（${list.join(',')}）` };
+	return { only: [], noLocal: true, error: null };
+}
+
 /**
  * どの variant を手元から取り、どれを引き継ぎ、どれを外すかを決める。
- * @param {{ base: object, only: string[], drop: string[], localVersions: Record<string, string>, allowDowngrade?: boolean }} input
- *   localVersions は手元の frontends/<flavor>/meta.json の version（--only に挙げたもの）
+ * @param {{ base: object, only: string[], drop: string[], localVersions: Record<string, string>, allowDowngrade?: boolean, noLocal?: boolean }} input
+ *   localVersions は手元の frontends/<flavor>/meta.json の version（--only に挙げたもの）。
+ *   noLocal は --only none（手元から 1 本も取らない。only は空）
  * @returns {{ inherited: string[], errors: string[] }}
  */
-export function planPartial({ base, only, drop, localVersions, allowDowngrade = false }) {
+export function planPartial({ base, only, drop, localVersions, allowDowngrade = false, noLocal = false }) {
 	const errors = [];
 	const baseNames = Object.keys(base.variants ?? {});
-	if (only.length === 0) errors.push('--reuse-previous には --only <variant,...> が要ります（手元の古い variant で本番を巻き戻さないため）');
+	if (noLocal && only.length > 0) errors.push(`--only ${ONLY_NONE} とほかの variant は一緒に挙げられません`);
+	if (only.length === 0 && !noLocal) errors.push(`--reuse-previous には --only <variant,...> が要ります（手元の古い variant で本番を巻き戻さないため。手元から 1 本も取らないときは --only ${ONLY_NONE}）`);
 	for (const name of only) {
 		if (localVersions[name] == null) errors.push(`--only の ${name} が手元の frontends/ にありません`);
 		if (drop.includes(name)) errors.push(`${name} が --only と --drop の両方にあります`);
@@ -253,4 +269,33 @@ export function mergeShellAssetEntries({ localEntries, baseEntries, fileUrl, key
 export function parsePartText(text) {
 	const trimmed = String(text).trim();
 	return trimmed === '' ? [] : JSON.parse(`[${trimmed}]`);
+}
+
+/**
+ * 手元から取る variant のうち、Sentry の Debug ID が欠けているもの（--sentry・--require-debug-ids のときに止める。Plan 0028 項目 4）。
+ * states は variant ごとの debugIdsState（true・false・'no-maps'）。'no-maps'（ソースマップを作らない variant）は通す
+ * @param {string[]} names
+ * @param {Record<string, boolean | 'no-maps'>} states
+ * @returns {string[]}
+ */
+export function namesMissingDebugIds(names, states) {
+	return names.filter((name) => states[name] === false);
+}
+
+/**
+ * Sentry にソースマップを上げる variant（ota-publish の「4. Sentry のソースマップ」）。
+ * ソースマップを作らない variant（'no-maps'）と、組んだ結果にマップのディレクトリが無い variant は upload-sourcemaps.mjs に渡さない
+ * （渡すと「マップ付きでビルドされていません」で終了コード 1 になる）。
+ * @param {{ names: string[], states: Record<string, boolean | 'no-maps'>, hasMapsDir: (name: string) => boolean }} input
+ * @returns {{ targets: string[], skipped: { name: string, reason: 'no-maps' | 'no-dir' }[] }}
+ */
+export function sourcemapUploadTargets({ names, states, hasMapsDir }) {
+	const targets = [];
+	const skipped = [];
+	for (const name of names) {
+		if (states[name] === 'no-maps') skipped.push({ name, reason: 'no-maps' });
+		else if (!hasMapsDir(name)) skipped.push({ name, reason: 'no-dir' });
+		else targets.push(name);
+	}
+	return { targets, skipped };
 }

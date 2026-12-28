@@ -59,7 +59,11 @@ const misskeyRoot = process.env.RIRICA_MISSKEY_DIR ? resolve(process.env.RIRICA_
 //   --reuse-from <json>      差分の配信（ota-publish.mjs publish --reuse-previous。Plan 0028）で、手元に無い variant を前の版の情報で埋める。
 //                            json は { base, variants: { <名前>: <ririca-assets.json の項目から quirks を除いたもの> } }（ota-publish が書く）。
 //                            その variant は ririca-assets.json の variants に入れるだけで www/vite/<名前>/ は作らない（ファイルは前の版の断片を参照する）。
-//                            quirks は今の script/variant-rules.json から付け直す。手元の variant（--variants）と同じ名前は指定できない
+//                            quirks は今の script/variant-rules.json から付け直す。手元の variant（--variants）と同じ名前は指定できない。
+//                            絵文字（twemoji・fluent-emoji）は既定で www に置かない（ota-publish が基準の版のシェルの断片から項目を引き継ぐ）
+//   --no-local-variants      --reuse-from と一緒に使い、手元の variant を 1 本も置かない（ota-publish の --only none。
+//                            シェルだけ・variant-rules.json だけ・--drop だけの差分の配信）。--variants とは併用できない
+//   --refresh-emoji          --reuse-from のときも絵文字を手元（frontends/emoji-assets）から www に置く（ota-publish の --refresh-emoji）
 //   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
 const { values: cli } = parseArgs({
 	options: {
@@ -72,6 +76,8 @@ const { values: cli } = parseArgs({
 		clean: { type: 'boolean', default: false },
 		'record-store-shell': { type: 'string' },
 		'reuse-from': { type: 'string' },
+		'no-local-variants': { type: 'boolean', default: false },
+		'refresh-emoji': { type: 'boolean', default: false },
 	},
 	strict: true,
 });
@@ -83,15 +89,31 @@ const cleanBuild = cli.clean;
 const storeVariants = storeBundle
 	? JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).variants.join(',')
 	: undefined;
-const onlyVariants = (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
+// 手元の variant を置かない（--no-local-variants。--reuse-from の variant だけで組む）。環境変数 RIRICA_BUNDLE_VARIANTS も見ない
+const noLocalVariants = cli['no-local-variants'];
+const onlyVariants = noLocalVariants ? [] : (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
 // 差分の配信で前の版から埋める variant（--reuse-from。Plan 0028）
 const reuseFrom = cli['reuse-from'] != null ? JSON.parse(readFileSync(resolve(cli['reuse-from']), 'utf-8')) : null;
 const reusedAssets = reuseFrom?.variants ?? {};
-if (reuseFrom != null && (storeBundle || onlyVariants.length === 0)) {
-	console.error('--reuse-from は --variants（手元から取る variant）と一緒に使ってください（--store とは併用できません）');
+if (noLocalVariants && (reuseFrom == null || storeBundle || cli.variants != null)) {
+	console.error('--no-local-variants は --reuse-from と一緒に使ってください（--variants・--store とは併用できません）');
 	process.exit(1);
 }
+if (noLocalVariants && Object.keys(reusedAssets).length === 0) {
+	console.error('--no-local-variants では --reuse-from に 1 本以上の variant が要ります（配る variant が 1 本もありません）');
+	process.exit(1);
+}
+if (reuseFrom != null && !noLocalVariants && (storeBundle || onlyVariants.length === 0)) {
+	console.error('--reuse-from は --variants（手元から取る variant）か --no-local-variants と一緒に使ってください（--store とは併用できません）');
+	process.exit(1);
+}
+if (cli['refresh-emoji'] && reuseFrom == null) {
+	console.error('--refresh-emoji は --reuse-from と一緒に使ってください（--reuse-from が無いときは絵文字を毎回置きます）');
+	process.exit(1);
+}
+// 差分の配信では、絵文字は基準の版のシェルの断片から引き継ぐので www に置かない（約 43MB・数千ファイルのコピーとハッシュを省く）
+const skipEmoji = reuseFrom != null && !cli['refresh-emoji'];
 for (const name of Object.keys(reusedAssets)) {
 	if (onlyVariants.includes(name)) {
 		console.error(`--reuse-from の ${name} は --variants にもあります（手元から取るか前の版から埋めるかのどちらかにしてください）`);
@@ -202,12 +224,14 @@ function collectViteAssetFiles(manifest) {
 	return { entryJs: entryFile.file, css: Array.from(cssFiles) };
 }
 
-if (!existsSync(frontendsDir) || readdirSync(frontendsDir).length === 0) {
+if (!noLocalVariants && (!existsSync(frontendsDir) || readdirSync(frontendsDir).length === 0)) {
 	console.error('frontends/ に flavor がありません。先に `fish script/build-all-flavors.sh` を実行してください。');
 	process.exit(1);
 }
+// 増分の状態（.www-build-state.json）を置くので、--no-local-variants で frontends/ が無くても作る
+mkdirSync(frontendsDir, { recursive: true });
 
-const flavorNames = readdirSync(frontendsDir, { withFileTypes: true })
+const flavorNames = noLocalVariants ? [] : readdirSync(frontendsDir, { withFileTypes: true })
 	.filter((d) => d.isDirectory() || (d.isSymbolicLink() && statSync(join(frontendsDir, d.name), { throwIfNoEntry: false })?.isDirectory() === true))
 	.map((d) => d.name)
 	.filter((name) => existsSync(join(frontendsDir, name, '_frontend_vite_', 'manifest.json')))
@@ -219,7 +243,7 @@ for (const name of onlyVariants) {
 	}
 }
 
-if (flavorNames.length === 0) {
+if (flavorNames.length === 0 && !noLocalVariants) {
 	console.error('frontends/ に有効な flavor（manifest.json を含む _frontend_vite_）がありません。');
 	process.exit(1);
 }
@@ -368,7 +392,11 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 // 1コピー、計約43MB。launcher.js のエラー時救済は「同梱に無い新しい絵文字」の
 // フォールバックとして残る）。submodule のブランチ切替で node_modules が無い状態でも
 // 組めるよう、frontends/emoji-assets/ にキャッシュを持つ
-{
+if (skipEmoji) {
+	rmSync(join(wwwDir, 'twemoji'), { recursive: true, force: true });
+	rmSync(join(wwwDir, 'fluent-emoji'), { recursive: true, force: true });
+	console.log('  emoji-assets: 置かない（--reuse-from。基準の版の項目を引き継ぐ。新しくするときは --refresh-emoji）');
+} else {
 	const emojiPkgRoot = join(misskeyRoot, 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets');
 	const emojiSrc = join(emojiPkgRoot, 'built');
 	const emojiCache = join(frontendsDir, 'emoji-assets');
@@ -405,6 +433,11 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 		}
 		nextOutState.emojiStamp = emojiStamp;
 	} else {
+		// --refresh-emoji は新しい絵文字を入れるための指定なので、手元に無ければ止める（黙って基準の版の古い絵文字を配らない）
+		if (cli['refresh-emoji']) {
+			console.error(`--refresh-emoji ですが、絵文字の素材がありません（${emojiCache} と ${emojiSrc}）`);
+			process.exit(1);
+		}
 		rmSync(join(wwwDir, 'twemoji'), { recursive: true, force: true });
 		rmSync(join(wwwDir, 'fluent-emoji'), { recursive: true, force: true });
 		console.warn('  emoji-assets が見つかりません（絵文字は launcher.js の救済でインスタンスから取得します）');
@@ -417,8 +450,12 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 // バブルゲームの drawImage が失敗していた。接続先の /client-assets/ には CORS の許可が無いので fetch では取れない。
 // fork が足した素材（io の sounds/flush.mp3 など）も拾えるよう、全 variant の ririca-main-<flavor> の
 // packages/frontend/assets を既定 variant → ほかの順に重ねる（先に入れたファイルは上書きしない）。
-// submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ
-{
+// submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ。
+// --no-local-variants のときは置かない（手元の variant が無いので、ota-publish が基準の版の項目だけを使う。古いキャッシュの名前を混ぜない）
+if (noLocalVariants) {
+	rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
+	console.log('  client-assets: 置かない（--no-local-variants。基準の版の項目を引き継ぐ）');
+} else {
 	const assetsCache = join(frontendsDir, 'client-assets');
 	const assetsCacheStampPath = join(assetsCache, '.stamp');
 	const misskeyDir = misskeyRoot;
@@ -441,7 +478,7 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 			if (hit != null) resolvedRefs.push({ flavor, ...hit });
 		}
 	}
-	const isFilteredBuild = onlyVariants.length > 0;
+	const isFilteredBuild = onlyVariants.length > 0 || noLocalVariants;
 	const combinedTreeStamp = resolvedRefs.length > 0
 		? shortHash(resolvedRefs.map((r) => `${r.flavor}:${r.oid}`).join('\n'))
 		: null;

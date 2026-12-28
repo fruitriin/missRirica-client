@@ -250,6 +250,25 @@ Antigravity の計画レビュー（Critical・High 4 件、Medium 4 件）を�
 | 7. 組み方の版を共有の定数に | `flavorStamp` の `v: 3` は `build-shell.mjs` に直に書いてある | 項目 3 |
 | 8. 複数のストアの版に出すときの staging | `.ota/staging/` は 1 つで、ストアの版をまたいで使い回している | 項目 3 |
 
+## 本番投入後のレビューの反映（2026-12-29）
+
+実装（5e91b23cdd 以降）への Antigravity の妥当性調査で見つかった 4 件を直した。4 件とも、直す前に落ちるテストを
+`test/script/ota-publish-partial.test.mjs`（偽の管理 API の統合テスト）と `test/script/ota-partial.test.mjs` に足してから直した。
+
+| 指摘 | 直し方 |
+|---|---|
+| High: マップの無い variant（cluckey）を `--only` に含めた `--sentry` の差分の配信が、upload-sourcemaps.mjs の「マップ付きでビルドされていません」で必ず失敗する | `sourcemapUploadTargets` で `'no-maps'` と、組んだ結果にマップのディレクトリが無い variant を除いてから渡す。0 本なら upload-sourcemaps.mjs を呼ばない（位置引数なしだとディレクトリの全 variant を上げるため）。全量の配信は変えない |
+| Medium: 手元を減らしたあと、シェルだけ・`variant-rules.json` だけ・`--drop` だけを差分で配れない | `--only none` を「手元から取る variant は 0 本」として受け付ける（単独のときだけ）。build-shell に `--no-local-variants`（`--reuse-from` と一緒に使う）を足し、手元の variant を置かずに前の版の起動情報だけで組む |
+| Medium: 差分の配信でも毎回 twemoji/・fluent-emoji/（約 43MB）をコピーしてハッシュを取る | build-shell は `--reuse-from` のとき既定で絵文字を置かず、ota-publish は基準の版のシェルの断片の項目をそのまま引き継ぐ。新しくするときだけ `--refresh-emoji`（今までどおり手元から入れ、同じ名前は手元を使う）。全量の配信は変えない |
+| Medium: `--only` の手元の variant 自身の Debug ID が欠けていても通り、翌日の差分の配信で初めて止まる | `--sentry`・`--require-debug-ids` のとき、www を組む前に手元の `frontends/<flavor>/debug-ids.json` の件数とマップの件数を比べ、false なら終了コード 3 で止める（`'no-maps'` は通す）。全量の配信の `--sentry` は止めずに警告する（全 variant のマップを今回の release の名前で上げるので、その版のスタックは読めるため） |
+
+直したあとの addf-code-review-agent のレビュー（Critical・High なし）で、次も合わせて直した: `'no-maps'` は `script/flavors.json` の `kind: calckey` に限る
+（ほかの variant で `_sourcemaps_` が無いのは取り出しの失敗なので false）、`--only none` のときは手元の client-assets のキャッシュを混ぜない、
+手元に絵文字が無いのに `--refresh-emoji` なら止める、合わせた結果に `twemoji/` が無ければ警告する、`--sentry` なしの案内のコマンドからマップの無い variant を外す、
+テスト用の環境変数（`RIRICA_VARIANT_CHANGELOG`・`RIRICA_SOURCEMAP_UPLOAD_DRY_RUN`）が残ったままの `--remote` を止める。
+残したもの: variant-watch は `--refresh-emoji` を付けないので、emoji-assets の版が上がっても定時の配信では絵文字が新しくならない（新しくするときは手で `--refresh-emoji` か全量で配る。版の記録・自動の検知は入れていない）。
+Debug ID の欠けで終了コード 3 になったときの variant-watch の halt の文は「全量か基準の版を選ぶ」のままで、作り直しの案内になっていない
+
 ## AI 実装時間見積もり
 
 3〜4 セッション（Sentry の方式の調査と、レビューで足した updater の軽量化・基準の版の規則を含む。Debug ID に切り替える場合は、variant の作り直しの時間が別にかかる）

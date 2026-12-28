@@ -223,7 +223,9 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 署名の秘密鍵・AES の鍵・管理トークンはコミットも出力もしない。手元の確認用の `"httpsOnly": false` もコミットしない
 - CHANGELOG.md にはシェルの変更だけを書く。`script/variant-changelog.json`・`script/store-shell-hashes.json` の更新はコミットする
 - 変わった variant だけを配るときは `publish --reuse-previous --only <a,b>`（差分の配信。Plan 0028）。手元に無い variant は前の production の版から引き継ぐ。
-  `--only` を付けない `--reuse-previous` は止まる。鍵・組み方の版（`script/lib/build-format.mjs`）が違う、前の版に起動情報が無いときは全量の配信を求める（live-update スキルの「差分の配信」）
+  `--only` を付けない `--reuse-previous` は止まる。手元から 1 本も組まない配信（シェルだけ・`variant-rules.json` だけ・`--drop` だけ）は `--only none`。
+  絵文字は基準の版から引き継ぎ、新しくするときだけ `--refresh-emoji` を付ける。
+  鍵・組み方の版（`script/lib/build-format.mjs`）が違う、前の版に起動情報が無いときは全量の配信を求める（live-update スキルの「差分の配信」）
 
 ## claude -p で作業が終わらなかったとき
 
