@@ -14,6 +14,9 @@
 //       確認の段: 引数なしで判断待ちの一覧。--approve は reviewed-bases.json に記録して作り直しに戻す（止める項目があれば断る）、
 //       --reject は「確認が必要」にしてオーナーへ回す。どちらも、全部済んだら continue
 //   node script/variant-watch/run.mjs skip <flavor> [--reason <理由>]   衝突した variant を見送って続ける
+//   node script/variant-watch/run.mjs skip <flavor>[,<flavor>…]|--all --reason <理由>
+//       配信待ち（配信の判断で止まった）のとき: その variant を配信の対象から外し、残りを publish → check → report まで進める。
+//       残りが無ければ配らずに実行を完了にする。見送れない種類（基準の版・引き継ぐ variant の問題）は断る
 //   node script/variant-watch/run.mjs abort [--no-slack] 実行を取りやめて作業場所を戻す（push 前のときだけ）
 //   node script/variant-watch/run.mjs status             鍵・段・作るものの状態を出す
 //   node script/variant-watch/run.mjs preflight          始める前の確認だけ行う（何も変えない）
@@ -22,14 +25,15 @@
 //
 // 終了コード: 0 完了 / 1 失敗・配信待ち（報告済み） / 2 鍵が取られている・試しの実行を断った / 3 統合の衝突の解決待ち /
 //             5 確認の段（review）の判断待ち（logs/<runId>/review-<flavor>.md を読んで review を実行する）
-// 配信待ち（OTA の版名がシェルの更新・/check が NG）は state.json の phase が held になり、次の run がその段からやり直す
+// 配信待ち（OTA の版名がシェルの更新・/check が NG・配信の判断）は state.json の phase が held になり、次の run がその段からやり直す。
+// 配信の判断で止まったものは skip で variant を見送って抜けられる
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { acquireLock, judgeLock, readLock, releaseLock, updateLock } from './lib/lock.mjs';
 import { SLACK_CHANNEL, SLACK_SEND, defaultWorktree, historyPath, lockPath, logsDir, repoRoot, reportsDir, statePath } from './lib/paths.mjs';
-import { build, check, collect, commit, formatReport, nextUnfinished, push, publish, verify } from './lib/pipeline.mjs';
+import { build, check, collect, commit, formatReport, nextUnfinished, planPublishSkip, push, publish, publishDecisionNextSteps, verify, withPublishSkips } from './lib/pipeline.mjs';
 import { opForReviewed } from './lib/data-ops.mjs';
 import { safeError, safeText } from './lib/text.mjs';
 import { formatChecks, runPreflight, summarizePreflight } from './lib/preflight.mjs';
@@ -58,9 +62,10 @@ const { values: opts, positionals } = parseArgs({
 		owner: { type: 'string' },
 		approve: { type: 'boolean', default: false },
 		reject: { type: 'boolean', default: false },
+		all: { type: 'boolean', default: false },
 	},
 });
-const [command = 'run', sub] = positionals;
+const [command = 'run', sub, ...restPositionals] = positionals;
 const wt = resolve(opts.worktree ?? defaultWorktree());
 
 function newRunId() {
@@ -175,9 +180,12 @@ function finish(state, history, { resolved = [], gaveUp = [] }) {
 		const done = new Set([...resolved, ...gaveUp].map((r) => `${r.issue}|${r.release}`));
 		const pending = [...(history.pendingResolve ?? []).filter((p) => !done.has(`${p.issue}|${p.release}`)), ...(held ? [] : (state.pendingResolve ?? []))];
 		// 続きの実行（collect を通らない）では target の一覧は同じなので、数え直さない
-		const unfinished = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId, state.startedAt);
-		// 確認の段で止めた commit は、実行の途中（review --reject）で書かれるので、書く直前に読み直して残す
-		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending, rejectedReviews: loadHistory().rejectedReviews ?? [] });
+		// 配信の段で見送ったもの（skip）は続きの実行でも持ち越しに足す（次の run がもう一度作り直す）
+		const counted = state.resumedFrom != null ? (history.unfinished ?? {}) : nextUnfinished(history.unfinished ?? {}, state.targets ?? [], state.runId, state.startedAt);
+		const unfinished = withPublishSkips(counted, state.targets ?? [], state.runId, state.startedAt);
+		// 確認の段で止めた commit・配信の段の見送りは、実行の途中（review --reject・skip）で書かれるので、書く直前に読み直して残す
+		const latest = loadHistory();
+		saveHistory({ lastRunAt: state.collectedAt ?? history.lastRunAt, unfinished, pendingResolve: pending, rejectedReviews: latest.rejectedReviews ?? [], publishSkips: latest.publishSkips ?? [] });
 	}
 	const final = held
 		? { ...state, phase: 'held', resumeFrom: state.held.resumeFrom, heldReason: state.held.reason }
@@ -200,7 +208,7 @@ function stageImpl({ history, dryRun, tryBuild, storeVersions }) {
 		verify,
 		push: dryRun ? stopHere('push') : push,
 		commit: (st) => commit(st, { mainRoot: repoRoot, save }),
-		publish: (st) => publish(st, { save }),
+		publish: (st) => publish(st, { save, mainRoot: repoRoot }),
 		check: (st) => check(st, { mainRoot: repoRoot, storeVersions }),
 		report: async (st) => st,
 	};
@@ -480,6 +488,61 @@ async function continueRun({ skipFlavor = null, reason = null } = {}) {
 	return (await afterStages(result, { history })).code;
 }
 
+/**
+ * skip の振り分け。配信待ち（phase: held）なら配信の段の見送り、そうでなければ今までどおり衝突した variant の見送り（continueRun）
+ */
+function skipCommand() {
+	const state = loadState(statePath());
+	const names = [sub, ...restPositionals].filter((x) => x != null).flatMap((x) => String(x).split(',')).map((x) => x.trim()).filter(Boolean);
+	if (state?.phase === 'held') return skipHeldRun(state, { flavors: names, all: opts.all, reason: opts.reason ?? null });
+	if (opts.all || names.length > 1) {
+		console.error('--all と複数の variant の指定は、配信待ち（配信の判断で止まった）のときだけ使える');
+		return 1;
+	}
+	return continueRun({ skipFlavor: sub, reason: opts.reason ?? null });
+}
+
+/**
+ * 配信待ち（配信の判断で止まった）の実行から、variant を見送って publish から続ける。
+ * 見送ったものは配信の対象から外し（status: skipped）、2.0 に足したそのデータは publish の段が配る前に外す。残りを配って check・report まで進め、
+ * 残りが無ければ配らずに完了にする。history.json の publishSkips に見送りと理由を残す
+ */
+async function skipHeldRun(state, { flavors, all, reason }) {
+	const plan = planPublishSkip(state, { flavors, all, reason });
+	if (!plan.ok) {
+		console.error(plan.error);
+		return 1;
+	}
+	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, stage: 'publish', takeOver: true });
+	if (!got.ok) {
+		console.error(`鍵が取れない: ${(got.judged ?? judgeLock(got.existing)).reason}`);
+		return 2;
+	}
+	// 鍵を取ってから読み直す（ほかの run・skip が先に進めていたら、その state で判断し直す）
+	const latest = loadState(statePath());
+	const again = latest?.runId === state.runId ? planPublishSkip(latest, { flavors, all, reason, at: plan.state.publishSkips.at(-1).at }) : { ok: false, error: '配信待ちの実行が変わった。status で確かめ直す' };
+	if (!again.ok) {
+		releaseLock(lockPath(), { kind: 'auto' });
+		console.error(again.error);
+		return 1;
+	}
+	keepAwake();
+	console.log(`見送る: ${again.skipped.join('・')}（理由: ${safeText(String(reason), 200)}）`);
+	console.log(again.remaining.length > 0 ? `残りの ${again.remaining.join('・')} を配る（publish → check → report）` : '配るものが残らないので、配らずに実行を終える');
+	for (const w of again.warnings) console.log(`注意: ${w}`);
+	const history = loadHistory();
+	saveHistory({ ...history, publishSkips: [...(history.publishSkips ?? []), ...again.historyEntries].slice(-200) });
+	const next = again.state;
+	save(next);
+	let result;
+	try {
+		result = await runStages(next, stageImpl({ history: loadHistory(), dryRun: false, tryBuild: null, storeVersions: next.storeVersions }), { from: 'publish', save });
+	} catch (err) {
+		return failedStage(err, next);
+	}
+	return (await afterStages(result, { history: loadHistory() })).code;
+}
+
 /** 衝突・確認の段で Claude を待った時間を足す（制限時間の 3 時間に数えない）。止まった時刻（haltedAt）から数える */
 function waitedSince(state) {
 	const since = Date.parse(state.haltedAt ?? state.updatedAt ?? state.startedAt);
@@ -622,6 +685,11 @@ async function status() {
 		console.log(`state: ${st.runId}（${st.phase}、段 ${st.stage}、済み ${(st.completed ?? []).join(' → ') || 'なし'}${st.dryRun ? '、試し' : ''}）→ 次: ${JSON.stringify(decideRecovery(st))}`);
 		for (const t of st.targets ?? []) console.log(`  ${t.status.padEnd(18)} ${t.kind} ${t.flavor ?? '-'} ${t.targetVersion ?? ''}${t.note ? ` — ${t.note}` : ''}`);
 		if (st.phase === 'awaiting-review') console.log(reviewMessage(st));
+		if (st.phase === 'held' && st.publishDecision != null) {
+			const d = st.publishDecision;
+			console.log(`配信の判断で止まっている（${d.native}、配り方 ${d.mode}）: ${safeError(d.reason, 400)}`);
+			for (const step of d.next ?? publishDecisionNextSteps(d.decisions ?? [], { runId: st.runId, native: d.native })) console.log(`  - ${step}`);
+		}
 	}
 	// 持ち越しは次の run の collect で照らし直されるまで前の結果のまま。手で配ったものは、いまの production の catalog と比べて印を付ける
 	let catalog = null;
@@ -671,7 +739,7 @@ async function main() {
 	switch (command) {
 		case 'run': return startRun();
 		case 'continue': return continueRun();
-		case 'skip': return continueRun({ skipFlavor: sub, reason: opts.reason ?? null });
+		case 'skip': return skipCommand();
 		case 'abort': return abortRun();
 		case 'status': return status();
 		case 'review': return reviewCommand(sub);

@@ -4,7 +4,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyServer, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
-import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag } from './data-ops.mjs';
+import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag, revertOpsFor } from './data-ops.mjs';
 import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, handFixCommits, pushFork, readLeases, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
 import { INTEGRATION_BRANCH_PREFIX, SENTRY_RELEASE_PREFIX, logsDir } from './paths.mjs';
 import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
@@ -801,6 +801,9 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 	const resume = 'node script/variant-watch/run.mjs run（publish からやり直す）';
 	// 配信待ちのあいだは、毎日の run が publish で止まり続ける（新しい版の不一致も拾わない）。片付けるまでオーナーに伝え続ける
 	const stuck = '片付くまで、毎日の run は publish で止まり続ける';
+	// 見送りで抜けられる種類（SKIPPABLE_DECISIONS）の案内。variant の名前は印の形で確かめ済み
+	const skip = (names, why) => `${why}、その variant を見送って残りを配れる: node script/variant-watch/run.mjs skip ${names.length > 0 ? names.join(',') : '見送る-variant'} --reason "見送る理由（10 文字以上）"`
+		+ '（全部なら --all。配るものが残らなければ配らずに実行を終える。次の run が版の不一致からもう一度作り直す）';
 	const steps = [];
 	for (const { kind, names = [] } of decisions) {
 		switch (kind) {
@@ -808,11 +811,13 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 				steps.push(`${list(names)} は、この実行で作った variant の一部の JS に Debug ID が入っていない（マップはある）。鍵を取って入れ直す: ${lock}`
 					+ ` → ${names.map((n) => `node script/inject-debug-ids.mjs frontends.bak/vw-${runId}/staging/${n}`).join(' → ')}`
 					+ ` → node script/variant-watch/run.mjs lock release → ${resume}。入れ直しても同じ所で止まるなら、原因（JS の無いマップなど）を inject-debug-ids の出力で見てオーナーに伝える`);
+				steps.push(skip(names, '入れ直せない・すぐ直せないなら'));
 				break;
 			case 'local-maps-missing':
 				steps.push(`${list(names)} はソースマップの取り出しに失敗している（_sourcemaps_ が無いので、Debug ID の入れ直しでは直らない）。`
 					+ `${names.map((n) => `logs/${runId}/${n}.log`).join('・')} の「ソースマップの取り出しに失敗しました」「tsx が無い」を見て原因を直し、`
 					+ `variant を作り直す（variant-watch スキルの「配信の判断で止まったとき」）。作り直したら ${resume}。直せなければオーナーに伝える（${stuck}）`);
+				steps.push(skip(names, 'すぐ直せないなら'));
 				break;
 			case 'inherited-debug-ids':
 				steps.push(`引き継ぐ ${list(names)} が、前の production の版に Debug ID なしで載っている。鍵を取って（${lock}）`
@@ -830,6 +835,7 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 			case 'downgrade':
 				steps.push(`作った ${list(names)} の版が、前の production の版より古い（別の配信が新しい版を出した可能性。前の版は上の理由の「基準の版の … より古い」にある）。`
 					+ `オーナーに伝え、作り直すか、わざと戻すか（--allow-downgrade を付けて手で配る。オーナーの了承が要る）を決める（${stuck}）`);
+				steps.push(skip(names, '戻さない（新しい版を配った側に合わせる）なら'));
 				break;
 			case 'production-regression':
 				steps.push(`基準の版を土台にすると、最新の production の variant が戻る・消える。どの版を土台にするかをオーナーに確かめる（${stuck}）`);
@@ -838,6 +844,7 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 				steps.push('差分の配信を組めない（上の理由を読む）。この実行で作った variant を並べた場所で確かめる: '
 					+ `RIRICA_FRONTENDS_DIR=frontends.bak/vw-${runId}/view node script/ota-publish.mjs publish --remote --native ${native} --reuse-previous --only ${flavors.length > 0 ? [...flavors].sort().join(',') : '作った-variant'} --promote --dry-run --require-debug-ids。`
 					+ `直してから ${resume}。直せなければオーナーに伝える（${stuck}）`);
+				steps.push(skip(names, '原因が特定の variant にあって、すぐ直せないなら'));
 				break;
 			case 'missing-variants':
 				steps.push(`最新の production の版にある ${list(names)} が frontends/ に無い（全量で配ると本番から消える）。`
@@ -878,9 +885,11 @@ export function publishDecisionState(current, { native, mode, output, published,
  * OTA を native ごとに production へ。配れた native はその場で state に書く（落ちても二度配らない。コードレビュー H2）。
  * 版名がシェルの更新（m = 0）になるときは配らず、配信待ち（held）として残す（次の実行が publish からやり直す。コードレビュー M4）
  */
-export async function publish(state, { save = () => {} } = {}) {
+export async function publish(state, { save = () => {}, mainRoot = null } = {}) {
 	// 前の実行の配信の判断（publishDecision）は、やり直すたびに消す（通ったあとや別の理由で止まったときに古い案内を出さない）
 	let current = { ...state, publishDecision: null };
+	// 配信の段で見送った variant（skip）の規則・flavors.json を、配る前に 2.0 から外す（外さないと、残りの OTA と次の配信に規則だけが載る）
+	current = await revertSkippedData(current, { mainRoot, save });
 	const pushed = current.targets.filter((t) => t.status === 'pushed');
 	if (pushed.length === 0) return { ...current, published: [] };
 	const wt = current.wt;
@@ -951,6 +960,138 @@ export async function publish(state, { save = () => {} } = {}) {
 		log(current, `publish: ${got} を production に`);
 	}
 	return { ...current, published, held: null, publishDecision: null };
+}
+
+// ---------------------------------------------------------------- 配信の段の見送り（skip）
+
+/**
+ * 見送りで抜けられる配信の判断の種類。作った variant のどれかが原因で、それを配らなければ残りは配れるもの。
+ * 基準の版・引き継ぐ variant・手元の frontends/ が原因のもの（base-incompatible・base-choice・inherited-debug-ids・production-regression・missing-variants）は、
+ * 作った variant を外しても同じ所で止まるので見送れない（オーナー判断の全量の配信や beta の片付けで直す）
+ */
+export const SKIPPABLE_DECISIONS = Object.freeze(['downgrade', 'local-debug-ids', 'local-maps-missing', 'partial-plan']);
+
+/**
+ * 配信待ち（配信の判断で止まった）の実行から、variant を見送って続ける state を作る（純関数。run.mjs skip が使う）。
+ * 見送った variant は status を skipped にして配信の対象から外し、publishSkip に理由を残す。fork に push した統合ブランチはそのまま。
+ * 手元の frontends/ は check の段まで入れ替えないので、戻すものは無い（作った成果物は frontends.bak/vw-<runId>/staging に残り、実行の後始末で消える）。
+ * 2.0 に足したデータ（新しい fork・本家のタグの規則・flavors.json）は、publish の段が配る前に外す（publishSkip.revert が pending）
+ * @param {object} state 配信待ちの state（phase: held）
+ * @param {{ flavors?: string[], all?: boolean, reason: string, at?: string }} input
+ * @returns {{ ok: false, error: string } | { ok: true, state: object, skipped: string[], remaining: string[], warnings: string[], historyEntries: object[] }}
+ */
+export function planPublishSkip(state, { flavors = [], all = false, reason, at = new Date().toISOString() }) {
+	if (state?.phase !== 'held') return { ok: false, error: '配信待ちの実行は無い（status で確かめる）' };
+	if (state.dryRun === true) return { ok: false, error: '試しの実行は見送りで続けない' };
+	if (state.resumeFrom !== 'publish' || state.publishDecision == null) {
+		return { ok: false, error: `見送れるのは、配信の判断（ota-publish の終了コード 3）で止まった配信待ちだけ（今の配信待ち: ${state.heldReason ?? '理由不明'}）。シェルの更新・/check の NG は見送りでは片付かない` };
+	}
+	if ((state.published ?? []).length > 0) {
+		return { ok: false, error: `ほかのストアの版にはもう配っている（${state.published.map((p) => p.version).join('・')}）。見送ると版ごとに variant が分かれるので見送らない。オーナーに伝える` };
+	}
+	const text = String(reason ?? '').trim();
+	if (text.length < 10) return { ok: false, error: '--reason に、なぜ見送るか（直せない理由・待てない理由）を書く（10 文字以上）' };
+	const decisions = state.publishDecision.decisions ?? [];
+	const blocked = decisions.filter((d) => !SKIPPABLE_DECISIONS.includes(d.kind));
+	if (blocked.length > 0) {
+		const kinds = blocked.map((d) => `${d.kind}（${DECISION_KINDS[d.kind] ?? '種類が分からない'}）`).join('・');
+		return { ok: false, error: `止めた理由 ${kinds} は、作った variant を見送っても片付かない（基準の版・引き継ぐ variant・手元の frontends/ の問題）。報告の「次の手」のとおり、オーナーに確かめて片付ける` };
+	}
+	const pushed = (state.targets ?? []).filter((t) => t.status === 'pushed').map((t) => t.flavor);
+	const wanted = all ? pushed : [...new Set(flavors.filter(Boolean))];
+	if (wanted.length === 0) return { ok: false, error: `見送る variant を指定する（配る予定のもの: ${pushed.join('・') || 'なし'}。全部なら --all）` };
+	const unknown = wanted.filter((f) => !pushed.includes(f));
+	if (unknown.length > 0) return { ok: false, error: `${unknown.join('・')} は配る予定の variant ではない（配る予定のもの: ${pushed.join('・') || 'なし'}）` };
+	const remaining = pushed.filter((f) => !wanted.includes(f));
+	const kindsText = decisions.map((d) => DECISION_KINDS[d.kind] ?? d.kind).join('・');
+	const named = [...new Set(decisions.flatMap((d) => d.names ?? []))];
+	const left = named.filter((n) => remaining.includes(n));
+	const warnings = left.length > 0 ? [`止めた理由に挙がった ${left.join('・')} を見送っていない。残りを配ると、同じ理由でまた配信待ちになる`] : [];
+	const targets = state.targets.map((t) => {
+		if (t.status !== 'pushed' || !wanted.includes(t.flavor)) return t;
+		const revert = revertOpsFor(state.ops, [t.flavor]).length > 0 ? 'pending' : 'none';
+		return { ...t, status: 'skipped', note: `配信の段で見送った: ${text}（止めた理由: ${kindsText}）`, publishSkip: { reason: text, at, decisions: decisions.map((d) => d.kind), revert } };
+	});
+	const record = { at, flavors: wanted, remaining, reason: text, decisions, decisionReason: state.publishDecision.reason ?? null, native: state.publishDecision.native ?? null };
+	const historyEntries = targets.filter((t) => t.publishSkip?.at === at && wanted.includes(t.flavor)).map((t) => ({
+		runId: state.runId, flavor: t.flavor, kind: t.kind, version: t.targetVersion ?? null, builtVersion: t.builtVersion ?? null, reason: text, decisions: decisions.map((d) => d.kind), at,
+	}));
+	const next = {
+		...state,
+		phase: 'running',
+		halt: null,
+		held: null,
+		resumeFrom: null,
+		heldReason: null,
+		publishDecision: null,
+		resumedFrom: 'publish',
+		haltedAt: null,
+		targets,
+		publishSkips: [...(state.publishSkips ?? []), record],
+	};
+	return { ok: true, state: next, skipped: wanted, remaining, warnings, historyEntries };
+}
+
+/**
+ * 見送った variant の分としてこの実行が 2.0 に足したデータ（判定の規則・flavors.json・規則の確かめの例）を外すコミットを、origin/2.0 に push する。
+ * 外したあとで npm test・lint を通す（commitAndPush）。外すものが無い（作り直しの variant・もう外してある）ならコミットしない。
+ * 何度呼んでもよい（push したあと記録する前に落ちても、次は「変更なし」になって記録だけ進む）
+ */
+export async function revertSkippedData(state, { mainRoot = null, save = () => {} } = {}) {
+	const pending = (state.targets ?? []).filter((t) => t.publishSkip?.revert === 'pending');
+	if (pending.length === 0) return state;
+	const flavors = pending.map((t) => t.flavor);
+	const ops = revertOpsFor(state.ops, flavors);
+	const markAll = (current, value) => ({ ...current, targets: current.targets.map((t) => (flavors.includes(t.flavor) && t.publishSkip?.revert === 'pending' ? { ...t, publishSkip: { ...t.publishSkip, revert: value } } : t)) });
+	if (ops.length === 0) return markAll(state, 'none');
+	const opFiles = [...new Set(ops.map((o) => o.file))];
+	const files = () => changedTracked(state.wt).filter((f) => opFiles.includes(f));
+	const message = `[script] variant-watch: 配信を見送った ${flavors.join('・')} の規則・flavors.json を外す（${state.runId}）\n\n`
+		+ `${pending.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}）: ${safeText(t.publishSkip.reason, 200)}`).join('\n')}\n\n`
+		+ 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+	const res = await commitAndPush(state, { ops, files, message, label: '見送った variant のデータを外すコミット' });
+	if (!res.ok) throw new Error(res.error);
+	const ff = res.nothing || mainRoot == null ? '変更なし' : fastForwardMain(mainRoot, res.sha);
+	const removed = new Set(ops.map((o) => JSON.stringify({ ...o, remove: undefined })));
+	let next = markAll(state, res.nothing ? 'none' : res.sha);
+	next = {
+		...next,
+		ops: (state.ops ?? []).filter((o) => !removed.has(JSON.stringify({ ...o, remove: undefined }))),
+		skipReverts: [...(state.skipReverts ?? []), { flavors, sha: res.nothing ? null : res.sha, nothing: res.nothing === true, fastForward: ff, files: opFiles }],
+	};
+	save(next);
+	log(next, `publish: 見送った ${flavors.join('・')} のデータを 2.0 から外した（${res.nothing ? '変更なし' : res.sha.slice(0, 10)}、いつものチェックアウト: ${ff}）`);
+	return next;
+}
+
+/**
+ * 配信の段で見送った target を、次の実行へ持ち越す（純関数）。続きの実行（skip で publish から続けた実行）は collect を通らないので、
+ * nextUnfinished で数え直さない。見送ったものだけをここで足す。同じ実行の中で二度数えない（last が同じ runId なら回数を足さない）
+ * @param {Record<string, object>} prev history.unfinished
+ * @param {object[]} targets
+ * @param {string} runId
+ * @param {string} [now]
+ */
+export function withPublishSkips(prev, targets, runId, now = new Date().toISOString()) {
+	const out = { ...(prev ?? {}) };
+	for (const t of targets ?? []) {
+		if (t.status !== 'skipped' || t.publishSkip == null) continue;
+		const before = out[t.id];
+		const sameRun = before?.last === runId;
+		out[t.id] = {
+			kind: t.kind,
+			flavor: t.flavor ?? null,
+			version: t.targetVersion ?? null,
+			hosts: (t.servers ?? []).map((s) => s.host).slice(0, LIMITS.hostsPerIssue),
+			issues: t.issues ?? [],
+			status: t.status,
+			note: t.note ?? null,
+			count: sameRun ? (before.count ?? 1) : (before?.count ?? t.previousSkips ?? 0) + 1,
+			firstSeenAt: before?.firstSeenAt ?? t.firstSeenAt ?? now,
+			last: runId,
+		};
+	}
+	return out;
 }
 
 // ---------------------------------------------------------------- check
@@ -1082,8 +1223,10 @@ export function nextActionFor(t, { runId = null } = {}) {
 		case 'needs-review':
 			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。オーナーが ${t.review.file} を読んで判断する（通すなら reviewed-bases.json に記録して 2.0 に push）`;
 			return `${t.review?.file ?? 'review の要点'} を読み、node script/variant-watch/run.mjs review ${flavor} --approve か --reject を実行してから continue`;
-		case 'conflict':
 		case 'skipped':
+			if (t.publishSkip != null) return `配信の段で見送った（${safeError(t.publishSkip.reason, 160)}）。次の run が版の不一致からもう一度作り直す。同じ理由で止まり続けるなら原因（${runId != null ? `logs/${runId}/` : 'logs/<runId>/'}${flavor}.log）を直す`;
+		// falls through
+		case 'conflict':
 			return `衝突を見本 origin/ririca-main-${flavor} に合わせて解き、run.mjs continue（見送ったなら次の run でもう一度当たる）`;
 		case 'failed':
 			return `ログ（${runId != null ? `logs/${runId}/` : 'logs/<runId>/'}${flavor}.log）を見て原因を直す`;
@@ -1136,6 +1279,16 @@ export function formatReport(state, { resolved = [], gaveUp = [], pendingCount =
 		lines.push(`  理由: ${safeError(decision.reason, 800)}`);
 		lines.push('  次の手:');
 		for (const step of decision.next ?? []) lines.push(`  - ${step}`);
+	}
+	for (const s of state.publishSkips ?? []) {
+		// 配信の段で見送ったもの（run.mjs skip）。止めた理由と見送った理由を出す
+		lines.push(`配信の段で見送った: ${(s.flavors ?? []).map((f) => safeText(f, 60)).join('・')}（止めた理由: ${(s.decisions ?? []).map((d) => DECISION_KINDS[d.kind] ?? '種類が分からない').join('・')}${s.native != null ? `、${safeText(s.native, 40)}` : ''}）`);
+		lines.push(`  見送った理由: ${safeError(s.reason, 300)}`);
+		if (s.decisionReason != null) lines.push(`  ota-publish の理由: ${safeError(s.decisionReason, 400)}`);
+		lines.push(`  ${(s.remaining ?? []).length > 0 ? `残りの ${s.remaining.map((f) => safeText(f, 60)).join('・')} を配る` : '配るものが残らないので、OTA は出さずに実行を終える'}。見送ったものは次の run が版の不一致からもう一度作り直す`);
+	}
+	for (const r of state.skipReverts ?? []) {
+		if (r.sha != null) lines.push(`2.0: 見送った ${r.flavors.map((f) => safeText(f, 60)).join('・')} の規則・flavors.json を外した ${r.sha.slice(0, 10)} を origin/2.0 に push（いつものチェックアウト: ${r.fastForward}）`);
 	}
 	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => safeText(p.version, 60)).join(' / ')}（production）`);
 	for (const t of state.targets ?? []) {
