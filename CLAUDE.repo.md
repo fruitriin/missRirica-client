@@ -104,7 +104,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
   **Sentry を読む・整理する前に sentry-check スキル**（`.claude/skills/sentry-check/SKILL.md`）を読む（認証・issue の扱い・フィルタの更新・版の不一致と variant の方針・ソースマップ）
   - Sentry チェックをするときは、毎回フィルタの更新を検討し、結果を報告に書く。フィルタの追加・変更はオーナーに提案してから行う
   - トークンをファイル（`.sentryclirc`・`.mcp.json`）に書かない。認証はオーナーが行う
-  - package.json の version を上げたら、variant のソースマップを上げ直す（リリース名で突き合わせるため。ストアの同梱分は `sync:store*` が自動で上げる）
+  - package.json の version を上げたら、variant のソースマップを上げ直す（リリース名で突き合わせるため。ストアの同梱分は `sync:store*` が自動で上げる）。
+    Debug ID を持つ variant（Plan 0028 から variant のビルドが入れる）は Debug ID で突き合わせるので、一度上げてあれば上げ直さなくても読める
 - 版の不一致への対応（variant の追加・作り直し）は、`node script/variant-watch/run.mjs run`（variant-watch スキル。毎日 13:00 に定時で実行）で行う。
   手で variant を作るのは、「確認が必要」として見送られたものを片付けるときに限る。Sharkey・Calckey 系も対象に含める
 
@@ -221,6 +222,8 @@ fork 側での作業もこのリポジトリの Plan として管理する（wor
 - 審査に出したビルドには配らない（`config --hold`）。問題のある版は `withdraw <版名> --remote`、全体の緊急停止は `config --pause --remote`
 - 署名の秘密鍵・AES の鍵・管理トークンはコミットも出力もしない。手元の確認用の `"httpsOnly": false` もコミットしない
 - CHANGELOG.md にはシェルの変更だけを書く。`script/variant-changelog.json`・`script/store-shell-hashes.json` の更新はコミットする
+- 変わった variant だけを配るときは `publish --reuse-previous --only <a,b>`（差分の配信。Plan 0028）。手元に無い variant は前の production の版から引き継ぐ。
+  `--only` を付けない `--reuse-previous` は止まる。鍵・組み方の版（`script/lib/build-format.mjs`）が違う、前の版に起動情報が無いときは全量の配信を求める（live-update スキルの「差分の配信」）
 
 ## claude -p で作業が終わらなかったとき
 

@@ -1,6 +1,6 @@
 // 版の選び方（/check）と、版名・設定の検証。KV や R2 に触らない純粋な関数だけを置く
 
-import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type PartRef, type Platform, type Release, type ShellRef, type StoreInfo, type UpdaterConfig } from './types';
+import { DEFAULT_CONFIG, PLATFORMS, STORE_URLS, type Channel, type PartRef, type Platform, type Release, type ReleaseSummary, type ShellRef, type StoreInfo, type UpdaterConfig, type VariantAssets } from './types';
 
 /**
  * 版名（シェルの src/shell/ota-version.js と同じ規則。テストに同じ例を通して揃える）:
@@ -98,7 +98,7 @@ export function decideDelivery(query: DeviceQuery, config: UpdaterConfig): { all
 }
 
 /** この端末がこの版を受け取れるか（ストアの版が同じで、取り下げられておらず、beta の版なら beta の端末） */
-export function releaseVisibleTo(release: Release, native: string, beta: boolean): boolean {
+export function releaseVisibleTo(release: ReleaseSummary, native: string, beta: boolean): boolean {
 	return !release.withdrawn && release.native === native && (beta || release.channel === 'production');
 }
 
@@ -110,7 +110,7 @@ export interface CheckResult {
 	/** 端末の今の版が取り下げられている。version が null なら同梱の版へ戻してほしい */
 	currentWithdrawn?: boolean;
 	/** variant を選ぶための情報（version を返すときだけ） */
-	catalog?: Release['catalog'];
+	catalog?: ReleaseSummary['catalog'];
 	/** 返した版が受け取った channel（beta の端末に production の版を返すこともある） */
 	channel?: Channel;
 	/**
@@ -128,7 +128,7 @@ export interface CheckResult {
  * - 端末の今の版と同じでも version は返す（端末側で比べる。取り下げで古い版へ戻すときも同じ形）
  * - ストアの最新版が設定されていれば store を付ける（緊急停止中・審査中のビルドにも）
  */
-export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
+export function decideCheck(query: CheckQuery, config: UpdaterConfig, releases: ReleaseSummary[]): CheckResult {
 	const store = storeFor(config, query.platform);
 	const result = decideRelease(query, config, releases);
 	return store == null ? result : { ...result, store };
@@ -151,7 +151,7 @@ export function compareVersions(a: string, b: string): number {
 	return 0;
 }
 
-function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Release[]): CheckResult {
+function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: ReleaseSummary[]): CheckResult {
 	const currentRelease = query.current == null ? null : releases.find((r) => r.version === query.current);
 	const currentWithdrawn = currentRelease?.withdrawn === true;
 	const delivery = decideDelivery(query, config);
@@ -163,6 +163,20 @@ function decideRelease(query: CheckQuery, config: UpdaterConfig, releases: Relea
 		return { version: release.version, catalog: release.catalog, channel: delivery.beta ? 'beta' : 'production', currentWithdrawn };
 	}
 	return { version: null, reason: 'none', currentWithdrawn };
+}
+
+/**
+ * /check 用のスナップショット（recent:<ストアの版>）に置く要約。/check（decideCheck）が読む項目だけを残す（Plan 0028 項目 1）。
+ * 断片の分け方・assets を落とすので、版 1 件が約 53KB から catalog の大きさ（数 KB）になる。古い形の全項目入りの要素も同じ形に直す
+ */
+export function summarizeRelease(release: ReleaseSummary): ReleaseSummary {
+	return {
+		version: release.version,
+		native: release.native,
+		channel: release.channel,
+		withdrawn: release.withdrawn === true,
+		catalog: release.catalog,
+	};
 }
 
 /**
@@ -236,6 +250,23 @@ export function collectReleasePartHashes(release: Release): string[] {
 }
 
 const isNonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+const isStringList = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === 'string' && x !== '');
+
+/** variant の起動情報（assets）を検証する。形が違えば null */
+export function parseVariantAssets(raw: unknown): VariantAssets | null {
+	if (raw == null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+	const a = raw as Record<string, unknown>;
+	if (typeof a.version !== 'string' || a.version === '' || typeof a.clientEntry !== 'string' || a.clientEntry === '') return null;
+	if (!isStringList(a.css) || !Array.isArray(a.langs) || !a.langs.every(isLangCode)) return null;
+	if (a.clientAssets !== undefined && !isStringList(a.clientAssets)) return null;
+	return {
+		version: a.version,
+		clientEntry: a.clientEntry,
+		css: [...a.css],
+		langs: [...(a.langs as string[])],
+		...(a.clientAssets !== undefined ? { clientAssets: [...(a.clientAssets as string[])] } : {}),
+	};
+}
 
 /** 管理 API で受け取った版のメタデータを検証する。問題があれば理由を返す */
 export function validateRelease(raw: unknown): { release: Release } | { error: string } {
@@ -263,7 +294,7 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 	const variants: Release['variants'] = {};
 	for (const [name, v] of Object.entries(r.variants)) {
 		const part = parsePart(v);
-		const vrRaw = v as { version?: unknown; commonPart?: unknown; langParts?: unknown } | null;
+		const vrRaw = v as { version?: unknown; commonPart?: unknown; langParts?: unknown; assets?: unknown; debugIds?: unknown } | null;
 		const ver = vrRaw?.version;
 		if (!isVariantName(name) || part == null || part.files === 0 || typeof ver !== 'string' || ver === '') {
 			return { error: `invalid variant: ${name}` };
@@ -296,11 +327,21 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 				return { error: `split part totals mismatch: ${name}` };
 			}
 		}
+		let assets: VariantAssets | undefined;
+		if (vrRaw?.assets !== undefined) {
+			const parsedAssets = parseVariantAssets(vrRaw.assets);
+			// 版の名乗りが食い違う assets は、引き継いだ先で版の不一致の判定を狂わせるので受け付けない
+			if (parsedAssets == null || parsedAssets.version !== ver) return { error: `invalid assets: ${name}` };
+			assets = parsedAssets;
+		}
+		if (vrRaw?.debugIds !== undefined && typeof vrRaw.debugIds !== 'boolean' && vrRaw.debugIds !== 'no-maps') return { error: `invalid debugIds: ${name}` };
 		variants[name] = {
 			...part,
 			version: ver,
 			...(commonPart !== undefined ? { commonPart } : {}),
 			...(langParts !== undefined ? { langParts } : {}),
+			...(assets !== undefined ? { assets } : {}),
+			...(typeof vrRaw?.debugIds === 'boolean' || vrRaw?.debugIds === 'no-maps' ? { debugIds: vrRaw.debugIds as boolean | 'no-maps' } : {}),
 		};
 	}
 	if (r.catalog == null || typeof r.catalog !== 'object' || Array.isArray(r.catalog)
@@ -315,6 +356,8 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 		if (!isVariantName(name) || typeof ver !== 'string') return { error: `invalid catalog variant: ${name}` };
 		catalogVariants[name] = ver;
 	}
+	const buildFormat = (r as { buildFormat?: unknown }).buildFormat;
+	if (buildFormat !== undefined && (!isNonNegInt(buildFormat) || buildFormat === 0)) return { error: 'invalid buildFormat' };
 	const catalog: Release['catalog'] = {
 		default: r.catalog.default,
 		variants: catalogVariants,
@@ -333,6 +376,7 @@ export function validateRelease(raw: unknown): { release: Release } | { error: s
 			shell,
 			variants,
 			catalog,
+			...(buildFormat !== undefined ? { buildFormat } : {}),
 		},
 	};
 }

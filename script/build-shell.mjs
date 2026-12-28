@@ -30,6 +30,7 @@ import { join, dirname, relative, resolve, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as esbuild from 'esbuild';
 import { BUNDLED_LANGS } from './lib/frontend-langs.mjs';
+import { BUILD_FORMAT } from './lib/build-format.mjs';
 import { runsForInsertAfter, shiftSourceMap, verifyRuns } from './lib/sourcemap-shift.mjs';
 import { isMacJunkName, isVariantOnlyClientAsset, shouldSkipViteEntry, usesLocaleInlinedBoot } from './lib/shell-bundle-rules.mjs';
 
@@ -39,6 +40,8 @@ const shellSrc = join(repoRoot, 'src', 'shell');
 // （variant-watch〔Plan 0010〕が、作ったばかりの variant を本体の frontends/ に入れる前に確かめるため。
 // その場所の中身は frontends/ の各項目へのシンボリックリンクと、作った variant）
 const frontendsDir = process.env.RIRICA_FRONTENDS_DIR ? resolve(process.env.RIRICA_FRONTENDS_DIR) : join(repoRoot, 'frontends');
+// submodule misskey/ の場所（絵文字の素材と client-assets を取り出す）。テストでは環境変数 RIRICA_MISSKEY_DIR で無い場所を指して使わない
+const misskeyRoot = process.env.RIRICA_MISSKEY_DIR ? resolve(process.env.RIRICA_MISSKEY_DIR) : join(repoRoot, 'misskey');
 
 // 引数（すべて省略可。ライブアップデートの配信 script/ota-publish.mjs が使う）:
 //   --out <dir>              組み立て先（既定 www/）
@@ -53,6 +56,10 @@ const frontendsDir = process.env.RIRICA_FRONTENDS_DIR ? resolve(process.env.RIRI
 //                            ストアのビルドのとき（--store と併用）、同梱のシェルの指紋を script/store-shell-hashes.json に
 //                            package.json の version のぶんとして記録する（Plan 0024。OTA の採番で n = 0〈同梱と同じシェル〉を見分ける）。
 //                            npm run sync:store* が付ける。環境変数 RIRICA_SKIP_STORE_SHELL_RECORD=1 で記録しない（手元の確認だけのとき）
+//   --reuse-from <json>      差分の配信（ota-publish.mjs publish --reuse-previous。Plan 0028）で、手元に無い variant を前の版の情報で埋める。
+//                            json は { base, variants: { <名前>: <ririca-assets.json の項目から quirks を除いたもの> } }（ota-publish が書く）。
+//                            その variant は ririca-assets.json の variants に入れるだけで www/vite/<名前>/ は作らない（ファイルは前の版の断片を参照する）。
+//                            quirks は今の script/variant-rules.json から付け直す。手元の variant（--variants）と同じ名前は指定できない
 //   環境変数 RIRICA_UPDATER_URL  更新サーバーの URL（既定は本番。ririca-assets.json の updater.url に入る）
 const { values: cli } = parseArgs({
 	options: {
@@ -64,6 +71,7 @@ const { values: cli } = parseArgs({
 		'sourcemaps-dir': { type: 'string' },
 		clean: { type: 'boolean', default: false },
 		'record-store-shell': { type: 'string' },
+		'reuse-from': { type: 'string' },
 	},
 	strict: true,
 });
@@ -77,6 +85,23 @@ const storeVariants = storeBundle
 	: undefined;
 const onlyVariants = (cli.variants ?? process.env.RIRICA_BUNDLE_VARIANTS ?? storeVariants ?? '')
 	.split(',').map((v) => v.trim()).filter((v) => v !== '');
+// 差分の配信で前の版から埋める variant（--reuse-from。Plan 0028）
+const reuseFrom = cli['reuse-from'] != null ? JSON.parse(readFileSync(resolve(cli['reuse-from']), 'utf-8')) : null;
+const reusedAssets = reuseFrom?.variants ?? {};
+if (reuseFrom != null && (storeBundle || onlyVariants.length === 0)) {
+	console.error('--reuse-from は --variants（手元から取る variant）と一緒に使ってください（--store とは併用できません）');
+	process.exit(1);
+}
+for (const name of Object.keys(reusedAssets)) {
+	if (onlyVariants.includes(name)) {
+		console.error(`--reuse-from の ${name} は --variants にもあります（手元から取るか前の版から埋めるかのどちらかにしてください）`);
+		process.exit(1);
+	}
+	if (!/^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$/.test(name) || name.includes('..') || name.includes('scripts')) {
+		console.error(`--reuse-from の variant 名が不正です: ${name}`);
+		process.exit(1);
+	}
+}
 const UPDATER_URL = process.env.RIRICA_UPDATER_URL ?? 'https://ririca.riinswork.space';
 // Sentry に上げるソースマップの置き場（www には入れない。git 管理外）
 const sourcemapsDir = cli['sourcemaps-dir'] != null
@@ -344,7 +369,7 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 // フォールバックとして残る）。submodule のブランチ切替で node_modules が無い状態でも
 // 組めるよう、frontends/emoji-assets/ にキャッシュを持つ
 {
-	const emojiPkgRoot = join(repoRoot, 'misskey', 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets');
+	const emojiPkgRoot = join(misskeyRoot, 'packages', 'backend', 'node_modules', '@misskey-dev', 'emoji-assets');
 	const emojiSrc = join(emojiPkgRoot, 'built');
 	const emojiCache = join(frontendsDir, 'emoji-assets');
 	const emojiCacheStampPath = join(emojiCache, '.stamp');
@@ -396,7 +421,7 @@ for (const cssName of ['toast.css', 'launcher.css']) {
 {
 	const assetsCache = join(frontendsDir, 'client-assets');
 	const assetsCacheStampPath = join(assetsCache, '.stamp');
-	const misskeyDir = join(repoRoot, 'misskey');
+	const misskeyDir = misskeyRoot;
 	const latestUpstream = flavorNames.filter((n) => /^\d{4}\./.test(n))
 		.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).at(-1);
 	const order = [latestUpstream, ...flavorNames.filter((n) => n !== latestUpstream)].filter((n) => n != null);
@@ -552,8 +577,14 @@ for (const flavor of flavorNames) {
 	const styleText = existsSync(stylePath) ? readFileSync(stylePath, 'utf-8') : '';
 	const usesLocaleInlined = bootText !== '' && usesLocaleInlinedBoot(bootText);
 
-	const variantOnlyDir = join(frontendsDir, '_variant-client-assets', flavor);
+	// variant だけの素材（*.sf2 など）。ビルドの成果物に退避したもの（frontends/<flavor>/_client-assets_/。archive-flavor-output.mjs）を優先し、
+	// 無ければ misskey/ の git tree から取り出したキャッシュ（frontends/_variant-client-assets/<flavor>/。上の client-assets の段）を使う
+	const ownAssetsDir = join(frontendsDir, flavor, '_client-assets_');
+	const variantOnlyDir = existsSync(ownAssetsDir) ? ownAssetsDir : join(frontendsDir, '_variant-client-assets', flavor);
 	const clientAssets = listFilesPosix(variantOnlyDir);
+	// Sentry の Debug ID の一覧（script/inject-debug-ids.mjs。入れ直すと JS の中身が変わるので、組み方の印に含める）
+	const debugIdsPath = join(frontendsDir, flavor, 'debug-ids.json');
+	const debugIdsText = existsSync(debugIdsPath) ? readFileSync(debugIdsPath, 'utf-8') : '';
 	const langs = [];
 	for (const entry of readdirSync(viteBuilt, { withFileTypes: true })) {
 		if (shouldSkipViteEntry(entry.name, entry.isDirectory(), { usesLocaleInlined })) continue;
@@ -563,9 +594,9 @@ for (const flavor of flavorNames) {
 		}
 	}
 
-	// build-shell.mjs の展開・書き換えロジックを変更したときは v を上げてキャッシュを無効化する
+	// build-shell.mjs の展開・書き換えロジックを変更したときは組み方の版（script/lib/build-format.mjs）を上げてキャッシュを無効化する
 	const flavorStamp = shortHash(JSON.stringify({
-		v: 3,
+		v: BUILD_FORMAT,
 		metaRaw,
 		manifestRaw,
 		bootSha: shortHash(bootText),
@@ -573,6 +604,7 @@ for (const flavor of flavorNames) {
 		usesLocaleInlined,
 		langs,
 		clientAssets,
+		debugIdsSha: shortHash(debugIdsText),
 	}));
 	const dest = join(wwwDir, 'vite', flavor);
 	const canReuseVariant = !cleanBuild && prevOutState.variants?.[flavor] === flavorStamp && existsSync(dest);
@@ -616,6 +648,23 @@ for (const flavor of flavorNames) {
 	if (!canReuseVariant) console.log(`  variant ${flavor}: version=${version}, langs=${langs.join(',')}`);
 }
 if (reusedVariants > 0) console.log(`  variants: ${reusedVariants} / ${flavorNames.length} 件は変更なし（増分再利用）`);
+// 差分の配信: 手元に無い variant は前の版の起動情報で埋める（www/vite/<名前>/ は作らない）。quirks は今の規則から付け直す
+for (const [flavor, entry] of Object.entries(reusedAssets)) {
+	if (entry == null || typeof entry.version !== 'string' || typeof entry.clientEntry !== 'string' || !Array.isArray(entry.css) || !Array.isArray(entry.langs)) {
+		console.error(`--reuse-from の ${flavor} の項目の形が違います`);
+		process.exit(1);
+	}
+	const rest = { ...entry };
+	delete rest.quirks;
+	variants[flavor] = {
+		...rest,
+		...(variantRules.quirks?.[flavor] != null ? { quirks: variantRules.quirks[flavor] } : {}),
+	};
+}
+if (Object.keys(reusedAssets).length > 0) console.log(`  variants: ${Object.keys(reusedAssets).length} 件は前の版（${reuseFrom.base ?? '?'}）から引き継ぐ（www/vite/ には置かない）`);
+// ririca-assets.json の variants は名前順に並べる（全量と差分で同じ中身になるように）
+const sortedVariants = Object.fromEntries(Object.keys(variants).sort().map((name) => [name, variants[name]]));
+const allVariantNames = Object.keys(sortedVariants);
 
 allBuildStates[wwwDir] = nextOutState;
 writeFileSync(buildStatePath, JSON.stringify(allBuildStates, null, '\t'));
@@ -630,11 +679,11 @@ const rulesPublicKey = (() => {
 // 無ければ upstream 系（数字始まりの flavor）の最新版、それも無ければ名前順の先頭。
 // 本家の新しい月次の variant を足しただけで既定（OTA の端末が必ず取得する variant）が動かないよう、明示して固定する（2026-12-13）
 const pinnedDefault = JSON.parse(readFileSync(join(repoRoot, 'script', 'bundled-variants.json'), 'utf-8')).default;
-const upstreamFlavors = flavorNames
+const upstreamFlavors = allVariantNames
 	.filter((n) => /^\d{4}\./.test(n))
 	.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-const defaultFlavor = (typeof pinnedDefault === 'string' && flavorNames.includes(pinnedDefault) ? pinnedDefault : null)
-	?? upstreamFlavors.at(-1) ?? flavorNames.slice().sort()[0];
+const defaultFlavor = (typeof pinnedDefault === 'string' && allVariantNames.includes(pinnedDefault) ? pinnedDefault : null)
+	?? upstreamFlavors.at(-1) ?? allVariantNames.slice().sort()[0];
 
 writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	shellVersion,
@@ -653,12 +702,12 @@ writeFileSync(join(wwwDir, 'ririca-assets.json'), JSON.stringify({
 	],
 	// /check で届く新しい規則の署名を確かめる公開鍵（OTA の公開鍵を WebCrypto が読める SPKI にしたもの）
 	...(rulesPublicKey != null ? { rulesPublicKey } : {}),
-	variants,
+	variants: sortedVariants,
 }, null, '\t'));
 
 // シェルの指紋（script/lib/shell-hash.mjs。OTA の採番でシェルが変わったかを決める。Plan 0024）
 const shellHash = computeShellHash(wwwDir).hash;
-console.log(`www/ を組み立てました（shell: ${shellVersion}, variants: ${flavorNames.length}件, default: ${defaultFlavor}, シェルの指紋: ${shellHash.slice(0, 16)}…）`);
+console.log(`www/ を組み立てました（shell: ${shellVersion}, variants: ${allVariantNames.length}件${Object.keys(reusedAssets).length > 0 ? `〔手元 ${flavorNames.length}・引き継ぎ ${Object.keys(reusedAssets).length}〕` : ''}, default: ${defaultFlavor}, シェルの指紋: ${shellHash.slice(0, 16)}…）`);
 
 // ストアのビルドの同梱のシェルの指紋を記録する（npm run sync:store* の --record-store-shell）。記録はコミットする
 if (cli['record-store-shell'] != null) {

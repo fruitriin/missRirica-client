@@ -39,9 +39,14 @@ export function viewDir(runId) {
 
 /**
  * 確かめ・OTA 用の frontends の見え方を作る（作り直すたびに消して作る）。
- * frontends/ の各項目（variant・素材のキャッシュ）へのシンボリックリンクと、staging/ の作った variant へのリンク
+ * frontends/ の各項目（variant・素材のキャッシュ）へのシンボリックリンクと、staging/ の作った variant へのリンク。
+ * minimal（差分の配信。Plan 0028 項目 5）のときは、frontends/ の variant は keep に挙げたものだけを並べる
+ * （素材のキャッシュ〔meta.json を持たない項目〕は並べる）。手元に全 variant が無くても確かめと配信ができる
+ * @param {string} runId
+ * @param {string[]} flavors 作った variant
+ * @param {{ minimal?: boolean, keep?: string[] }} [opts]
  */
-export function makeView(runId, flavors) {
+export function makeView(runId, flavors, { minimal = false, keep = [] } = {}) {
 	const view = viewDir(runId);
 	rmSync(view, { recursive: true, force: true });
 	mkdirSync(view, { recursive: true });
@@ -49,6 +54,7 @@ export function makeView(runId, flavors) {
 	const override = new Set(flavors);
 	for (const name of readdirSync(real)) {
 		if (name.startsWith('.') || override.has(name)) continue;
+		if (minimal && existsSync(join(real, name, 'meta.json')) && !keep.includes(name)) continue;
 		symlinkSync(join(real, name), join(view, name));
 	}
 	for (const flavor of flavors) {

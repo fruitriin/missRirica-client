@@ -54,7 +54,7 @@ Claude の仕事は、スクリプトを実行し、**確認の段（review）�
 1 回の実行の上限は時間だけで、3 時間までである（2026-12-20 から。それまでは 4 本までの上限もあった）。その日に更新が入ったフォークは報告の多い順に全部作り、1 回の OTA にまとめて配る。3 時間を超えたら、そのあとのものは作り始めずに「次の実行へ」として次の日に回し、完成しているものだけを配る。ビルドは実測で 1 本 1〜5 分なので、ふつうは全部入る。
 
 preflight は次を確かめ、1 つでも駄目なら何も変えずに終わる: 道具（git・fish・pnpm・jq・python3・bun）、Chrome、Sentry の認証、GitHub（fork と 2.0 への push）、
-Slack の送り口、OTA の鍵と管理 API のトークン、更新サーバーの管理 API（ストアの版）、ディスクの空き（30GB 以上）、鍵、worktree とその `misskey/` が綺麗か、origin/2.0。
+Slack の送り口、OTA の鍵と管理 API のトークン、更新サーバーの管理 API（ストアの版）、ディスクの空き（全量で配るとき 30GB 以上、差分で配るとき 15GB 以上）、鍵、worktree とその `misskey/` が綺麗か、origin/2.0。
 
 ## 衝突を解く（終了コード 3）
 
@@ -171,6 +171,11 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 ## 段と、落ちたときの扱い
 
 段: collect → build → verify → push → commit → publish → check → report。段を終えるたびに `~/.cache/missririca-variant-watch/state.json` に書く。
+
+OTA の配り方は `script/variant-watch/settings.json` の `publishMode` で決める（Plan 0028 項目 5）。`full`（既定）は今までどおり全 variant を手元の `frontends/` から組んで配る。
+`partial` は作った variant だけを `ota-publish.mjs publish --reuse-previous --only <作った variant> --promote` で配り、ほかは前の production の版から引き継ぐ
+（確かめ・push・publish の段の frontends の見え方にも、作った variant と既定の variant だけを並べる）。`partial` にするのは、Debug ID を入れた全量の配信が済んでから
+（live-update スキルの「差分の配信」）。差分の配信が「全量の配信を求める」（鍵・組み方の版が違うなど）で止まったら、全量で配り直すかをオーナーに確かめる
 
 | 落ちた段 | 次の `run` がすること |
 |---|---|

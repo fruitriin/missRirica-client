@@ -15,6 +15,7 @@ import { buildReview, checkRegistry, formatReview } from './review.mjs';
 import { snapshotSource, tarballSnapshot, treeSnapshot } from './snapshot.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
+import { EXIT_NEEDS_DECISION, publishArgs, readSettings } from './publish-mode.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
 import { sameServerVersion } from '../../../src/shell/variant-select.js';
 import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
@@ -35,6 +36,15 @@ export const LIMITS = {
 };
 
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf-8'));
+
+/**
+ * 確かめ・push・OTA で使う frontends の見え方の作り方（Plan 0028 項目 5）。
+ * 差分で配るとき（settings.json の publishMode が partial）は、作った variant と既定の variant だけを並べる
+ */
+function viewOptions(wt) {
+	if (readSettings(wt).publishMode !== 'partial') return {};
+	return { minimal: true, keep: [readJson(join(wt, 'script', 'bundled-variants.json')).default] };
+}
 const integrationBranch = (flavor) => `${INTEGRATION_BRANCH_PREFIX}${flavor}`;
 
 function log(state, line) {
@@ -571,7 +581,7 @@ export async function verify(state) {
 	// 5. build:shell（作った variant を見え方に入れて）→ visitor で開く
 	const readyNow = current.targets.filter((t) => t.status === 'built');
 	if (readyNow.length === 0) return current;
-	const view = makeView(current.runId, readyNow.map((t) => t.flavor));
+	const view = makeView(current.runId, readyNow.map((t) => t.flavor), viewOptions(wt));
 	const defaultVariant = readJson(join(wt, 'script', 'bundled-variants.json')).default;
 	const variantsArg = [...new Set([defaultVariant, ...readyNow.map((t) => t.flavor)])].join(',');
 	const shellLog = join(logsDir(current.runId), 'build-shell.log');
@@ -593,7 +603,7 @@ export async function verify(state) {
 		const ops2 = [...finalOk.flatMap(opsForTarget), ...(current.globalOps ?? []), ...keptReviewOps(current)];
 		resetWorktree(wt, current.base.sha);
 		current = { ...current, ops: ops2, changedFiles: applyOps(wt, ops2) };
-		makeView(current.runId, finalOk.map((t) => t.flavor));
+		makeView(current.runId, finalOk.map((t) => t.flavor), viewOptions(wt));
 	}
 	log(current, `verify: 配れるもの ${finalOk.map((t) => t.flavor).join('・') || 'なし'}`);
 	return current;
@@ -640,7 +650,7 @@ export async function push(state) {
 	if (ops.length !== (current.ops ?? []).length) {
 		resetWorktree(current.wt, current.base.sha);
 		current = { ...current, ops, changedFiles: applyOps(current.wt, ops) };
-		makeView(current.runId, pushed.map((t) => t.flavor));
+		makeView(current.runId, pushed.map((t) => t.flavor), viewOptions(current.wt));
 	}
 	return current;
 }
@@ -793,8 +803,12 @@ export async function publish(state, { save = () => {} } = {}) {
 		if (mine != null && !git(wt, ['merge-base', '--is-ancestor', mine, base.sha]).ok) throw new Error(`この実行のコミット ${mine.slice(0, 10)} が origin/2.0 に無い（2.0 が書き換えられた）。配らない`);
 		if (gitLine(wt, ['rev-parse', 'HEAD']) !== base.sha) resetWorktree(wt, base.sha);
 	}
-	const view = makeView(current.runId, pushed.map((t) => t.flavor));
+	// 配り方（全量か差分か。script/variant-watch/settings.json の publishMode。Plan 0028 項目 5）
+	const mode = readSettings(wt).publishMode;
+	const flavors = pushed.map((t) => t.flavor);
+	const view = makeView(current.runId, flavors, viewOptions(wt));
 	const env = { RIRICA_FRONTENDS_DIR: view };
+	if (mode === 'partial') log(current, `publish: 差分で配る（${flavors.join('・')} だけを手元から。ほかは前の production の版から引き継ぐ）`);
 	const published = [...(current.published ?? [])];
 	const planned = { ...(current.publishPlanned ?? {}) };
 	for (const native of current.natives) {
@@ -810,8 +824,22 @@ export async function publish(state, { save = () => {} } = {}) {
 				continue;
 			}
 		}
-		const dry = run(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--dry-run'], { cwd: wt, env, timeoutMs: 40 * 60_000 });
+		const dry = run(process.execPath, publishArgs({ mode, native, flavors, dryRun: true }), { cwd: wt, env, timeoutMs: 40 * 60_000 });
 		const version = parsePublishedVersion(dry.stdout);
+		if (dry.status === EXIT_NEEDS_DECISION) {
+			// 差分の配信の基準の版が決まらない・全量の配信を求められた・手元に無い variant が本番から消えるなど（Plan 0028）。
+			// 人が選ぶもの（--base・全量で配り直す・--drop）なので配らずに配信待ちにする。次の実行が publish からやり直す
+			const reason = safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-4).join(' '));
+			const count = (current.heldCount ?? 0) + 1;
+			return {
+				...current,
+				published,
+				publishPlanned: planned,
+				halt: `OTA を組めない（${native}、配り方 ${mode}）: ${reason}（配信待ち ${count} 回目。全量で配り直すか・基準の版を選ぶかを決めてから、publish からやり直す）`,
+				held: { resumeFrom: 'publish', reason: `OTA を組むのに人の判断が要る（${native}）` },
+				heldCount: count,
+			};
+		}
 		if (!dry.ok || version == null) throw new Error(`OTA の --dry-run に失敗（${native}）: ${safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-3).join(' '))}`);
 		if (isShellUpdate(version)) {
 			// シェルが変わった版名になる＝フォーク・バージョン以外の変更が混ざっている。Plan 0010「確認が必要なもの」
@@ -829,7 +857,7 @@ export async function publish(state, { save = () => {} } = {}) {
 		current = { ...current, publishPlanned: { ...planned } };
 		save(current);
 		const logPath = join(logsDir(current.runId), `ota-${native}.log`);
-		const r = await runLogged(process.execPath, ['script/ota-publish.mjs', 'publish', '--remote', '--native', native, '--promote', '--sentry'], { cwd: wt, env, logPath, timeoutMs: 90 * 60_000 });
+		const r = await runLogged(process.execPath, publishArgs({ mode, native, flavors, dryRun: false }), { cwd: wt, env, logPath, timeoutMs: 90 * 60_000 });
 		const got = parsePublishedVersion(readFileSync(logPath, 'utf-8'));
 		if (r.status !== 0 || got == null) throw new Error(`OTA の配信に失敗（${native}、logs/${current.runId}/ota-${native}.log）`);
 		published.push({ native, version: got });
