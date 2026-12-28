@@ -73,7 +73,7 @@
 		},
 		{
 			"flavor": "azkey",
-			"base": "2026.12.0-azk.1",
+			"base": "2026.12.1-azk.1",
 			"notes": "azuki774/azkey（あずきインターネット azkey.azuki.blue）。ベースは fork のタグ（misskey/ にリモート azkey = https://github.com/azuki774/azkey.git が要る。既定ブランチ release の先頭と同じコミット）。サーバーが新しいタグに上がったら base を差し替えて作り直す"
 		},
 		{
