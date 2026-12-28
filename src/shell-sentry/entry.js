@@ -272,6 +272,10 @@ export function initSentry({ release, environment, feedbackOnly = false, bootApi
 		sendDefaultPii: false,
 		beforeSend,
 		beforeBreadcrumb,
+		// variant の JS の Debug ID（Plan 0028 項目 4。script/inject-debug-ids.mjs）は integration ではなく @sentry/core の prepareEvent が扱う。
+		// rewriteFrames より前に実行時のファイル名で frame.debug_id を付け、integration のあとで書き換え後のファイル名
+		// （app:///vite/...）を debug_meta.images の code_file にする（@sentry/core 10.76 の applyDebugIds・applyDebugMeta）。
+		// そのため integration の並び順を変える必要はない
 		integrations: (defaults) => [
 			...defaults.filter((integration) => integration.name !== 'RewriteFrames'),
 			SentryBrowser.rewriteFramesIntegration({ iteratee: rewriteFrame }),

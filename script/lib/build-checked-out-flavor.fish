@@ -39,7 +39,7 @@ env $node_env CI=true pnpm install --frozen-lockfile; or begin
 end
 
 # 前の flavor の成果物を消してから組む（vite は emptyOutDir: false のため）
-rm -rf built/_frontend_vite_ built/_sourcemaps_
+rm -rf built/_frontend_vite_ built/_sourcemaps_ built/debug-ids.json
 
 # 検証用オプトイン: RIRICA_FRONTEND_ONLY_BUILD=1 で backend を省いた frontend のみビルドを試せる。
 # 全 31 本での成果物一致が確認できるまでは既定で従来の `pnpm build` を使う

@@ -13,15 +13,19 @@
 // 前提: `npm run build:shell -- --sourcemaps` 済み（sourcemaps/<flavor>/ は --sourcemaps 指定時に生成される）。
 //       認証は `npx sentry auth login` 済みの資格情報か、環境変数 SENTRY_AUTH_TOKEN。
 //
-// 突き合わせはリリース名 + URL で行う:
-//   - release: missririca@<package.json の version>（launcher.js の startErrorReporting と同じ）
-//   - URL: app:///vite/<flavor>/<lang>/<hash>.js（src/shell-sentry/entry.js の rewriteFrame がそろえる形）
-// 配信する .js にデバッグ ID を埋め込むと www の中身が変わるので、--no-rewrite で上げる。
-// リリース名が変わったら（package.json の version を上げたら）上げ直しが要る。
+// 突き合わせは 2 通り（variant ごとに自動で選ぶ。Plan 0028 項目 4）:
+//   - Debug ID（variant のビルドで JS とマップに入れたもの。script/inject-debug-ids.mjs）: sourcemaps/<flavor>/ の .js が
+//     すべて `//# debugId=` を持つとき。sentry CLI は入っている ID をそのまま使い、ファイルを書き換えない（--no-rewrite を付けない）。
+//     release に依存しないので、variant を作ったときに 1 回上げれば、その variant を引き継いだ後の版でもスタックが読める
+//   - リリース名 + URL（Debug ID の無い variant。今までの方式）: release は missririca@<版>、URL は app:///vite/<flavor>/<lang>/<hash>.js
+//     （src/shell-sentry/entry.js の rewriteFrame がそろえる形）。配信する .js に ID を書き込むと www の中身が変わるので --no-rewrite で上げる。
+//     リリース名が変わったら（package.json の version を上げたら・OTA の版ごとに）上げ直しが要る
+// どちらでも --release と --url-prefix は付ける（Debug ID のある variant も、release + URL でも引ける）。
 
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
+import { existingDebugId } from './lib/debug-ids.mjs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
@@ -134,6 +138,23 @@ if (optional && !dryRun && !process.env.SENTRY_AUTH_TOKEN) {
 	if (authCode !== 0) giveUp('Sentry の認証がありません（`npx sentry auth login` か環境変数 SENTRY_AUTH_TOKEN）');
 }
 
+/** sourcemaps/<flavor>/ の .js がすべて Debug ID を持つか（1 本でも無ければ今までの release + URL の方式で上げる） */
+function hasDebugIds(dir) {
+	let js = 0;
+	let withId = 0;
+	const walk = (d) => {
+		for (const entry of readdirSync(d, { withFileTypes: true })) {
+			const full = join(d, entry.name);
+			if (entry.isDirectory()) { walk(full); continue; }
+			if (!entry.name.endsWith('.js')) continue;
+			js++;
+			if (existingDebugId(readFileSync(full, 'utf-8')) != null) withId++;
+		}
+	};
+	walk(dir);
+	return js > 0 && js === withId;
+}
+
 let failed = 0;
 let next = 0;
 async function worker() {
@@ -144,12 +165,14 @@ async function worker() {
 			failed++;
 			continue;
 		}
-		console.log(`==== [${flavor}] release=${release} url-prefix=app:///vite/${flavor}/`);
+		const debugIds = hasDebugIds(join(sourcemapsDir, flavor));
+		console.log(`==== [${flavor}] release=${release} url-prefix=app:///vite/${flavor}/ 突き合わせ=${debugIds ? 'Debug ID' : 'release + URL'}`);
 		const subArgs = [
 			'sourcemap', 'upload', join(sourcemapsDir, flavor),
 			'--release', release,
 			'--url-prefix', `app:///vite/${flavor}/`,
-			'--no-rewrite',
+			// Debug ID の無い variant は書き換えずに上げる（CLI が ID を入れると、上げるファイルが配ったファイルと食い違う）
+			...(debugIds ? [] : ['--no-rewrite']),
 		];
 		if (dryRun) {
 			console.log(`（--dry-run: 送らない）${useLocalBin ? localSentryBin : 'npx sentry'} ${subArgs.join(' ')}`);
