@@ -139,11 +139,19 @@ test('全量と差分の --dry-run で、版のメタデータとシェルの断
 		assert.notEqual(down.code, 0);
 		assert.match(down.out, /--allow-downgrade/);
 
-		// 組み方の版が違う基準の版からは引き継がない
-		state.releases[0] = { ...state.releases[0], buildFormat: 3 };
-		const stale = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io'], { frontends: partialDir, otaDir: join(work, 'ota5') });
-		assert.notEqual(stale.code, 0);
-		assert.match(stale.out, /組み方の版が違う/);
+		// 鍵・組み方の版が違う、取り下げ済みの基準の版からは引き継がない
+		const original = state.releases[0];
+		const refuse = async (patch, args, pattern, dir) => {
+			state.releases[0] = { ...original, ...patch };
+			const r = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', ...args], { frontends: partialDir, otaDir: join(work, dir) });
+			assert.notEqual(r.code, 0, r.out);
+			assert.match(r.out, pattern);
+		};
+		await refuse({ buildFormat: 3 }, [], /組み方の版が違う/, 'ota5');
+		await refuse({ keyId: 'prod-2026-12' }, [], /鍵が違う/, 'ota7');
+		await refuse({ sessionKey: 'other:other' }, [], /セッションの鍵/, 'ota8');
+		await refuse({ withdrawn: true }, ['--base', '2.0.6+ota.5.0'], /取り下げ済み/, 'ota9');
+		state.releases[0] = original;
 
 		// --only なしの --reuse-previous は止める
 		const noOnly = await publish(['--server', url, '--reuse-previous'], { frontends: partialDir, otaDir: join(work, 'ota6') });
