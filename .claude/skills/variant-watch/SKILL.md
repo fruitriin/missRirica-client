@@ -40,6 +40,7 @@ Claude の仕事は、スクリプトを実行し、**確認の段（review）�
 | `continue` | 衝突を解いたあと・確認の段の判断を終えたあとに続ける。衝突の印（`<<<<<<<`）が残っていれば何もせず終了コード 3、判断待ちが残っていれば終了コード 5 |
 | `review [<flavor> --approve\|--reject --reason <理由>]` | 確認の段の判断待ちの一覧を出す・判断を記録する（下の「確認の段（review）」） |
 | `skip <flavor> --reason <理由>` | 衝突した variant を見送って続ける |
+| `skip <flavor>[,<flavor>…]\|--all --reason <理由>` | 配信待ち（配信の判断で止まった）のとき、その variant を配信の対象から外して publish から続ける。残りが無ければ配らずに完了にする（下の「配信の判断で止まったとき」） |
 | `abort` | 実行を取りやめて作業場所を戻す。fork への push の後は取りやめない（`run` で続きから進める） |
 | `status` | 鍵・段・作るもの・持ち越し（見送り・確認待ち・失敗・次の実行へ）の状態を出す |
 | `preflight` | 始める前の確認だけを行う（何も変えない） |
@@ -173,18 +174,52 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 ota-publish は、人の判断が要る止め方（終了コード 3）のとき、理由の種類を `[decision:<種類>] <variant,...>` の 1 行で出す（`script/lib/ota-decision.mjs`）。
 publish の段はこの印を読み、報告に「配信の判断で止まった（<ストアの版>、配り方 …）」・「理由:」（ota-publish の文そのまま）・「次の手:」を出して配信待ちにする。
 **最後のメッセージには、理由と次の手をそのまま書く**。次の `run` が publish からやり直す（`continue` は衝突と確認の段のためのもので、配信待ちには使わない）。
-配信待ちを抜ける手段（`skip` のようなもの）は無いので、片付くまで毎日の `run` は publish で止まり続け、新しい版の不一致も拾わない。Claude が片付けられないものは、そのことも添えてオーナーに伝える。
+片付くまで毎日の `run` は publish で止まり続け、新しい版の不一致も拾わない。直せるものは直して `run`、すぐ直せないものは下の「見送る（skip）」で抜ける。
+Claude が片付けられないもの（見送れない種類）は、そのことも添えてオーナーに伝える。
 
-| 種類 | 理由 | 次の手 |
-|---|---|---|
-| `local-debug-ids` | この実行で作った variant の一部の JS に Debug ID が無い（マップはある） | Claude が片付けてよい。鍵を取り（`lock acquire --owner vw-decision`）、`node script/inject-debug-ids.mjs frontends.bak/vw-<runId>/staging/<flavor>` で入れ直し、`lock release` のあと `run`。作った variant はまだ `frontends/` に入っていないので、`frontends/<flavor> --frontends-in-place` ではない |
-| `local-maps-missing` | 作った variant のソースマップの取り出しに失敗している（`_sourcemaps_` が無い。cluckey などマップを作らない variant は除く） | 入れ直しでは直らない。`logs/<runId>/<flavor>.log` の「ソースマップの取り出しに失敗しました」「tsx が無い」で原因を見る。原因を直せるなら、鍵を取って **variant-watch の worktree（`../missRirica-client-wt-variant-watch`）のルートで**、`misskey/` の統合のブランチ（`vw/ririca-main-<flavor>`。fork には `ririca-main-<flavor>` で push 済み）を checkout し、`RIRICA_STRICT_INSTALL=1 RIRICA_FRONTENDS_DIR=<frontends.bak/vw-<runId>/staging の絶対パス> fish script/lib/build-checked-out-flavor.fish <flavor>` で作り直してから `run`（`RIRICA_STRICT_INSTALL=1` は pipeline の build 段と同じく、fork の依存を lockfile どおりにしか入れないため。いつものチェックアウトで実行すると本体の `misskey/` を組んでしまう）（手順の目安。まだ通しで試していない）。直せなければオーナーに伝える |
-| `inherited-debug-ids` | 引き継ぐ variant が、前の production の版に Debug ID なしで載っている | 鍵を取って `node script/inject-debug-ids.mjs frontends/<flavor> --frontends-in-place` で入れ、Debug ID の入った全量の配信（`publish --remote --native <版> --promote --sentry`。マップも上げる）を先に行う（production への全量の配信はオーナーの了承が要る）。そのあと `run` |
-| `base-incompatible` | 基準の版の鍵・セッションの鍵・組み方の版が違う、起動情報が無い、取り下げ済み、基準にできる production の版が無い | 全量の配信が要る。オーナーに確かめる（live-update スキルの「差分の配信」） |
-| `base-choice` | 最新の production より新しい beta がある、など | どの版を土台にするかをオーナーに確かめる |
-| `downgrade` | 作った variant の版が、前の production の版より古い | 前の版は報告の理由（「基準の版の … より古い」）にある。オーナーに伝え、作り直すか、わざと戻すか（オーナーの了承を得て手で `--allow-downgrade`）を決める |
-| `production-regression`・`partial-plan` | 古い基準の版で production が戻る・そのほかの組み立ての誤り | 報告の理由を読む。`partial-plan` は `RIRICA_FRONTENDS_DIR=frontends.bak/vw-<runId>/view` を付けた `--dry-run` で確かめる（作った variant はまだ `frontends/` に無い）。直せなければオーナーに伝える |
-| `missing-variants` | 全量の配信（`publishMode: full`）で、production にある variant が `frontends/` に無い | `frontends/` にそろえるか、差分の配信にする（publish の段は worktree の `origin/2.0` の `settings.json` を読むので、2.0 にコミットして push する）。外してよいかはオーナーに確かめる |
+#### 見送る（skip）
+
+作った variant のどれかが原因で止まった（下の表の「見送れる」が ○ の種類）ときは、その variant を見送って残りを配れる。
+
+```
+node script/variant-watch/run.mjs skip io --reason "io の JS に Debug ID が入らず、今日は直せない"
+node script/variant-watch/run.mjs skip io,kinel --reason "…"   # 複数
+node script/variant-watch/run.mjs skip --all --reason "…"       # 全部（配らずに実行を終える）
+```
+
+- `--reason` は 10 文字以上。報告・Slack・`history.json` の `publishSkips` に、見送ったもの・止めた理由・見送った理由が残る
+- background で実行し、終了コードは `run` と同じに読む（0 完了・1 断った／失敗／また配信待ち・2 鍵が取られている）。残りの variant は `run` と同じく production へ配る（定時の実行の続き）
+- 見送ったものは status が `skipped` になり、publish・check の対象から外れる。残りがあれば publish → check → report まで進め、残りが無ければ配らずに実行を完了にする（次の `run` は新しい版の不一致を拾う）
+- 止めた理由に挙がった variant を見送らずに残すと、注意が出る（残りを配ると同じ理由でまた配信待ちになる）
+- 見送れない種類（基準の版・引き継ぐ variant・手元の `frontends/` が原因のもの）と、シェルの更新・`/check` の NG の配信待ちは断る。ほかのストアの版にもう配った実行（`published` がある）も、版ごとに variant が分かれるので断る
+- 始める前の確認（preflight）は `run` の再開と同じものを行い、通らなければ見送りを記録せずに断る。`--all` と variant の指定は一緒に使わない
+
+見送った variant の手元と 2.0 の扱い:
+
+- **手元の `frontends/`**: 作った variant は check の段（配り終えたあと）まで `frontends/` に入れないので、配信待ちの時点では前の版のまま。戻すものは無い。
+  作った成果物は `frontends.bak/vw-<runId>/staging/<flavor>` に残り、実行の後始末で消える。次の全量の配信は `frontends/` の前の版を、次の差分の配信は production の版を引き継ぐので、見送った版が黙って出ることは無い
+- **2.0**: 作り直し（A）の variant は 2.0 に何も足していないので、何もしない（確認の段で通した記録 `reviewed-bases.json` は、配らなくても読んだ判断が変わらないので残す）。
+  新しい fork（C）・本家のタグ（B）は、この実行が足した判定の規則・`labels`・`flavors.json`・規則の確かめの例を、publish の段が**配る前に**外すコミットにして origin/2.0 に push する（中身がまったく同じ行だけを外す。npm test・lint を通してから）。外さないと、残りの OTA に production に無い variant を指す規則が載る。
+  ただし、いまの production の catalog にもうある variant（見送っているあいだに別の配信が出した。`downgrade` で止まったときなど）は production の定義なので外さない。`/check` を読めなければ外さずに止まり、次の `run` が publish からやり直す。
+  外すコミットが失敗し続ける（2.0 の上で npm test・lint が通らないなど）と、毎日の `run` が publish で失敗する（`skip`・`abort` では抜けられない）。報告のエラーを見て 2.0 を直すか、
+  鍵を取って手で 2.0 からその行を外して push する。次の `run` は「外す行が無い」として記録だけ進める
+- **fork**: push 済みの `ririca-main-<flavor>`・`base-<flavor>` はそのまま（消さない・force push しない）。次の作り直しが `--force-with-lease` で上書きする
+
+次の実行での扱い: 見送ったものは `history.json` の持ち越し（status `skipped`）に入り、新しいイベントが無くても次の `run` の候補に戻る。
+次の `run` は production の catalog と比べ直し、まだ版が合わなければ**もう一度作り直す**（別の配信がもう新しい版を出していた `downgrade` なら、版が合って外れる）。
+同じ理由で何度も見送ると「n 回続けて見送り」「自動化が追いついていない」に出るので、原因を直すかオーナーに伝える。
+
+| 種類 | 見送れる | 理由 | 次の手 |
+|---|---|---|---|
+| `local-debug-ids` | ○ | この実行で作った variant の一部の JS に Debug ID が無い（マップはある） | Claude が片付けてよい。鍵を取り（`lock acquire --owner vw-decision`）、`node script/inject-debug-ids.mjs frontends.bak/vw-<runId>/staging/<flavor>` で入れ直し、`lock release` のあと `run`。作った variant はまだ `frontends/` に入っていないので、`frontends/<flavor> --frontends-in-place` ではない |
+| `local-maps-missing` | ○ | 作った variant のソースマップの取り出しに失敗している（`_sourcemaps_` が無い。cluckey などマップを作らない variant は除く） | 入れ直しでは直らない。`logs/<runId>/<flavor>.log` の「ソースマップの取り出しに失敗しました」「tsx が無い」で原因を見る。原因を直せるなら、鍵を取って **variant-watch の worktree（`../missRirica-client-wt-variant-watch`）のルートで**、`misskey/` の統合のブランチ（`vw/ririca-main-<flavor>`。fork には `ririca-main-<flavor>` で push 済み）を checkout し、`RIRICA_STRICT_INSTALL=1 RIRICA_FRONTENDS_DIR=<frontends.bak/vw-<runId>/staging の絶対パス> fish script/lib/build-checked-out-flavor.fish <flavor>` で作り直してから `run`（`RIRICA_STRICT_INSTALL=1` は pipeline の build 段と同じく、fork の依存を lockfile どおりにしか入れないため。いつものチェックアウトで実行すると本体の `misskey/` を組んでしまう）（手順の目安。まだ通しで試していない）。直せなければオーナーに伝える |
+| `inherited-debug-ids` | × | 引き継ぐ variant が、前の production の版に Debug ID なしで載っている | 鍵を取って `node script/inject-debug-ids.mjs frontends/<flavor> --frontends-in-place` で入れ、Debug ID の入った全量の配信（`publish --remote --native <版> --promote --sentry`。マップも上げる）を先に行う（production への全量の配信はオーナーの了承が要る）。そのあと `run` |
+| `base-incompatible` | × | 基準の版の鍵・セッションの鍵・組み方の版が違う、起動情報が無い、取り下げ済み、基準にできる production の版が無い | 全量の配信が要る。オーナーに確かめる（live-update スキルの「差分の配信」） |
+| `base-choice` | × | 最新の production より新しい beta がある、など | どの版を土台にするかをオーナーに確かめる |
+| `downgrade` | ○ | 作った variant の版が、前の production の版より古い | 前の版は報告の理由（「基準の版の … より古い」）にある。別のセッションがもっと新しい版を配っていたなら、見送れば次の `run` が版の一致を見て外す。わざと戻すなら、オーナーの了承を得て手で `--allow-downgrade` |
+| `production-regression` | × | 古い基準の版で production が戻る | 報告の理由を読み、どの版を土台にするかをオーナーに確かめる |
+| `partial-plan` | ○ | そのほかの差分の配信の組み立ての誤り | 報告の理由を読む。`RIRICA_FRONTENDS_DIR=frontends.bak/vw-<runId>/view` を付けた `--dry-run` で確かめる（作った variant はまだ `frontends/` に無い）。原因が作った variant にあってすぐ直せなければ見送る。直せなければオーナーに伝える |
+| `missing-variants` | × | 全量の配信（`publishMode: full`）で、production にある variant が `frontends/` に無い | `frontends/` にそろえるか、差分の配信にする（publish の段は worktree の `origin/2.0` の `settings.json` を読むので、2.0 にコミットして push する）。外してよいかはオーナーに確かめる |
 
 見送り・確認待ち・失敗・次の実行へのものは `~/.cache/missririca-variant-watch/history.json` に持ち越され、新しい版の不一致が届かなくても次の実行の候補に戻る。
 
@@ -205,7 +240,8 @@ OTA の配り方は `script/variant-watch/settings.json` の `publishMode` で�
 | commit の後 | 続きから publish |
 | publish の途中 | 配れた native は記録済み。残りの native は、`/check` の production がもう予定の版なら配らずに進む |
 | publish の後 | check と報告・後始末だけ |
-| 配信待ち（シェルの更新・`/check` が NG） | publish か check からやり直す |
+| 配信待ち（シェルの更新・`/check` が NG・配信の判断） | publish か check からやり直す。配信の判断で止まったものは `skip` で variant を見送って抜けられる |
+| `skip` で publish から続けた実行が途中で落ちた | 続きから publish（見送った variant のデータを 2.0 から外すところからやり直す。外し済みなら記録だけ進む） |
 | 確認の段の判断待ち（終了コード 5） | 12 時間までは判断待ちのまま終了コード 5 を返す。過ぎたら作業場所を戻して最初からやり直す |
 
 `node script/variant-watch/run.mjs status` で、鍵・段・作るものの状態を見られる。ログは `~/.cache/missririca-variant-watch/logs/<runId>/`。

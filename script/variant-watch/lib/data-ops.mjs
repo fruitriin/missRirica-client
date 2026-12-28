@@ -4,10 +4,12 @@
 // 操作（op）の形:
 //   { file: 'script/variant-rules.json', path: ['rules'], value: {...}, key: 'variant' }     … 配列に足す（key の値が同じ要素があれば足さない）
 //   { file: 'script/variant-rules.json', path: ['labels'], name: 'buiso', value: 'buicha.social' } … オブジェクトに鍵を足す（あれば変えない）
+//   { ...上のどちらか, remove: true } … 足したものを外す（中身がまったく同じ要素・鍵だけを外す。配信の段で見送った variant の分を 2.0 から外すときに使う）
 // 書き方は既存のファイルに合わせる（配列の要素は 1 行の `{ "k": "v", … }`、インデントはタブ）。
 // テキストに差し込めないとき（形が想定と違う）は、JSON.stringify で書き直す
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 /** 平らなオブジェクトを 1 行で書く（flavors.json・variant-rules.json の書き方） */
 export function oneLine(value) {
@@ -89,6 +91,7 @@ function insertBeforeClose(text, open, close, entryText) {
  * @returns {{ text: string, changed: boolean }}
  */
 export function applyOpToText(text, op) {
+	if (op.remove === true) return removeOpFromText(text, op);
 	const data = JSON.parse(text);
 	const [top, ...restPath] = op.path;
 	if (restPath.length > 0) throw new Error(`入れ子の path は扱わない: ${op.path.join('.')}`);
@@ -117,6 +120,87 @@ export function applyOpToText(text, op) {
 		} catch { /* 下で書き直す */ }
 	}
 	return { text: `${JSON.stringify(expected, null, '\t')}\n`, changed: true };
+}
+
+/**
+ * 括弧の中から、matchLine に当たる 1 行の要素を外す（外した要素が最後なら、前の要素の行末のカンマも外す）。
+ * 当たる行が無い（要素が複数行に分かれている・1 行に複数ある）ときは null
+ */
+function removeLines(text, open, close, matchLine) {
+	const lines = text.slice(open + 1, close).split('\n');
+	const hits = new Set(lines.flatMap((l, i) => {
+		const t = l.trim().replace(/,$/, '');
+		return t !== '' && matchLine(t) ? [i] : [];
+	}));
+	if (hits.size === 0) return null;
+	const out = lines.filter((_, i) => !hits.has(i));
+	if (out.every((l) => l.trim() === '')) return `${text.slice(0, open + 1)}${text.slice(close)}`;
+	const last = out.findLastIndex((l) => l.trim() !== '');
+	out[last] = out[last].replace(/,(\s*)$/, '$1');
+	return `${text.slice(0, open + 1)}${out.join('\n')}${text.slice(close)}`;
+}
+
+/**
+ * 足したもの（op）を外す。中身がまったく同じ要素・鍵だけを外し、無い・中身が変わっていれば同じテキストを返す（何度当ててもよい）
+ * @returns {{ text: string, changed: boolean }}
+ */
+function removeOpFromText(text, op) {
+	const data = JSON.parse(text);
+	const [top, ...restPath] = op.path;
+	if (restPath.length > 0) throw new Error(`入れ子の path は扱わない: ${op.path.join('.')}`);
+	const container = data[top];
+	let expected;
+	let matchLine;
+	if (op.name != null) {
+		if (container == null || typeof container !== 'object' || Array.isArray(container)) throw new Error(`${op.file} の ${top} がオブジェクトでない`);
+		if (!Object.hasOwn(container, op.name) || !isDeepStrictEqual(container[op.name], op.value)) return { text, changed: false };
+		const rest = Object.fromEntries(Object.entries(container).filter(([k]) => k !== op.name));
+		expected = { ...data, [top]: rest };
+		matchLine = (line) => {
+			try {
+				const o = JSON.parse(`{${line}}`);
+				return Object.keys(o).length === 1 && Object.hasOwn(o, op.name) && isDeepStrictEqual(o[op.name], op.value);
+			} catch {
+				return false;
+			}
+		};
+	} else {
+		if (!Array.isArray(container)) throw new Error(`${op.file} の ${top} が配列でない`);
+		const kept = container.filter((e) => !isDeepStrictEqual(e, op.value));
+		if (kept.length === container.length) return { text, changed: false };
+		expected = { ...data, [top]: kept };
+		matchLine = (line) => {
+			try {
+				return isDeepStrictEqual(JSON.parse(line), op.value);
+			} catch {
+				return false;
+			}
+		};
+	}
+	const open = topLevelValueStart(text, top);
+	const close = open >= 0 ? matchingClose(text, open) : -1;
+	if (open >= 0 && close > open) {
+		const next = removeLines(text, open, close, matchLine);
+		try {
+			if (next != null && isDeepStrictEqual(JSON.parse(next), expected)) return { text: next, changed: true };
+		} catch { /* 下で書き直す */ }
+	}
+	return { text: `${JSON.stringify(expected, null, '\t')}\n`, changed: true };
+}
+
+/** 配信の段で見送った variant の分として 2.0 から外すデータのファイル（判定の規則・flavors.json・規則の確かめの例） */
+const VARIANT_DATA_FILES = new Set(['script/variant-rules.json', 'script/flavors.json', 'test/variant-watch/rule-cases.json']);
+
+/**
+ * この実行が足したデータ（state.ops）のうち、flavors の variant のものを外す op にする（純関数）。
+ * 確認の段で通した記録（reviewed-bases.json。commit を読んだ判断は配らなくても変わらない）と除外の一覧（ignore.json。variant に関わらない）は外さない
+ * @param {object[]} ops
+ * @param {string[]} flavors
+ */
+export function revertOpsFor(ops, flavors) {
+	const names = new Set(flavors);
+	const mine = (o) => names.has(o.name) || names.has(o.value?.variant) || names.has(o.value?.flavor) || names.has(o.value?.expect);
+	return (ops ?? []).filter((o) => o.remove !== true && VARIANT_DATA_FILES.has(o.file) && mine(o)).map((o) => ({ ...o, remove: true })).reverse();
 }
 
 /**
