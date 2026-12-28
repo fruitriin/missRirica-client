@@ -14,15 +14,21 @@
 //       3. R2 に無いファイルだけを上げ、manifest の断片と版のメタデータを登録する（既定は beta。--promote で production）
 //       4. Sentry のソースマップを版名の release で上げる手順を表示する（既定は送らない。--sentry で送る）
 //       --dry-run は 1〜2 と大きさの集計だけを行い、サーバーには何も送らない
-//   node script/ota-publish.mjs publish --local|--remote --reuse-previous --only <a,b> [--base <版名>] [--drop <c,d>] [--allow-downgrade] ...
+//   node script/ota-publish.mjs publish --local|--remote --reuse-previous --only <a,b>|none [--base <版名>] [--drop <c,d>] [--allow-downgrade]
+//                                       [--refresh-emoji] ...
 //       差分の配信（Plan 0028）。--only に挙げた variant だけを手元の frontends/ から組み、ほかの variant は基準の版の断片・起動情報を
 //       そのまま引き継ぐ（手元に全 variant が無くても配れる）。--only は必須（手元の古い variant で本番を巻き戻さないため）。
+//       --only none は「手元から取る variant は 0 本」（シェルだけ・variant-rules.json だけ・--drop だけを配るとき）。
 //       基準の版: --base で指定。無ければ --promote のときは取り下げていない最新の production の版（それより新しい未取り下げの beta が
 //       あれば止める）、--promote なしは取り下げていない最新の版。基準の版の鍵・セッションの鍵・組み方の版（script/lib/build-format.mjs）が
 //       今と違う、基準の版に起動情報（assets）が無い、取り下げ済みなら止める（全量で配り直す）。
 //       --only の variant の版が基準の版より古ければ止める（--allow-downgrade で通す）。--drop は基準の版から variant を外す。
 //       シェルの素材（client-assets・twemoji・fluent-emoji）は基準の版のシェルの断片から項目を引き継ぎ、手元にしかない名前を足す。
-//       --sentry は --only の variant のソースマップだけを上げる。引き継ぐ variant に Debug ID が無ければ止める（スタックが読めなくなるため）。
+//       絵文字（twemoji・fluent-emoji）は既定では手元から組まずに基準の版の項目をそのまま使う（約 43MB のコピーとハッシュを省く）。
+//       絵文字を新しくするときだけ --refresh-emoji で手元の frontends/emoji-assets から入れる（同じ名前は手元を使う）。
+//       --sentry は --only の variant のソースマップだけを上げる（ソースマップを作らない variant は省く）。
+//       --sentry か --require-debug-ids のとき、引き継ぐ variant と --only の variant のどちらかに Debug ID が欠けていれば止める
+//       （終了コード 3。スタックが読めなくなるため。ソースマップを作らない variant は通す）。
 //       --dry-run でも基準の版を読むので、管理 API のトークンが要る。判断は script/lib/ota-partial.mjs
 //   node script/ota-publish.mjs promote <版名> --local|--remote    … beta の版を production にも出す
 //   node script/ota-publish.mjs withdraw <版名> --local|--remote   … 版を取り下げる（端末は前の版か同梱へ戻る）
@@ -72,10 +78,13 @@ import {
 	latestUpstream,
 	mergeShellAssetEntries,
 	missingFromLatestProduction,
+	namesMissingDebugIds,
+	parseOnlyList,
 	parsePartText,
 	planPartial,
 	regressionsFromLatestProduction,
 	reuseFromFor,
+	sourcemapUploadTargets,
 	variantAssetsForRelease,
 } from './lib/ota-partial.mjs';
 
@@ -110,6 +119,7 @@ const { values: cli, positionals: positional } = parseArgs({
 		drop: { type: 'string', multiple: true },
 		'allow-downgrade': { type: 'boolean', default: false },
 		'require-debug-ids': { type: 'boolean', default: false },
+		'refresh-emoji': { type: 'boolean', default: false },
 		plain: { type: 'boolean', default: false },
 		pause: { type: 'boolean', default: false },
 		resume: { type: 'boolean', default: false },
@@ -326,7 +336,8 @@ function today() {
 }
 
 const storeShellHashesPath = join(repoRoot, 'script', 'store-shell-hashes.json');
-const variantChangelogPath = join(repoRoot, 'script', 'variant-changelog.json');
+// フォーク・バージョンの更新ログ。テストでは環境変数 RIRICA_VARIANT_CHANGELOG で別の場所にする（配信のあとに書くので、リポジトリの記録を汚さない）
+const variantChangelogPath = process.env.RIRICA_VARIANT_CHANGELOG ? resolve(process.env.RIRICA_VARIANT_CHANGELOG) : join(repoRoot, 'script', 'variant-changelog.json');
 
 /**
  * そのストアの版向けに登録済みの release（採番とフォーク・バージョンの更新ログに使う）。
@@ -415,21 +426,33 @@ function countMapFiles(dir) {
 }
 
 /**
- * 版のメタデータの debugIds（Plan 0028 項目 4）。
+ * 手元の frontends/<flavor>/ だけで見た Debug ID の有無（www を組む前に確かめるため、www の中の件数は見ない。Plan 0028 項目 4）。
  * - ソースマップを作らない variant（frontends/<flavor>/_sourcemaps_ が無い。calckey 系）は 'no-maps'
  * - マップのある JS がすべて Debug ID を持つ（inject-debug-ids の一覧 debug-ids.json の数がマップの数と同じ）ときだけ true。
- *   注入が途中で失敗した variant を true にしない
+ *   注入が途中で失敗した variant を true にしない（collect-sourcemaps-step.fish は注入に失敗してもビルドを続ける）
  */
-function debugIdsState(name, idFilesInWww) {
+function localDebugIdsState(name) {
 	const mapsDir = join(frontendsDir, name, '_sourcemaps_');
 	if (!existsSync(mapsDir)) return 'no-maps';
 	const listPath = join(frontendsDir, name, 'debug-ids.json');
-	if (!existsSync(listPath) || idFilesInWww === 0) return false;
+	if (!existsSync(listPath)) return false;
 	return Object.keys(JSON.parse(readFileSync(listPath, 'utf-8'))).length === countMapFiles(mapsDir);
 }
 
+/** 版のメタデータの debugIds。手元の状態に加え、組んだ www に `//# debugId=` の入った JS が 1 本も無ければ false */
+function debugIdsState(name, idFilesInWww) {
+	const local = localDebugIdsState(name);
+	if (local === 'no-maps') return local;
+	return local === true && idFilesInWww > 0;
+}
+
+/** Debug ID の欠けた手元の variant を止める理由の文（--sentry・--require-debug-ids のとき） */
+const localNoIdsMessage = (names) => `手元から取る variant に Sentry の Debug ID がありません（または一部の JS に欠けています）: ${names.join('・')}。`
+	+ 'このまま配ると、次の差分の配信でこの variant を引き継げなくなります。'
+	+ 'variant を作り直す（collect-sourcemaps-step.fish の「Debug ID を入れられませんでした」を確かめる）か、node script/inject-debug-ids.mjs で入れ直してください（Plan 0028 項目 4）';
+
 /** 差分の配信（--reuse-previous）の準備: 基準の版を選んで読み、引き継げるかを確かめ、引き継ぐ variant を決める */
-async function preparePartial(native, releases, keys, { only, drop }) {
+async function preparePartial(native, releases, keys, { only, drop, noLocal }) {
 	const chosen = chooseBaseRelease(releases, { promote: flag('--promote'), baseVersion: value('--base') ?? null });
 	if ('error' in chosen) failDecision(`差分の配信の基準の版を決められません（ストアの版 ${native}）: ${chosen.error}`);
 	let baseRelease;
@@ -446,7 +469,7 @@ async function preparePartial(native, releases, keys, { only, drop }) {
 		const metaPath = join(frontendsDir, name, 'meta.json');
 		if (existsSync(metaPath)) localVersions[name] = JSON.parse(readFileSync(metaPath, 'utf-8')).version;
 	}
-	const plan = planPartial({ base: baseRelease, only, drop, localVersions, allowDowngrade: flag('--allow-downgrade') });
+	const plan = planPartial({ base: baseRelease, only, drop, localVersions, allowDowngrade: flag('--allow-downgrade'), noLocal });
 	if (plan.errors.length > 0) failDecision(`差分の配信を組めません:\n${plan.errors.map((e) => `- ${e}`).join('\n')}`);
 	// --promote で、最新の production より古い基準の版を土台にすると、引き継ぐ variant が黙って巻き戻る（--base を選んだとき）
 	if (flag('--promote') && !flag('--allow-downgrade')) {
@@ -456,6 +479,9 @@ async function preparePartial(native, releases, keys, { only, drop }) {
 	// 引き継ぐ variant のマップは今回は上げないので、Debug ID で突き合わせられないとスタックが読めなくなる。
 	// --require-debug-ids は、--sentry を付けない --dry-run（variant-watch が版名を決める呼び出し）でも同じ確かめをする
 	if (flag('--sentry') || flag('--require-debug-ids')) {
+		// 手元から取る variant も確かめる。ここで通すと debugIds: false のまま登録され、次の差分の配信で初めて止まる
+		const localNoIds = namesMissingDebugIds(only, Object.fromEntries(only.map((name) => [name, localDebugIdsState(name)])));
+		if (localNoIds.length > 0) failDecision(localNoIdsMessage(localNoIds));
 		const noIds = plan.inherited.filter((name) => baseRelease.variants[name].debugIds !== true && baseRelease.variants[name].debugIds !== 'no-maps');
 		if (noIds.length > 0) {
 			failDecision(`引き継ぐ variant に Sentry の Debug ID がありません: ${noIds.join('・')}。新しい release の名前では、これらのスタックが読めなくなります。`
@@ -467,8 +493,8 @@ async function preparePartial(native, releases, keys, { only, drop }) {
 	const baseShellText = await admin('GET', `/admin/parts/${baseRelease.shell.part}`, undefined, undefined, { raw: true });
 	if (sha256(baseShellText) !== baseRelease.shell.part) fail(`基準の版 ${baseRelease.version} のシェルの断片の中身が sha256 と合いません`);
 	const baseShellEntries = parsePartText(baseShellText);
-	console.log(`差分の配信: 基準の版 ${baseRelease.version}（${baseRelease.channel}）。手元から ${only.join('・')}、引き継ぎ ${plan.inherited.length} 本${drop.length > 0 ? `、外す ${drop.join('・')}` : ''}`);
-	return { base: baseRelease, only, drop, inherited: plan.inherited, baseShellEntries };
+	console.log(`差分の配信: 基準の版 ${baseRelease.version}（${baseRelease.channel}）。手元から ${noLocal ? 'なし（--only none）' : only.join('・')}、引き継ぎ ${plan.inherited.length} 本${drop.length > 0 ? `、外す ${drop.join('・')}` : ''}`);
+	return { base: baseRelease, only, drop, noLocal, inherited: plan.inherited, baseShellEntries };
 }
 
 async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, cachePath, uploadedShas, uploadedParts, sentryFailures, variantLog, reuse }) {
@@ -489,7 +515,9 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		rmSync(staging, { recursive: true, force: true });
 		const reusePath = join(otaDir, 'reuse-from.json');
 		writeJsonAtomic(reusePath, JSON.stringify(reuseFromFor(partial.base, partial.inherited), null, '\t'));
-		buildArgs.push('--variants', partial.only.join(','), '--reuse-from', reusePath, '--clean');
+		// --only none は手元の variant を置かない。絵文字は --refresh-emoji のときだけ手元から入れる（ほかは基準の版の項目を引き継ぐ）
+		buildArgs.push(...(partial.noLocal ? ['--no-local-variants'] : ['--variants', partial.only.join(',')]), '--reuse-from', reusePath, '--clean');
+		if (flag('--refresh-emoji')) buildArgs.push('--refresh-emoji');
 	} else if (value('--variants') != null) {
 		buildArgs.push('--variants', value('--variants'));
 	}
@@ -516,6 +544,15 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		}
 		if (reference == null) console.warn(`  ストアの版 ${native} には production の版がまだ無いので、variant の欠けを確かめていません（手元の ${localNames.length} 本を配ります）`);
 		else if (missing.length > 0) console.log(`  外す variant（--drop）: ${missing.join('・')}`);
+		// 全量の配信は全 variant のマップを今回の release の名前で上げる（Debug ID が無くても release + URL で引ける）ので止めない。
+		// ただし debugIds: false のまま登録されると、次の差分の配信でその variant を引き継げずに止まるので知らせる
+		if (flag('--sentry')) {
+			const noIds = namesMissingDebugIds(localNames, Object.fromEntries(localNames.map((name) => [name, localDebugIdsState(name)])));
+			if (noIds.length > 0) {
+				console.warn(`警告: ${noIds.join('・')} に Sentry の Debug ID がありません（または一部の JS に欠けています）。この版のスタックは release + URL で読めますが、`
+					+ '次の差分の配信（--reuse-previous --sentry）はこれらを引き継げずに止まります。variant を作り直すか node script/inject-debug-ids.mjs で入れ直してください');
+			}
+		}
 	}
 
 	// 2. 版名を決める（シェルの指紋を直前の release と比べる。Plan 0024）
@@ -687,7 +724,7 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		const langNote = jaBytes != null ? `（ja-JP のみ ${mb(jaBytes)} / 言語: ${Object.keys(split.langParts).join(',')}）` : '';
 		console.log(`  ${name}: ${parts[name].files} ファイル・${mb(parts[name].bytes)}・manifest の断片 ${mb(parts[name].text.length)}${langNote}`);
 	}
-	const avgVariant = localNames.reduce((n, v) => n + parts[v].text.length, 0) / localNames.length;
+	const avgVariant = localNames.length > 0 ? localNames.reduce((n, v) => n + parts[v].text.length, 0) / localNames.length : 0;
 	const all = parts.shell.text.length + localNames.reduce((n, v) => n + parts[v].text.length, 0);
 	console.log(`  manifest の大きさの目安: シェル＋1 本 ${mb(parts.shell.text.length + avgVariant)}、シェル＋2 本 ${mb(parts.shell.text.length + avgVariant * 2)}、手元の ${localNames.length} 本 ${mb(all)}`);
 	const variantRefs = Object.fromEntries(variantNames.map((name) => [name, isInherited(name)
@@ -802,14 +839,38 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 			'--release', `missririca@${version}`,
 			'--sourcemaps-dir', otaSourcemapsDir,
 		];
-		if (partial != null) sentryArgs.push(...partial.only);
-		else if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
-		const uploaded = spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' });
+		// 差分の配信は --only の variant だけを上げる。ソースマップを作らない variant（cluckey など）と、マップのディレクトリが
+		// できなかった variant は渡さない（upload-sourcemaps.mjs が「マップ付きでビルドされていません」で失敗する）。
+		// 0 本なら upload-sourcemaps.mjs を呼ばない（位置引数なしで呼ぶと、ディレクトリにある全 variant を上げてしまう）。
+		// 全量の配信は今までどおり（--variants があればそのまま渡し、無ければディレクトリにある全 variant を上げる）
+		let runUpload = true;
+		if (partial == null) {
+			if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
+		} else {
+			const names = partial.only;
+			const { targets, skipped } = sourcemapUploadTargets({
+				names,
+				states: Object.fromEntries(names.map((name) => [name, localDebugIdsState(name)])),
+				hasMapsDir: (name) => existsSync(join(otaSourcemapsDir, name)),
+			});
+			const noMaps = skipped.filter((s) => s.reason === 'no-maps').map((s) => s.name);
+			const noDir = skipped.filter((s) => s.reason === 'no-dir').map((s) => s.name);
+			if (noMaps.length > 0) console.log(`  Sentry: ソースマップを作らない variant（${noMaps.join('・')}）は上げません`);
+			if (noDir.length > 0) console.warn(`警告: ${noDir.join('・')} は frontends/ にソースマップがあるのに、組んだ結果（${otaSourcemapsDir}）にマップがありません。Sentry に上げません`);
+			sentryArgs.push(...targets);
+			if (targets.length === 0) {
+				runUpload = false;
+				console.log(`Sentry: 版 ${version} で上げるソースマップはありません（手元から取った variant ${names.length > 0 ? `${names.join('・')} にマップが無い` : 'が無い'}）`);
+			}
+		}
+		const uploaded = runUpload ? spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' }) : { status: 0 };
 		if (uploaded.status !== 0) {
 			const msg = `版 ${version}: Sentry ソースマップのアップロードに失敗しました（終了コード ${uploaded.status}）`;
 			console.error(msg);
 			sentryFailures.push(msg);
 		}
+	} else if (partial?.noLocal === true) {
+		console.log('Sentry: 手元から取った variant が無いので、上げるソースマップはありません');
 	} else {
 		const sentryOnly = partial != null ? ` ${partial.only.join(' ')}` : '';
 		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${partial != null ? ` --variants ${partial.only.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
@@ -828,17 +889,19 @@ async function publish() {
 	if (natives.length > 1 && value('--version') != null) fail('複数の --native と --version は併用できません');
 	// 差分の配信（Plan 0028）の引数
 	const splitList = (name) => values(name).flatMap((v) => v.split(',')).map((v) => v.trim()).filter(Boolean);
-	const only = splitList('--only');
+	const parsedOnly = parseOnlyList(splitList('--only'));
+	if (parsedOnly.error != null) fail(parsedOnly.error);
+	const { only, noLocal } = parsedOnly;
 	const drop = splitList('--drop');
 	let reuse = null;
 	if (flag('--reuse-previous')) {
-		if (only.length === 0) fail('--reuse-previous には --only <variant,...> が要ります（手元の古い variant で本番を巻き戻さないため）');
+		if (only.length === 0 && !noLocal) fail('--reuse-previous には --only <variant,...> が要ります（手元の古い variant で本番を巻き戻さないため。手元から 1 本も取らないときは --only none）');
 		if (value('--variants') != null) fail('--reuse-previous と --variants は一緒に使えません（手元から取る variant は --only で指定します）');
 		if (natives.length > 1 && value('--base') != null) fail('--base は 1 つのストアの版に配るときだけ使えます（基準の版はストアの版ごとに違う）');
 		if (dryRun && resolveAdminToken() == null) fail('差分の配信は --dry-run でも基準の版を読むので、管理 API のトークンが要ります');
-		reuse = { only, drop };
-	} else if (only.length > 0 || value('--base') != null || flag('--allow-downgrade') || flag('--require-debug-ids')) {
-		fail('--only・--base・--allow-downgrade・--require-debug-ids は --reuse-previous と一緒に使ってください');
+		reuse = { only, drop, noLocal };
+	} else if (only.length > 0 || noLocal || value('--base') != null || flag('--allow-downgrade') || flag('--require-debug-ids') || flag('--refresh-emoji')) {
+		fail('--only・--base・--allow-downgrade・--require-debug-ids・--refresh-emoji は --reuse-previous と一緒に使ってください（全量の配信は絵文字も毎回手元から組みます）');
 	}
 	const keys = loadKeys();
 

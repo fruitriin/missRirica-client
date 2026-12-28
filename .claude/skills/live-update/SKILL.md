@@ -74,17 +74,25 @@ CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切�
   4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）。
      variant の JS が Debug ID を持てば（Plan 0028 から、variant のビルドが入れる）Debug ID で突き合わせて上げ、持たなければ今までどおり release と URL で上げる
 - **差分の配信**（Plan 0028。2026-12-28 実装）: 手元に全 variant が無くても、変わった variant だけを手元から組んで配る。
-  `node script/ota-publish.mjs publish --remote --native <版> --reuse-previous --only <a,b> [--promote] [--sentry]`
+  `node script/ota-publish.mjs publish --remote --native <版> --reuse-previous --only <a,b>|none [--promote] [--sentry] [--refresh-emoji]`
   - `--only` の variant だけを手元の `frontends/` から組み、ほかの variant は**基準の版**の断片・断片の分け方・version・起動情報（assets）をそのまま写す。
     シェルの素材（client-assets・twemoji・fluent-emoji）も基準の版のシェルの断片から引き継ぐので、`frontends/client-assets` が無くてもよい
+  - 絵文字（twemoji・fluent-emoji、約 43MB）は既定では手元から組まず、基準の版の項目をそのまま使う。
+    `@misskey-dev/emoji-assets` を上げて絵文字を新しくするときだけ `--refresh-emoji` を付ける（手元の `frontends/emoji-assets` から入れ、同じ名前は手元を使う）。
+    全量の配信は今までどおり毎回手元から入れる（`--refresh-emoji` は `--reuse-previous` と一緒にしか使えない）
   - `--only` は必須（手元の古い variant で本番を巻き戻さないため）。手元の version が基準の版より古ければ止まる（わざと戻すときは `--allow-downgrade`）。
     variant を外すときは `--drop <a,b>`
+  - 手元から variant を 1 本も組まない配信（シェルの修正だけ・`variant-rules.json` だけ・`--drop` だけ）は `--only none`。
+    ほかの variant と一緒には書けない。既定の variant も基準の版から埋まる。`--sentry` を付けても上げるマップは無い
   - 基準の版: `--promote` のときは取り下げていない最新の production。それより新しい未取り下げの beta があれば止まるので、`--base <版名>` で選ぶ
     （beta 専用の variant が production に漏れないため）。`--promote` なしは beta を含む最新の版
   - 次のときは止まり、全量の配信（`--reuse-previous` なし）を求める: 鍵・セッションの鍵が違う、組み方の版（`script/lib/build-format.mjs` の `BUILD_FORMAT`）が違う、
     基準の版に起動情報（assets）が無い（Plan 0028 より前に配った版）、取り下げ済み、素材の download_url の向き先が今の送り先と違う（本番と `--local` の取り違え）
-  - `--sentry` は `--only` の variant のマップだけを上げる。引き継ぐ variant に Debug ID が無い（`debugIds` が true でない）と止まる。
-    ソースマップを作らない variant（calckey 系の cluckey。`debugIds: 'no-maps'`）は止めない。`--require-debug-ids` を付けると `--sentry` なしの `--dry-run` でも同じ確かめをする
+  - `--sentry` は `--only` の variant のマップだけを上げる。ソースマップを作らない variant（calckey 系の cluckey）は `--only` に挙げても上げずに通る（0 本なら upload-sourcemaps.mjs を呼ばない）。
+    引き継ぐ variant に Debug ID が無い（`debugIds` が true でない）と止まる。**`--only` の手元の variant も**、`frontends/<flavor>/debug-ids.json` の件数がマップの件数と違えば止まる
+    （注入に失敗した variant を `debugIds: false` のまま登録すると、次の差分の配信で初めて止まるため）。
+    ソースマップを作らない variant（`debugIds: 'no-maps'`）は止めない。`--require-debug-ids` を付けると `--sentry` なしの `--dry-run` でも同じ確かめをする。
+    全量の配信の `--sentry` は、Debug ID の欠けた variant があっても止めずに警告する（この版は release + URL で読めるので）
   - `--promote` で最新の production より古い版を `--base` にしたとき、引き継ぐ variant が戻る・消えるなら止まる（わざとなら `--allow-downgrade`・`--drop`）
   - 人の判断が要る止め方（基準の版が決まらない・全量を求める・Debug ID が無い・variant が戻る）は終了コード 3。variant-watch は配信待ちにする
   - fork 独自の client-assets（io の `sounds/flush.mp3` など）を変えたときは全量で配る（差分では、同じ名前の素材は基準の版のものが残る）

@@ -10,6 +10,7 @@
 //   --optional        Sentry の認証が無い・上げられないときは警告だけ出して終了コード 0 で終える（ストアのビルドを止めない）
 //   --dry-run         Sentry には送らず、実行するコマンドだけを表示する
 //   環境変数 RIRICA_SKIP_SOURCEMAP_UPLOAD=1  何もせずに終える（sync:store を手元の確認だけに使うとき）
+//   環境変数 RIRICA_SOURCEMAP_UPLOAD_DRY_RUN=1  --dry-run と同じ（ota-publish.mjs のテストが、引数の確かめまでを本物どおりに通すため）
 // 前提: `npm run build:shell -- --sourcemaps` 済み（sourcemaps/<flavor>/ は --sourcemaps 指定時に生成される）。
 //       認証は `npx sentry auth login` 済みの資格情報か、環境変数 SENTRY_AUTH_TOKEN。
 //
@@ -46,7 +47,7 @@ const { values: cli, positionals } = parseArgs({
 	strict: true,
 });
 const sourcemapsDir = cli['sourcemaps-dir'] != null ? resolve(cli['sourcemaps-dir']) : join(repoRoot, 'sourcemaps');
-const dryRun = cli['dry-run'];
+const dryRun = cli['dry-run'] || process.env.RIRICA_SOURCEMAP_UPLOAD_DRY_RUN === '1';
 const optional = cli.optional;
 const version = JSON.parse(readFileSync(join(repoRoot, 'package.json'), 'utf-8')).version;
 const release = cli.release ?? `missririca@${version}`;

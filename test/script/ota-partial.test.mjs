@@ -9,11 +9,14 @@ import {
 	latestUpstream,
 	mergeShellAssetEntries,
 	missingFromLatestProduction,
+	namesMissingDebugIds,
 	parseDownloadUrl,
+	parseOnlyList,
 	parsePartText,
 	planPartial,
 	regressionsFromLatestProduction,
 	reuseFromFor,
+	sourcemapUploadTargets,
 	variantAssetsForRelease,
 } from '../../script/lib/ota-partial.mjs';
 
@@ -132,6 +135,35 @@ test('planPartial: --only なし・手元に無い・古い版・--drop の誤�
 	assert.deepEqual(planPartial({ base: baseRelease, only: ['mistems'], drop: [], localVersions: { mistems: '2026.12.0-MISTEMS.125-ririca.0' }, allowDowngrade: true }).errors, []);
 	assert.match(planPartial({ base: baseRelease, only: ['io'], drop: ['nope'], localVersions: { io: '2026.7.0-mhq.4a-ririca.0' } }).errors.join(), /--drop の nope/);
 	assert.match(planPartial({ base: baseRelease, only: ['io'], drop: ['io'], localVersions: { io: '2026.7.0-mhq.4a-ririca.0' } }).errors.join(), /両方/);
+});
+
+test('parseOnlyList: --only none は単独のときだけ「手元から取らない」', () => {
+	assert.deepEqual(parseOnlyList(['io', 'cluckey']), { only: ['io', 'cluckey'], noLocal: false, error: null });
+	assert.deepEqual(parseOnlyList(['none']), { only: [], noLocal: true, error: null });
+	assert.deepEqual(parseOnlyList([]), { only: [], noLocal: false, error: null });
+	assert.match(parseOnlyList(['none', 'io']).error, /一緒に挙げられません/);
+});
+
+test('planPartial: --only none は手元から取らずに全部を引き継ぐ（--drop だけも組める）', () => {
+	assert.deepEqual(planPartial({ base: baseRelease, only: [], drop: [], localVersions: {}, noLocal: true }), { inherited: ['2026.11.1', 'io', 'mistems'], errors: [] });
+	assert.deepEqual(planPartial({ base: baseRelease, only: [], drop: ['io'], localVersions: {}, noLocal: true }), { inherited: ['2026.11.1', 'mistems'], errors: [] });
+	assert.match(planPartial({ base: baseRelease, only: [], drop: ['2026.11.1', 'io', 'mistems'], localVersions: {}, noLocal: true }).errors.join(), /1 本もありません/);
+	// 「--only が要る」は none を案内する
+	assert.match(planPartial({ base: baseRelease, only: [], drop: [], localVersions: {} }).errors.join(), /--only none/);
+});
+
+test('sourcemapUploadTargets: マップを作らない variant とマップのディレクトリが無い variant を渡さない', () => {
+	const got = sourcemapUploadTargets({
+		names: ['cluckey', 'io', 'mistems'],
+		states: { cluckey: 'no-maps', io: true, mistems: false },
+		hasMapsDir: (name) => name !== 'mistems',
+	});
+	assert.deepEqual(got, { targets: ['io'], skipped: [{ name: 'cluckey', reason: 'no-maps' }, { name: 'mistems', reason: 'no-dir' }] });
+	assert.deepEqual(sourcemapUploadTargets({ names: [], states: {}, hasMapsDir: () => true }), { targets: [], skipped: [] });
+});
+
+test('namesMissingDebugIds: false だけを挙げ、no-maps は通す', () => {
+	assert.deepEqual(namesMissingDebugIds(['a', 'b', 'c'], { a: true, b: false, c: 'no-maps' }), ['b']);
 });
 
 test('reuseFromFor・inheritVariantRef・variantAssetsForRelease: 写すものと除くもの', () => {
