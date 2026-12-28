@@ -1,6 +1,6 @@
 {
 	"$comment": "variant-watch の設定（Plan 0028 項目 5）。publishMode は OTA の配り方: full（全 variant を手元の frontends/ から組んで配る。今までどおり）か partial（作った variant だけを手元から組み、ほかは前の production の版から引き継ぐ。ota-publish.mjs publish --reuse-previous --only）。partial にするのは、Sentry の Debug ID を入れた全量の配信が済んでから（Debug ID の無い variant を引き継ぐと、ota-publish の --sentry が止まる）。partial のときは確かめの段も作った variant と既定の variant だけを並べ、ディスクの空きの下限を minFreeGbPartial にする",
-	"publishMode": "full",
+	"publishMode": "partial",
 	"minFreeGbFull": 30,
 	"minFreeGbPartial": 15
 }

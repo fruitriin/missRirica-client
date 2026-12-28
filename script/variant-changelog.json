@@ -1,68 +1,68 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.2"
+			"2.0.6+ota.5.3"
 		],
 		"variants": {
 			"2025.12.2": {
 				"version": "2025.12.2-ririca.0",
-				"part": "97f88ac350b10a97e5682b5108fb4616abbdb7ddf7bb056581981b6976542975"
+				"part": "0c717e80b810bb7de0d6acd3ab36fd124f2ea0d1bc9736df8ea8dd20f00cb8c5"
 			},
 			"2026.10.1": {
 				"version": "2026.10.1-ririca.0",
-				"part": "3a3631708b2924c6b8c7b5d3886ada765d26413b2c91c69d8880677612a8d8aa"
+				"part": "1f7c7872df59b9d8677defb737feabdd06ab82914dabc653de2b25b84180958d"
 			},
 			"2026.11.1": {
 				"version": "2026.11.1-ririca.0",
-				"part": "0eac68f1b2998b27953c1a6f9af4a082457686b015c53df09907313c893e55d9"
+				"part": "a6c063ea6db17da16d669a86753e405f17cb1ddd9f76c933f4f20c48c6a791d8"
 			},
 			"2026.12.0": {
 				"version": "2026.12.0-ririca.0",
-				"part": "a21971c0f82ec06f2ad5daf1f056130085d43204d4da7e9446a323b2293f8222"
+				"part": "e8758d6d62bcde425e815d3013fb64f3b8c72a0b2309410bb7156cbb46f1a653"
 			},
 			"2026.12.1": {
 				"version": "2026.12.1-ririca.0",
-				"part": "100132aa502eb76e70637fd5ef75eb4b6a181496f20789164513cc5bae80c62f"
+				"part": "9c44da5b22f1c512be7f0a555a986974e61571f2ce708f4e29f6f4b8aa5c48ef"
 			},
 			"2026.3.2": {
 				"version": "2026.3.2-ririca.0",
-				"part": "45255339bc46be9925d68b01b7397e8b9686596899462455d389e7e7cd5d6214"
+				"part": "aeccf8aa09a97e486f341576908bf92b4ce2c6b2e39b3f089c0625dda4433b5c"
 			},
 			"2026.5.4": {
 				"version": "2026.5.4-ririca.0",
-				"part": "2498661e7721e1f48ba04ade1216eb5bc2ff86ecf1c640d4b9ba330c82bada11"
+				"part": "6e5d8497ee025f97342e6b96a183be8465ae7a359b0921afee28eb7dc81a4a60"
 			},
 			"2026.6.0": {
 				"version": "2026.6.0-ririca.0",
-				"part": "b0bf4e711ae96f4c3cdc81544f9306d915f1ca9da8cfa5eeec889edabf9eeee1"
+				"part": "a4c266770935d04727f4d0792ef5cb1b6f7e450b2a5cbb5c43521f658d2382b9"
 			},
 			"2026.7.0": {
 				"version": "2026.7.0-ririca.0",
-				"part": "16098328dc26d545409c000d8ece6f1c3cbba859ad39818afc4a9ecc5641e88f"
+				"part": "e72c783957e8cd97bbf453e4bab090da205da538536967deafd4b40549f07327"
 			},
 			"2026.9.1": {
 				"version": "2026.9.1-ririca.0",
-				"part": "e5d255dd34cbd97601b09f96c151ce3dc5de398ba9d4d5a29d02321fd7cc7a90"
+				"part": "91958a075b7b1d89593128e9b5023c79e7c72c080a4a7ba8aaa82bbd86fad110"
 			},
 			"anatawa12": {
 				"version": "2026.11.1-vrtl.1-ririca.0",
-				"part": "4e16e33ae79f0cb921aeebb00d7fa971ddd2986f0af009313b08719696e49435"
+				"part": "df6cd9bc3f528c1f40bdef541e4d5bb274418d4f0c62a6b0856cef28850abf5e"
 			},
 			"azkey": {
 				"version": "2026.12.1-azk.1-ririca.0",
-				"part": "86dc778df4e968d0d6f3edb634a474d761cdc171a88196906be0f3220e97bade"
+				"part": "5eae7be9d183e9e4eb9f5b4ed743b6d86168b7219b3440cc93e218ffab9bc945"
 			},
 			"bscone": {
 				"version": "2026.10.1+bscone.b-ririca.0",
-				"part": "063e5e09a5f9a836f46cdf14720981f324b09968682e03e164cdd5119ef682a8"
+				"part": "679d4151df06033d662a593e920d27abb7361f0424e1a58f697b25d2bc57550b"
 			},
 			"buiso": {
 				"version": "2026.10.1-buiso.1-ririca.0",
-				"part": "a63d49a25ad66b80da3744fd72ef71bb5ab76cf5718537458f54dee603e81cb9"
+				"part": "dd8b05391d72aeece80c35bb844aeab93215080285972b02bc14e0abfae854ee"
 			},
 			"cherrypick": {
 				"version": "4.17.0-ririca.0",
-				"part": "cd1ffc035e3ab8ff15d8dfa824318ccacb7e58401c2cac7237634fa7d3341377"
+				"part": "dac0e501dd3a87fc334550d51db5fa55150b5eda63a9ffed33c0bd3fb75a523b"
 			},
 			"cluckey": {
 				"version": "2026.12.19-ririca.0+350c8c",
@@ -70,135 +70,378 @@
 			},
 			"design": {
 				"version": "2026.12.0.md-2.3-ririca.0",
-				"part": "71afb0e2d149e99ef7ade3660f0e0884b43d31ac4e1d298e8326809aa832ec39"
+				"part": "77745087cbcc3a44bf80fd39b3000c0bb54cbc7fa929e972e97e652ecf668230"
 			},
 			"haibala": {
 				"version": "2025.12.2-haibala-ririca.0",
-				"part": "69713ad6f103582589e0e62003922010c01bf0a45d0e5e7e9aa03113e06fe355"
+				"part": "c1178a6b61c0a3b44e52476209ff26e27ae756c1e51a3b3569fe0ce5069aea3e"
 			},
 			"hanami": {
 				"version": "2026.12.1-hanami.30063-ririca.0",
-				"part": "8241d93c35f4077de8db2d6fe270dd8e31f5d00ab1e568c5d3828f9050bb7904"
+				"part": "c736d837e518b8028b38aabe8be63cc3ba8f1684d841738af115e61e7f7af01e"
 			},
 			"hataskey": {
 				"version": "2026.11.0-hata.14.0-ririca.0",
-				"part": "048aff0d2c92e950c20b58f1be77e904ca8c1a925f4dc55b810544be58b514f0"
+				"part": "cc7171de4951221d77595fbde29d8b5e5e6952c71928ffa2e8c333e84cebcf5d"
 			},
 			"ikaskey": {
 				"version": "2026.12.0-ikaskey-ririca.0",
-				"part": "4d15de94f4fedfb60bb9bdf8810d7175fdcb91d5c2e78dab9128a71f375d0be8"
+				"part": "1deed75f5505390948a229ed4ef97c4d40b75313a88660d98a0268058c472ce1"
 			},
 			"inokashiraskey": {
 				"version": "2026.12.0-inokashiraskey.2-ririca.0",
-				"part": "1afec875e5c3c070eb7bb7c896996c0c1ee706745061877681f277452cc09bdc"
+				"part": "0fe2880bba32cddd8d66d6d3fd670a56be7d4bf1a2a0761e2769f60083a1bcb7"
 			},
 			"io": {
 				"version": "2026.7.0-mhq.4a-ririca.0",
-				"part": "e5afc3f7d544e993175bcdd4e0fd17c7dcef1b0c2c811b48f5afe5976c3e6bab"
+				"part": "39b97a4c83634839c203189a54b2edaf8f21611cd0ff7f54f58781107ae78ba2"
 			},
 			"jiskey": {
 				"version": "2026.12.0-ririca.0",
-				"part": "afc66efa46db4ba1d11a7d4e1041b9738b58459eccb139a0e3c51b3b71bc1132"
+				"part": "2b3562061776663d0b1722ba2d4e5f3177140e9e2c773bb096438678d1900e1d"
 			},
 			"juice": {
 				"version": "2026.12.0-juice+6.0-ririca.0",
-				"part": "3a217ab276090a6ecdcc4284dcb217ac5c8e5aacfaf48d6ab9811fdaf786b274"
+				"part": "f8b9a90c22718698e19ee296b633da85643f022ec729d18d13bf9716c825fdc0"
 			},
 			"kakurega": {
 				"version": "2026.12.0-kakurega.1.45.1-ririca.0",
-				"part": "04b489dd84b25177d561320125e68f4f34707a6ee6397c95ef3461c4b5ede96f"
+				"part": "7cbf5ec36020dae1ca7103361f935c5d32a83ee45338289d430a85783912a751"
 			},
 			"kinel": {
 				"version": "2026.12.0-kinel.2-ririca.0",
-				"part": "40c8c3bea9a052ace63d569982823c14222cbdffb7b280a4d22f3936b3c188c1"
+				"part": "9803ed0265d78a311edf08dacdcaec1fbbdee6d0ad50bc93bfedef6d8f6650a3"
 			},
 			"ltn": {
 				"version": "2026.12.1-ltn.29309-ririca.0",
-				"part": "334ce878a4389974f2e1b6e726ac7f8a48c45370ae4dcb30760a6bcc492983ea"
+				"part": "c18d521075532922176f7795d8bbf0a1f3b907ce02cdc1ed40df237000f3db14"
 			},
 			"maniakey": {
 				"version": "2026.9.1-MA-ririca.0",
-				"part": "b803e39893e4b1e79cc5809385515ad4f8803752d4e3cd06e02b37e04fc87e3f"
+				"part": "55a4e99967f385f10217508e10b65477bb4ccfb2b8b1e8966505bd9297f3d824"
 			},
 			"mashiro": {
 				"version": "2026.11.0-mashiro.9-ririca.0",
-				"part": "484d097cc7d62c492cefb28b5ea46da4f9428c8a368e8b8074f31f628c2f1335"
+				"part": "ca9789936bd03aeec3ab6645d82dc8c30a831d639228db4176f1805e02b6b75b"
 			},
 			"mewl": {
 				"version": "2026.11.1-mewl.4-ririca.0",
-				"part": "85c7d26911230b46f595ac7418f9dff11e5532eddabbf16b9b0157d94e315f1f"
+				"part": "ff610b5b5a6971aef9bf0a1c9c25a2f5b11a2dd7f570f9867addbcfefc4e4dc0"
 			},
 			"mistems": {
 				"version": "2026.12.0-MISTEMS.127-ririca.0",
-				"part": "b532618b1fa4e87440248cd2931a65991db268abbec2dac68bf02ccac2516d77"
+				"part": "e6ed40f1ce0b815cc3c5db22d6027020014a82c94ff8f3dcbd26bb8b90e9ac3d"
 			},
 			"mogestudio": {
 				"version": "2026.10.0-mogestudio-v1.0.6-ririca.0",
-				"part": "3446454ac55c05bb32ba0ded5825d1989593e9573b13012cef0d3e102820d2b5"
+				"part": "f16e794ae5007b9620bcebad1b6bebda9b5c9418e90ec28ca75b4088774e5e72"
 			},
 			"nala": {
 				"version": "2026.12.0-nala.1-ririca.0",
-				"part": "7d75e634f81bd540c3383592a91f94e16e17d967f793401b7d310dad42005b5b"
+				"part": "c2e2d607e2dc7a267c92d9cac03ec8c2788b37e52489c390e864d9ce1619c32d"
 			},
 			"nicomedkey": {
 				"version": "2026.12.0-nicomedkey-ririca.0",
-				"part": "f9badc02277adbac0f4658c5b1374c711faa19d7c6b7c91b5f723a9cd3dcabc4"
+				"part": "8a3e732b05389a0ce46e940eba28131b6e8deb509f7a678c22286141bff9fb7a"
 			},
 			"nijimiss": {
 				"version": "2026.7.0-nijimiss.1-ririca.0",
-				"part": "5e81a4f98a4a1a5ead958b47fa8af51991c7e10c0403df8f1e85128b339ab856"
+				"part": "4f983d3ba696583d01fd4003f480a08f1263be1b5742695c2bef40147ebeb9a0"
 			},
 			"pie": {
 				"version": "2026.11.1-pie-3.7.3-ririca.0",
-				"part": "aedb4c511f9281bf9b93b4b26602169ad543e1677957b9a901c6b7a408d7c9d0"
+				"part": "2577d514250a98dc90fbb4e47cfda9b4c4996885060d0dffeac44bf43b0826a2"
 			},
 			"shrimpia": {
 				"version": "2026.12.1-sh.1-ririca.0",
-				"part": "032a53c6027224558cb25442bd23c8ab36735f1aa24d1f13a16225a5640821f2"
+				"part": "05d4c815308ffc706fb48fc90395cf8fb0fdbfa380a3c576e5c07b7954c5e5e9"
 			},
 			"signalsky": {
 				"version": "2025-9.0-Fix0-ririca.0",
-				"part": "838ab539c0b92ff3cf9f30d5d27f2860d02a1d9cc6870ad52f48bdaa067b889f"
+				"part": "606b593fd83b406a48f4ad432ce7f1e0b77e0f315c2bfa7347945ff19deb6150"
 			},
 			"square": {
 				"version": "2026.11.1-square.0-ririca.0",
-				"part": "b5cb953ff0ed6f790ee00388851a96f5a5aefe5c1ebf75bb20c7ab6377a949b8"
+				"part": "4c3419472fb4c1e2baaf255a23ff072fd46f68f1f56e79b510321608f29ad517"
 			},
 			"sushi": {
 				"version": "2026.11.0-ririca.0+sushi.1.1.2",
-				"part": "d3ac0fe233fdc4bca4431e667be258a9f4aa33d5680f419da756610893eb6593"
+				"part": "daaf391c8e4a949526381180b914d66457123df2f567a32159de5dc33c70657f"
 			},
 			"taiyme": {
 				"version": "2026.3.2-ririca.0",
-				"part": "812f701c53b8781412252a0ff3fe283fc1ee602a183b50518cd8d272944b916e"
+				"part": "58ec3760b1baf7e97197ef2a6222353a5a18b887d3409f25fcc221659bee74b5"
 			},
 			"tempura": {
 				"version": "2026.12.1-tempura-2.0.33-ririca.0",
-				"part": "2e18d20c886d7be4ac00c69c7609a59d8b3c68d2eff411bad8d8fa5774597f6c"
+				"part": "b89c25af2ca68d57b69d35979513ce7045dc802f5b9db1abb28893ffc03a81b2"
 			},
 			"type4ny": {
 				"version": "2026.12.1-beta.3-ririca.0",
-				"part": "68bd6374a0039e6dbd3a395c5b30ef3f301259446f17bce379091b926b3352ae"
+				"part": "7921e38ef282c567091f723ca14f712e5e5bbc7d916eaf84c85ac628b330107e"
 			},
 			"ug4v": {
 				"version": "2026.12.0-ug4v-ririca.0",
-				"part": "34dea0b1f5b7da5458f511ed75c57932a1e13e51ed1a3c7bd69d3e71b005b21b"
+				"part": "9fbfda6e6a431f19f6aef8371f6a395808fa5caf57faaf316ef77f211ba7612c"
 			},
 			"voskey": {
 				"version": "2026.12.0-voskey-ririca.0",
-				"part": "cc5907aaee0086654333efe2d530456951da5f7e2cc22043cefd175e38086c3f"
+				"part": "19f5a52fd539496057611a64eed0185ad04acfd1cda5e362925d371e16177968"
 			},
 			"yami": {
 				"version": "2026.11.1-yami-1.9.41-ririca.0",
-				"part": "d4b27195082d11176f5b764c7093679ea4328d7efd8baeae49b1abf31540905c"
+				"part": "c8fe4ecc0276bd4f474c34186e816dda4d5458c39449774f1bc3b2befe7512cf"
 			},
 			"yodangang": {
 				"version": "4.17.0-ririca.0",
-				"part": "0e3019fd5eba904254db22de9d00d83f91467afdbf8a9aa903f5dcd7dbf189b6"
+				"part": "71a5528921b0c769c550fbec33903ae85faaa1f92431f2b02317a11bfdc3d0cd"
 			}
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-28",
+			"versions": [
+				"2.0.6+ota.5.3"
+			],
+			"changes": [
+				{
+					"variant": "2025.12.2",
+					"change": "rebuilt",
+					"version": "2025.12.2-ririca.0"
+				},
+				{
+					"variant": "2026.10.1",
+					"change": "rebuilt",
+					"version": "2026.10.1-ririca.0"
+				},
+				{
+					"variant": "2026.11.1",
+					"change": "rebuilt",
+					"version": "2026.11.1-ririca.0"
+				},
+				{
+					"variant": "2026.12.0",
+					"change": "rebuilt",
+					"version": "2026.12.0-ririca.0"
+				},
+				{
+					"variant": "2026.12.1",
+					"change": "rebuilt",
+					"version": "2026.12.1-ririca.0"
+				},
+				{
+					"variant": "2026.3.2",
+					"change": "rebuilt",
+					"version": "2026.3.2-ririca.0"
+				},
+				{
+					"variant": "2026.5.4",
+					"change": "rebuilt",
+					"version": "2026.5.4-ririca.0"
+				},
+				{
+					"variant": "2026.6.0",
+					"change": "rebuilt",
+					"version": "2026.6.0-ririca.0"
+				},
+				{
+					"variant": "2026.7.0",
+					"change": "rebuilt",
+					"version": "2026.7.0-ririca.0"
+				},
+				{
+					"variant": "2026.9.1",
+					"change": "rebuilt",
+					"version": "2026.9.1-ririca.0"
+				},
+				{
+					"variant": "anatawa12",
+					"change": "rebuilt",
+					"version": "2026.11.1-vrtl.1-ririca.0"
+				},
+				{
+					"variant": "azkey",
+					"change": "rebuilt",
+					"version": "2026.12.1-azk.1-ririca.0"
+				},
+				{
+					"variant": "bscone",
+					"change": "rebuilt",
+					"version": "2026.10.1+bscone.b-ririca.0"
+				},
+				{
+					"variant": "buiso",
+					"change": "rebuilt",
+					"version": "2026.10.1-buiso.1-ririca.0"
+				},
+				{
+					"variant": "cherrypick",
+					"change": "rebuilt",
+					"version": "4.17.0-ririca.0"
+				},
+				{
+					"variant": "design",
+					"change": "rebuilt",
+					"version": "2026.12.0.md-2.3-ririca.0"
+				},
+				{
+					"variant": "haibala",
+					"change": "rebuilt",
+					"version": "2025.12.2-haibala-ririca.0"
+				},
+				{
+					"variant": "hanami",
+					"change": "rebuilt",
+					"version": "2026.12.1-hanami.30063-ririca.0"
+				},
+				{
+					"variant": "hataskey",
+					"change": "rebuilt",
+					"version": "2026.11.0-hata.14.0-ririca.0"
+				},
+				{
+					"variant": "ikaskey",
+					"change": "rebuilt",
+					"version": "2026.12.0-ikaskey-ririca.0"
+				},
+				{
+					"variant": "inokashiraskey",
+					"change": "rebuilt",
+					"version": "2026.12.0-inokashiraskey.2-ririca.0"
+				},
+				{
+					"variant": "io",
+					"change": "rebuilt",
+					"version": "2026.7.0-mhq.4a-ririca.0"
+				},
+				{
+					"variant": "jiskey",
+					"change": "rebuilt",
+					"version": "2026.12.0-ririca.0"
+				},
+				{
+					"variant": "juice",
+					"change": "rebuilt",
+					"version": "2026.12.0-juice+6.0-ririca.0"
+				},
+				{
+					"variant": "kakurega",
+					"change": "rebuilt",
+					"version": "2026.12.0-kakurega.1.45.1-ririca.0"
+				},
+				{
+					"variant": "kinel",
+					"change": "rebuilt",
+					"version": "2026.12.0-kinel.2-ririca.0"
+				},
+				{
+					"variant": "ltn",
+					"change": "rebuilt",
+					"version": "2026.12.1-ltn.29309-ririca.0"
+				},
+				{
+					"variant": "maniakey",
+					"change": "rebuilt",
+					"version": "2026.9.1-MA-ririca.0"
+				},
+				{
+					"variant": "mashiro",
+					"change": "rebuilt",
+					"version": "2026.11.0-mashiro.9-ririca.0"
+				},
+				{
+					"variant": "mewl",
+					"change": "rebuilt",
+					"version": "2026.11.1-mewl.4-ririca.0"
+				},
+				{
+					"variant": "mistems",
+					"change": "rebuilt",
+					"version": "2026.12.0-MISTEMS.127-ririca.0"
+				},
+				{
+					"variant": "mogestudio",
+					"change": "rebuilt",
+					"version": "2026.10.0-mogestudio-v1.0.6-ririca.0"
+				},
+				{
+					"variant": "nala",
+					"change": "rebuilt",
+					"version": "2026.12.0-nala.1-ririca.0"
+				},
+				{
+					"variant": "nicomedkey",
+					"change": "rebuilt",
+					"version": "2026.12.0-nicomedkey-ririca.0"
+				},
+				{
+					"variant": "nijimiss",
+					"change": "rebuilt",
+					"version": "2026.7.0-nijimiss.1-ririca.0"
+				},
+				{
+					"variant": "pie",
+					"change": "rebuilt",
+					"version": "2026.11.1-pie-3.7.3-ririca.0"
+				},
+				{
+					"variant": "shrimpia",
+					"change": "rebuilt",
+					"version": "2026.12.1-sh.1-ririca.0"
+				},
+				{
+					"variant": "signalsky",
+					"change": "rebuilt",
+					"version": "2025-9.0-Fix0-ririca.0"
+				},
+				{
+					"variant": "square",
+					"change": "rebuilt",
+					"version": "2026.11.1-square.0-ririca.0"
+				},
+				{
+					"variant": "sushi",
+					"change": "rebuilt",
+					"version": "2026.11.0-ririca.0+sushi.1.1.2"
+				},
+				{
+					"variant": "taiyme",
+					"change": "rebuilt",
+					"version": "2026.3.2-ririca.0"
+				},
+				{
+					"variant": "tempura",
+					"change": "rebuilt",
+					"version": "2026.12.1-tempura-2.0.33-ririca.0"
+				},
+				{
+					"variant": "type4ny",
+					"change": "rebuilt",
+					"version": "2026.12.1-beta.3-ririca.0"
+				},
+				{
+					"variant": "ug4v",
+					"change": "rebuilt",
+					"version": "2026.12.0-ug4v-ririca.0"
+				},
+				{
+					"variant": "voskey",
+					"change": "rebuilt",
+					"version": "2026.12.0-voskey-ririca.0"
+				},
+				{
+					"variant": "yami",
+					"change": "rebuilt",
+					"version": "2026.11.1-yami-1.9.41-ririca.0"
+				},
+				{
+					"variant": "yodangang",
+					"change": "rebuilt",
+					"version": "4.17.0-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-28",
 			"versions": [
