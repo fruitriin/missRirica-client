@@ -23,7 +23,9 @@
 //   POST /admin/files/missing { keyId, hashes }  … R2 に無い sha256 だけを返す（1 回 200 件まで）
 //   PUT  /admin/files/<keyId>/<sha256>           … ファイル本体を置く
 //   PUT  /admin/parts/<sha256>                   … manifest の断片を置く（本文の sha256 を確かめる）
+//   GET  /admin/parts/<sha256>                   … manifest の断片を返す（差分の配信で、前の版のシェルの断片から素材の項目を引き継ぐ。Plan 0028）
 //   PUT  /admin/releases/<版名>                   … 版を登録する（断片が揃っているか確かめる）
+//   GET  /admin/releases/<版名>                   … 版のメタデータを全部返す（断片の分け方・assets・組み方の版。差分の配信の基準に使う。Plan 0028）
 //   POST /admin/releases/<版名>/promote | withdraw | restore
 //   GET  /admin/releases?native=<ストアの版>        … 版の一覧
 //   GET  /admin/config ・ PUT /admin/config         … 緊急停止・審査中のビルド・beta のビルド・ストアの最新版
@@ -46,11 +48,12 @@ import {
 	releaseVisibleTo,
 	selectManifestParts,
 	selectVariants,
+	summarizeRelease,
 	validateRelease,
 	type DeviceQuery,
 } from './release';
 import { logLine, logPath } from './log';
-import type { Env, Release, UpdaterConfig } from './types';
+import type { Env, Release, ReleaseSummary, UpdaterConfig } from './types';
 
 const CORS_HEADERS = {
 	'Access-Control-Allow-Origin': '*',
@@ -90,9 +93,9 @@ async function loadRelease(env: Env, version: string): Promise<Release | null> {
  * 最大 13 回かかっていた KV 読み出しを 1〜2 回に抑える（未生成の既存 KV は従来方式へフォールバック）。
  * extra（端末の今の版）が範囲の外にあれば、その 1 件だけ追加で読む（取り下げの判定用）
  */
-async function loadReleasesForCheck(env: Env, native: string, extra: string | null = null): Promise<Release[]> {
-	const cached = (await env.UPDATER.get(`recent:${native}`, 'json')) as Release[] | null;
-	let releases: Release[];
+async function loadReleasesForCheck(env: Env, native: string, extra: string | null = null): Promise<ReleaseSummary[]> {
+	const cached = (await env.UPDATER.get(`recent:${native}`, 'json')) as ReleaseSummary[] | null;
+	let releases: ReleaseSummary[];
 	if (Array.isArray(cached)) {
 		releases = cached;
 	} else {
@@ -129,7 +132,7 @@ async function handleCheck(url: URL, env: Env): Promise<Response> {
 	const current = q.get('current') || null;
 	const config = await loadConfig(env);
 	const delivery = decideDelivery(device, config);
-	let releases: Release[];
+	let releases: ReleaseSummary[];
 	if (!delivery.allowed) {
 		// 緊急停止中・審査中のビルドは版一覧を読まず、端末の現在版の取り下げ有無だけを必要時に 1 回読む
 		const cur = current != null ? await loadRelease(env, current) : null;
@@ -349,17 +352,18 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 	}
 	// /check 用の非正規化スナップショット（最新 RECENT_RELEASES 件）を更新する。
 	// 個別キーを毎回読み直すと KV の最終的整合性（最大 60 秒）で古い withdrawn=false 等を焼き戻す恐れがあるため、
-	// 既存の recent:<native> を土台に変更した 1 件だけを差し替える（初回移行時のみ個別キーから構築）
+	// 既存の recent:<native> を土台に変更した 1 件だけを差し替える（初回移行時のみ個別キーから構築）。
+	// 置くのは /check が読む項目だけの要約（summarizeRelease。Plan 0028 項目 1）。古い形の全項目入りの要素もここで要約に直す
 	const existing = await env.UPDATER.get(`recent:${release.native}`, 'json');
-	let recent: Release[];
+	let recent: ReleaseSummary[];
 	if (Array.isArray(existing)) {
-		const byVersion = new Map<string, Release>();
+		const byVersion = new Map<string, ReleaseSummary>();
 		for (const item of existing) {
-			if (item != null && typeof item === 'object' && typeof (item as Release).version === 'string') {
-				byVersion.set((item as Release).version, item as Release);
+			if (item != null && typeof item === 'object' && typeof (item as ReleaseSummary).version === 'string') {
+				byVersion.set((item as ReleaseSummary).version, summarizeRelease(item as ReleaseSummary));
 			}
 		}
-		byVersion.set(release.version, release);
+		byVersion.set(release.version, summarizeRelease(release));
 		recent = [...byVersion.values()]
 			.sort((a, b) => compareVersions(a.version, b.version))
 			.slice(-RECENT_RELEASES);
@@ -368,7 +372,7 @@ async function saveRelease(env: Env, release: Release): Promise<void> {
 		const loaded = await Promise.all(
 			recentVersions.map((v) => (v === release.version ? Promise.resolve(release) : loadRelease(env, v))),
 		);
-		recent = loaded.filter((r): r is Release => r != null);
+		recent = loaded.filter((r): r is Release => r != null).map(summarizeRelease);
 	}
 	await env.UPDATER.put(`recent:${release.native}`, JSON.stringify(recent));
 }
@@ -439,6 +443,19 @@ async function handleAdminInner(request: Request, url: URL, env: Env, parts: str
 		await env.BUCKET.put(`parts/${a}.json`, data, { httpMetadata: { contentType: 'application/json' } });
 		return json(200, { ok: true });
 	}
+	if (kind === 'parts' && request.method === 'GET' && isSha256(a) && b == null) {
+		const object = await env.BUCKET.get(`parts/${a}.json`);
+		if (object == null) return json(404, { error: 'not_found' });
+		return new Response(object.body, { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
+	}
+	if (kind === 'releases' && request.method === 'GET' && a != null && b == null) {
+		const version = safeDecode(a);
+		if (version == null) return json(400, { error: 'bad_request', message: 'invalid version encoding' });
+		if (parseVersion(version) == null) return json(400, { error: 'bad_request', message: 'invalid version' });
+		const release = await loadRelease(env, version);
+		if (release == null) return json(404, { error: 'not_found' });
+		return json(200, { release });
+	}
 	if (kind === 'releases' && request.method === 'PUT' && a != null && b == null) {
 		const version = safeDecode(a);
 		if (version == null) return json(400, { error: 'bad_request', message: 'invalid version encoding' });
@@ -479,6 +496,9 @@ async function handleAdminInner(request: Request, url: URL, env: Env, parts: str
 				keyId: r.keyId,
 				variants: Object.keys(r.variants),
 				shellHash: r.shell.hash ?? null,
+				// 組み方の版と、variant の起動情報を持っているか（差分の配信の基準に使えるか。Plan 0028）
+				buildFormat: r.buildFormat ?? null,
+				hasAssets: Object.keys(r.variants).length > 0 && Object.values(r.variants).every((v) => v.assets != null),
 				variantInfo: Object.fromEntries(Object.entries(r.variants).map(([name, v]) => [name, { version: v.version, part: v.part }])),
 			})),
 		});

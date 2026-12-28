@@ -8,7 +8,9 @@
 // KV（UPDATER）
 //   config                  … 配信の設定（UpdaterConfig）
 //   releases:<ストアの版>    … その版向けに出した版名の一覧（古い順）
-//   release:<版名>           … 版のメタデータ（Release）
+//   release:<版名>           … 版のメタデータ（Release）。variant の起動情報（assets）と組み方の版（buildFormat）も持つ（Plan 0028）
+//   recent:<ストアの版>      … /check 用のスナップショット（最新 RECENT_RELEASES 件の ReleaseSummary）。
+//                             /check が読む項目だけを持ち、断片の分け方・assets は持たない（Plan 0028 項目 1。古い形の全項目入りでも読める）
 
 export interface Env {
 	BUCKET: R2Bucket;
@@ -62,6 +64,22 @@ export interface VariantRef extends PartRef {
 	commonPart?: PartRef;
 	/** 言語ディレクトリごとの断片（キーは ja-JP / en-US / ja-KS 等） */
 	langParts?: Record<string, PartRef>;
+	/**
+	 * variant の起動情報（ririca-assets.json の variants[name] から quirks を除いたもの）。
+	 * 差分の配信（Plan 0028）で、手元に無い variant の ririca-assets.json の項目を前の版から埋めるのに使う。古い版には無い
+	 */
+	assets?: VariantAssets;
+	/** variant の JS に Sentry の Debug ID が入っているか（Plan 0028 項目 4。差分の配信で引き継ぐときの確かめに使う。古い版には無い） */
+	debugIds?: boolean;
+}
+
+/** ririca-assets.json の variants[name]（quirks を除く。quirks は配信のたびに script/variant-rules.json から付け直す） */
+export interface VariantAssets {
+	version: string;
+	clientEntry: string;
+	css: string[];
+	langs: string[];
+	clientAssets?: string[];
 }
 
 /** 端末が variant を選ぶための情報（/check で返す。ririca-assets.json から作る） */
@@ -74,21 +92,30 @@ export interface Catalog {
 	signedRules?: unknown;
 }
 
-export interface Release {
+/** /check が読む項目だけの版の要約（recent:<ストアの版> に置く。Plan 0028 項目 1） */
+export interface ReleaseSummary {
 	/** 版名。<ストアの版>+ota.<n>.<m>（2.0.6 から。Plan 0024）か、古い形の <ストアの版>+ota.<YYYYMMDD>.<連番> */
 	version: string;
 	/** 対応するストアの版（major.minor.patch） */
 	native: string;
 	channel: Channel;
 	withdrawn: boolean;
+	catalog: Catalog;
+}
+
+export interface Release extends ReleaseSummary {
 	publishedAt: string;
+	/**
+	 * 組み方の版（build-shell の variant の展開・書き換えと、ota-publish の断片の作り方の版。script/lib/build-format.mjs）。
+	 * 差分の配信で、前の版の variant を引き継げるかの判定に使う（違えば引き継がない。Plan 0028）。古い版には無い
+	 */
+	buildFormat?: number;
 	/** 暗号化の鍵の名前。'plain' は暗号化なし（開発用） */
 	keyId: string;
 	/** @capgo/capacitor-updater の session_key。暗号化なしなら null */
 	sessionKey: string | null;
 	shell: ShellRef;
 	variants: Record<string, VariantRef>;
-	catalog: Catalog;
 }
 
 export const PLATFORMS: readonly Platform[] = ['ios', 'android'];

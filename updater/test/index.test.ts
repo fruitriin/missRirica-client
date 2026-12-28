@@ -435,3 +435,87 @@ describe('/capgo/updates', () => {
 		expect(await (await call(env, 'POST', '/capgo/updates', {})).json()).toMatchObject({ error: 'no_new_version_available' });
 	});
 });
+
+describe('差分の配信のための版のメタデータ（Plan 0028 項目 1）', () => {
+	const assetsOf = (version: string) => ({ version, clientEntry: 'scripts/entry.js', css: ['assets/a.css'], langs: ['ja-JP', 'en-US'] });
+	const withAssets = {
+		buildFormat: 4,
+		variants: undefined as unknown,
+	};
+	async function publishWithAssets(env: unknown, token: string, version: string, channel = 'production') {
+		const v1 = partText([entry('vite/2026.11.1/loader/boot.js', 'boot-upstream')]);
+		const v2 = partText([entry('vite/mistems/loader/boot.js', 'boot-mistems'), entry('vite/mistems/a.js', 'a')]);
+		withAssets.variants = {
+			'2026.11.1': { part: sha256(v1), files: 1, bytes: 13, version: '2026.11.1-ririca.0', assets: assetsOf('2026.11.1-ririca.0'), debugIds: true },
+			mistems: { part: sha256(v2), files: 2, bytes: 13, version: '2026.12.0-MISTEMS.125-ririca.0', assets: { ...assetsOf('2026.12.0-MISTEMS.125-ririca.0'), clientAssets: ['x.sf2'] } },
+		};
+		return publish(env, token, version, { channel, ...withAssets });
+	}
+
+	it('assets と組み方の版を保存し、GET /admin/releases/<版名> で全部返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		expect((await publishWithAssets(env, adminToken, '2.0.1+ota.1.0')).status).toBe(200);
+		const res = await call(env, 'GET', '/admin/releases/2.0.1%2Bota.1.0', undefined, adminToken);
+		expect(res.status).toBe(200);
+		const { release } = await res.json() as { release: { buildFormat: number, variants: Record<string, { assets: unknown, debugIds?: boolean }> } };
+		expect(release.buildFormat).toBe(4);
+		expect(release.variants['2026.11.1'].assets).toEqual(assetsOf('2026.11.1-ririca.0'));
+		expect(release.variants['2026.11.1'].debugIds).toBe(true);
+		expect(release.variants.mistems.assets).toMatchObject({ clientAssets: ['x.sf2'] });
+		expect((await call(env, 'GET', '/admin/releases/2.0.1%2Bota.9.9', undefined, adminToken)).status).toBe(404);
+		expect((await call(env, 'GET', '/admin/releases/2.0.1%2Bota.1.0')).status).toBe(401);
+		// 一覧には基準に使えるかの印を載せる
+		const { releases } = await (await call(env, 'GET', '/admin/releases?native=2.0.1', undefined, adminToken)).json() as { releases: { buildFormat: number | null, hasAssets: boolean }[] };
+		expect(releases[0]).toMatchObject({ buildFormat: 4, hasAssets: true });
+	});
+
+	it('assets の版が variant の版と食い違う・形が違うものは登録しない', async () => {
+		const { env, adminToken } = fakeEnv();
+		const v1 = partText([entry('vite/2026.11.1/loader/boot.js', 'boot-upstream')]);
+		await call(env, 'PUT', `/admin/parts/${sha256(v1)}`, v1, adminToken);
+		const bad = { '2026.11.1': { part: sha256(v1), files: 1, bytes: 13, version: '2026.11.1-ririca.0', assets: assetsOf('2026.11.1-ririca.1') } };
+		const res = await publish(env, adminToken, '2.0.1+ota.1.0', { variants: bad, catalog: { default: '2026.11.1', variants: { '2026.11.1': '2026.11.1-ririca.0' } } });
+		expect(res.status).toBe(400);
+		const res2 = await publish(env, adminToken, '2.0.1+ota.1.1', { buildFormat: 0 });
+		expect(res2.status).toBe(400);
+	});
+
+	it('GET /admin/parts/<sha256> は置いた断片をそのまま返す', async () => {
+		const { env, adminToken } = fakeEnv();
+		const text = partText([entry('client-assets/sounds/a.mp3', 'snd')]);
+		await call(env, 'PUT', `/admin/parts/${sha256(text)}`, text, adminToken);
+		const res = await call(env, 'GET', `/admin/parts/${sha256(text)}`, undefined, adminToken);
+		expect(res.status).toBe(200);
+		expect(await res.text()).toBe(text);
+		expect((await call(env, 'GET', `/admin/parts/${'e'.repeat(64)}`, undefined, adminToken)).status).toBe(404);
+		expect((await call(env, 'GET', `/admin/parts/${sha256(text)}`)).status).toBe(401);
+	});
+
+	it('recent:<native> には /check が読む項目だけを置き、/check の応答は全項目入りの版と同じ', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publishWithAssets(env, adminToken, '2.0.1+ota.1.0');
+		const recent = (await env.UPDATER.get('recent:2.0.1', 'json')) as Record<string, unknown>[];
+		expect(Object.keys(recent[0]).sort()).toEqual(['catalog', 'channel', 'native', 'version', 'withdrawn']);
+		const slim = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json();
+		// 古い形（全項目入り）の recent:<native> でも同じ応答になる
+		const full = JSON.parse((await env.UPDATER.get('release:2.0.1+ota.1.0'))!);
+		await env.UPDATER.put('recent:2.0.1', JSON.stringify([full]));
+		const legacy = await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json();
+		expect(slim).toEqual(legacy);
+		expect(slim).toMatchObject({ version: '2.0.1+ota.1.0', catalog: { default: '2026.11.1' } });
+	});
+
+	it('古い形の recent:<native> に新しい版を足すと、全部を要約の形に直す', async () => {
+		const { env, adminToken } = fakeEnv();
+		await publish(env, adminToken, '2.0.1+ota.1.0', { channel: 'production' });
+		const full = JSON.parse((await env.UPDATER.get('release:2.0.1+ota.1.0'))!);
+		await env.UPDATER.put('recent:2.0.1', JSON.stringify([full]));
+		await publishWithAssets(env, adminToken, '2.0.1+ota.1.1');
+		const recent = (await env.UPDATER.get('recent:2.0.1', 'json')) as Record<string, unknown>[];
+		expect(recent.map((r) => r.version)).toEqual(['2.0.1+ota.1.0', '2.0.1+ota.1.1']);
+		for (const r of recent) expect(r.variants).toBeUndefined();
+		// 取り下げ・promote も要約に反映する
+		await call(env, 'POST', '/admin/releases/2.0.1%2Bota.1.1/withdraw', undefined, adminToken);
+		expect(await (await call(env, 'GET', '/check?platform=ios&native=2.0.1&build=23')).json()).toMatchObject({ version: '2.0.1+ota.1.0' });
+	});
+});
