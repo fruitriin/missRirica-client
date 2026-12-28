@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.0"
+			"2.0.6+ota.5.1"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -19,6 +19,10 @@
 			"2026.12.0": {
 				"version": "2026.12.0-ririca.0",
 				"part": "a21971c0f82ec06f2ad5daf1f056130085d43204d4da7e9446a323b2293f8222"
+			},
+			"2026.12.1": {
+				"version": "2026.12.1-ririca.0",
+				"part": "100132aa502eb76e70637fd5ef75eb4b6a181496f20789164513cc5bae80c62f"
 			},
 			"2026.3.2": {
 				"version": "2026.3.2-ririca.0",
@@ -149,8 +153,8 @@
 				"part": "aedb4c511f9281bf9b93b4b26602169ad543e1677957b9a901c6b7a408d7c9d0"
 			},
 			"shrimpia": {
-				"version": "2026.12.0-sh.1-ririca.0",
-				"part": "bf966254fb02b36f332a51fb32b76d2e9065463a6e8e9011ecd78ed0df1a314e"
+				"version": "2026.12.1-sh.1-ririca.0",
+				"part": "032a53c6027224558cb25442bd23c8ab36735f1aa24d1f13a16225a5640821f2"
 			},
 			"signalsky": {
 				"version": "2025-9.0-Fix0-ririca.0",
@@ -169,8 +173,8 @@
 				"part": "812f701c53b8781412252a0ff3fe283fc1ee602a183b50518cd8d272944b916e"
 			},
 			"tempura": {
-				"version": "2026.12.0-tempura-2.0.32-ririca.0",
-				"part": "cefcba2d4c6bad189f547bff11c19c8f922a8b877a4efc5603f8a04e7a0595cf"
+				"version": "2026.12.1-tempura-2.0.33-ririca.0",
+				"part": "2e18d20c886d7be4ac00c69c7609a59d8b3c68d2eff411bad8d8fa5774597f6c"
 			},
 			"type4ny": {
 				"version": "2026.12.1-beta.3-ririca.0",
@@ -195,6 +199,31 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-28",
+			"versions": [
+				"2.0.6+ota.5.1"
+			],
+			"changes": [
+				{
+					"variant": "2026.12.1",
+					"change": "added",
+					"to": "2026.12.1-ririca.0"
+				},
+				{
+					"variant": "shrimpia",
+					"change": "updated",
+					"from": "2026.12.0-sh.1-ririca.0",
+					"to": "2026.12.1-sh.1-ririca.0"
+				},
+				{
+					"variant": "tempura",
+					"change": "updated",
+					"from": "2026.12.0-tempura-2.0.32-ririca.0",
+					"to": "2026.12.1-tempura-2.0.33-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-26",
 			"versions": [
