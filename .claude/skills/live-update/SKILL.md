@@ -71,7 +71,29 @@ CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切�
      版ごとに番号が決まる（シェルの指紋は同じでも、直前の release がストアの版ごとに違うため）
   2. TestFlight / App Distribution の端末で確かめる（beta のビルドは `config --beta ios:<ビルド番号>` で登録する）
   3. `node script/ota-publish.mjs promote <版名> --remote` で production にも出す
-  4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）
+  4. Sentry のソースマップ: publish が表示する `upload-sourcemaps.mjs --release missririca@<版名>` を実行する（`publish --sentry` でも送れる）。
+     variant の JS が Debug ID を持てば（Plan 0028 から、variant のビルドが入れる）Debug ID で突き合わせて上げ、持たなければ今までどおり release と URL で上げる
+- **差分の配信**（Plan 0028。2026-12-28 実装）: 手元に全 variant が無くても、変わった variant だけを手元から組んで配る。
+  `node script/ota-publish.mjs publish --remote --native <版> --reuse-previous --only <a,b> [--promote] [--sentry]`
+  - `--only` の variant だけを手元の `frontends/` から組み、ほかの variant は**基準の版**の断片・断片の分け方・version・起動情報（assets）をそのまま写す。
+    シェルの素材（client-assets・twemoji・fluent-emoji）も基準の版のシェルの断片から引き継ぐので、`frontends/client-assets` が無くてもよい
+  - `--only` は必須（手元の古い variant で本番を巻き戻さないため）。手元の version が基準の版より古ければ止まる（わざと戻すときは `--allow-downgrade`）。
+    variant を外すときは `--drop <a,b>`
+  - 基準の版: `--promote` のときは取り下げていない最新の production。それより新しい未取り下げの beta があれば止まるので、`--base <版名>` で選ぶ
+    （beta 専用の variant が production に漏れないため）。`--promote` なしは beta を含む最新の版
+  - 次のときは止まり、全量の配信（`--reuse-previous` なし）を求める: 鍵・セッションの鍵が違う、組み方の版（`script/lib/build-format.mjs` の `BUILD_FORMAT`）が違う、
+    基準の版に起動情報（assets）が無い（Plan 0028 より前に配った版）、取り下げ済み、素材の download_url の向き先が今の送り先と違う（本番と `--local` の取り違え）
+  - `--sentry` は `--only` の variant のマップだけを上げる。引き継ぐ variant に Debug ID が無い（`debugIds` が付いていない）と止まる
+  - ストアの版ごとに基準の版を選び、`.ota/staging/` を作り直す
+  - **組み方の版を上げたとき**（build-shell・ota-publish の組み立ての規則を変えたとき）は `BUILD_FORMAT` を上げる。上げたあとの最初の配信は全量になる
+  - 全量の配信でも、版のメタデータに起動情報（assets）・`debugIds`・`buildFormat` を載せる。これが次の差分の配信の種になる
+  - variant-watch は `script/variant-watch/settings.json` の `publishMode` が `partial` のときだけ差分で配る（既定は `full`）
+  - 手元の `frontends/` は差分の配信ではキャッシュの扱いになる。減らすときは `node script/prune-frontends.mjs`（既定は表示だけ。`--apply` で `frontends.bak/` へ移す）
+- **Sentry の Debug ID**（Plan 0028 項目 4）: variant のビルド（`collect-sourcemaps-step.fish`）が、言語別のマップを取り出した直後に
+  `script/inject-debug-ids.mjs` で JS の末尾に Debug ID の snippet と `//# debugId=` を足す（ID は JS とマップの中身から決まるので、作り直しても中身が同じなら変わらない。
+  末尾に足すので、build-shell の `/vite/<flavor>/` の書き換えとマップの列のずれの補正に干渉しない）。
+  既存の `frontends/` に後から入れるときは `node script/inject-debug-ids.mjs --all frontends --frontends-in-place`（variant-watch の鍵を取ってから）。
+  入れると variant のファイルの中身が変わるので、端末は使っている variant を一度取り直す
 - **審査中のビルドに配らない**: 審査に出したら `config --hold ios:<ビルド番号> --remote`、通ったら `--unhold`
 - **ロールバック**: シェルは variant の画面が描かれた（`#misskey_app` に中身ができた）とき、または Riricaメニューを出したときに
   `notifyAppReady()` を呼ぶ。呼べないまま appReadyTimeout（20 秒）が過ぎると前の版へ戻り、端末はその版を取り直さない。

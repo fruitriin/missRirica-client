@@ -1,10 +1,8 @@
 # Plan 0028: 手元に全 variant が無くても、変わった variant だけで OTA を配る
 
-## 実装状況: 未着手
+## 実装状況: 実装済み・本番未投入（2026-12-28。updater のデプロイ・Debug ID を入れた全量の配信・差分の配信の本番の確かめが残る）
 
-owner_feedback: 待ち
-feedback_ask: Sentry のソースマップを Debug ID の方式に切り替えるか（切り替えると全 variant のファイルが一度だけ変わり、端末は取り直しになる）
-feedback_since: 2026-12-21
+owner_feedback: 済み（2026-12-28、要オーナー確認 3 点とも推奨どおり）
 
 > 出典: オーナーの指示（2026-12-21）「クラウドビルドするにせよしないにせよ、手元に全部揃ってなくても variant 1 種類ずつ追加・更新できる仕組みは
 > 実現するとデプロイの速度も上がって便利そうだから差分配信 Plan 起こして」。
@@ -172,18 +170,50 @@ manifest の断片をそのまま参照します。これで次の 3 つが得�
 
 レビュー（2026-12-28、Antigravity）の所見も 3 点とも推奨どおりだった。
 
+**回答（2026-12-28、オーナー）: 3 点とも推奨どおり。**
+1. Debug ID の方式に切り替える（後付けの移行ができることは下の「項目 4 の調査の結論」で確かめた）
+2. variant-watch は差分、手で出すときは `--reuse-previous --only` を付けたときだけ差分。ただし variant-watch の既定は、
+   Debug ID を入れた全量の配信が済むまで全量のままにする（`script/variant-watch/settings.json` の `publishMode` を `partial` にすると切り替わる）
+3. 組み方の版・鍵が変わったときはスクリプトが全量を求める。それ以外は全量を強制しない
+
+## 項目 4 の調査の結論（2026-12-28）
+
+- **入れる位置**: variant のビルドで、`collect-frontend-sourcemaps`（言語別のバンドルとマップを作る段）の直後に、言語別の JS の**末尾**へ snippet と
+  `//# debugId=<id>` を足し、マップに `debug_id`・`debugId` を入れる（`script/lib/debug-ids.mjs`・`script/inject-debug-ids.mjs`）。
+  末尾に足すので既存の行・列は動かず、マップの mappings も変えない。snippet は `/vite/` を含まないので、build-shell の `/vite/<flavor>/` の書き換えと
+  マップの列のずれの補正にも当たらない。frontends/ のコピー（2026.11.1・io、計 2697 本）で build-shell を通したあと、
+  sourcemaps の JS とマップの Debug ID が全数一致し、www の JS と sourcemaps の JS が全数同じ中身で、元の build-shell の出力の先頭がそのまま残っていた
+  （mappings も末尾の `;` を除いて全数一致）
+- **ID の決め方**: `sha256(JS + "\0" + マップ)` から作る UUID v4 の形（sentry CLI 0.51 の `sourcemap inject` と同じ作り方）。
+  同じ variant に 2 回入れても、別のコピーに入れても、同じ ID・同じファイルになることを確かめた
+- **sentry CLI との関係**: `npx sentry sourcemap inject --dry-run` に入れたあとの io（1342 本）を渡すと、全数を「入っている」と判定し（modified 0・skipped 1342）、
+  ID も入れたものと一致した。そのため `upload-sourcemaps.mjs` は、variant の JS がすべて Debug ID を持つときだけ `--no-rewrite` を外して上げる
+  （CLI は既存の ID をそのまま使い、ファイルを書き換えない）。release と URL も付けるので、Debug ID を持たない古い端末の版でもこれまでどおり読める
+- **統合の順序**: 変える必要はない。`@sentry/core` 10.76 の `prepareEvent` は、event processor（rewriteFrames を含む）より前に元のファイル名で
+  `frame.debug_id` を付け、processor のあとで書き換え後のファイル名を `code_file` にして `debug_meta.images` を作る。
+  `prepareEvent` に `_sentryDebugIds` と rewriteFrames 相当の processor を渡して、書き換え後の `app:///vite/io/...` に Debug ID が付くことを確かめた
+- **移行**: 48 本をビルドし直さなくてよい。`node script/inject-debug-ids.mjs --all frontends --frontends-in-place` で既存の frontends/ に入れられる
+  （2 本で約 2 秒）。入れると variant のファイルの中身が変わるので、端末は使っている variant を一度取り直す。本体の frontends/ にはまだ入れていない
+
+## 本番に出すときの順序
+
+1. updater をデプロイする（`cd updater && npm run deploy`）。新しい ota-publish は、古い updater（一覧に `hasAssets` が無い・`GET /admin/releases/<版名>` が 404）を検出すると止まる
+2. variant-watch の鍵を取り、`node script/inject-debug-ids.mjs --all frontends --frontends-in-place` で既存の frontends/ に Debug ID を入れる
+3. 全量の配信を 1 回行い、差分の配信の種を作る（`publish --remote --native <版> --promote --sentry`。Sentry には全 variant のマップを Debug ID で上げる）
+4. 以後、手で出すときは `--reuse-previous --only <a,b>`。variant-watch は `script/variant-watch/settings.json` の `publishMode` を `partial` にすると差分になる
+
 ## 完了条件
 
-- [ ] updater が版のメタデータに `assets` と組み方の版を保存し、`GET /admin/releases/<版名>` で返す（vitest）
-- [ ] updater の `GET /admin/parts/<sha256>` と、`recent:<native>` に `/check` が読む項目だけを残す軽量化（vitest。`/check` の応答が変わらないこと）
-- [ ] 基準の版の選び方（`--promote` は最新の production、より新しい beta があれば止める）と、`--only` の必須・version が古いときの停止（テスト）
-- [ ] `build-shell --reuse-from` で、手元に無い variant を前の版の情報で埋めた www を組める
-- [ ] 全量と差分の `--dry-run` で、引き継いだ variant の断片・assets とシェルの断片の項目の一覧が一致する（テストで確かめる）
-- [ ] 鍵・組み方の版が違う、または取り下げ済みの基準では、差分の配信が止まる（テスト）
+- [x] updater が版のメタデータに `assets` と組み方の版を保存し、`GET /admin/releases/<版名>` で返す（vitest）
+- [x] updater の `GET /admin/parts/<sha256>` と、`recent:<native>` に `/check` が読む項目だけを残す軽量化（vitest。`/check` の応答が変わらないこと）
+- [x] 基準の版の選び方（`--promote` は最新の production、より新しい beta があれば止める）と、`--only` の必須・version が古いときの停止（テスト）
+- [x] `build-shell --reuse-from` で、手元に無い variant を前の版の情報で埋めた www を組める（`test/script/ota-publish-partial.test.mjs` と、手元の wrangler dev への配信）
+- [x] 全量と差分の `--dry-run` で、引き継いだ variant の断片・assets とシェルの断片の項目の一覧が一致する（テストで確かめる）
+- [x] 鍵・組み方の版が違う、または取り下げ済みの基準では、差分の配信が止まる（テスト。`test/script/ota-publish-partial.test.mjs` で ota-publish を通して確かめた）
 - [ ] 本番で、`frontends/` に同梱の 3 本と更新する 1 本だけがある状態から variant 1 本を差分で配り、`/check` と実機で確かめた <!-- human-judgment -->
 - [ ] Sentry で、引き継いだ variant と更新した variant の両方のスタックが元のファイルと行で読める
-- [ ] variant-watch が差分で配信する
-- [ ] `CLAUDE.repo.md` のライブアップデートの節を更新した
+- [ ] variant-watch が差分で配信する（コードと引数の単体テストまで。既定は全量のままで、本番の実行では未確認）
+- [x] `CLAUDE.repo.md` のライブアップデートの節を更新した
 
 ## レビューの反映（2026-12-28）
 
