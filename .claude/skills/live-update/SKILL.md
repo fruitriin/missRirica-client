@@ -91,7 +91,7 @@ CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切�
   - `--sentry` は `--only` の variant のマップだけを上げる。ソースマップを作らない variant（calckey 系の cluckey）は `--only` に挙げても上げずに通る（0 本なら upload-sourcemaps.mjs を呼ばない）。
     引き継ぐ variant に Debug ID が無い（`debugIds` が true でない）と止まる。**`--only` の手元の variant も**、`frontends/<flavor>/debug-ids.json` の件数がマップの件数と違えば止まる
     （注入に失敗した variant を `debugIds: false` のまま登録すると、次の差分の配信で初めて止まるため）。
-    ソースマップを作らない variant（`debugIds: 'no-maps'`）は止めない。`--require-debug-ids` を付けると `--sentry` なしの `--dry-run` でも同じ確かめをする。
+    ソースマップを作らない variant（`debugIds: 'no-maps'`。`script/flavors.json` の `kind: calckey` に限る。ほかの variant で `_sourcemaps_` が無いのは取り出しの失敗として false にする）は止めない。`--require-debug-ids` を付けると `--sentry` なしの `--dry-run` でも同じ確かめをする。
     全量の配信の `--sentry` は、Debug ID の欠けた variant があっても止めずに警告する（この版は release + URL で読めるので）
   - `--promote` で最新の production より古い版を `--base` にしたとき、引き継ぐ variant が戻る・消えるなら止まる（わざとなら `--allow-downgrade`・`--drop`）
   - 人の判断が要る止め方（基準の版が決まらない・全量を求める・Debug ID が無い・variant が戻る）は終了コード 3。variant-watch は配信待ちにする

@@ -265,6 +265,16 @@ describe('全量と差分の --dry-run（偽の管理 API）', () => {
 		const refreshedEmoji = emojiOf(refreshed.shellPart);
 		assert.equal(refreshedEmoji.length, 2);
 		for (const e of refreshedEmoji) assert.notEqual(e.file_hash, emojiOf(full1.shellPart).find((b) => b.file_name === e.file_name).file_hash, `${e.file_name} は手元の中身`);
+		// 手元に絵文字が無いのに --refresh-emoji なら止める（黙って基準の版の古い絵文字を配らない）
+		const noEmojiDir = join(work, 'no-emoji');
+		writeVariant(noEmojiDir, 'io', '2026.7.0-mhq.5-ririca.0', 'io-new');
+		const noEmoji = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', '--refresh-emoji'], { frontends: noEmojiDir, otaDir: join(work, 'ota3g') });
+		assert.notEqual(noEmoji.code, 0);
+		assert.match(noEmoji.out, /--refresh-emoji ですが、絵文字の素材がありません/);
+		// テスト用の環境変数（publish() が付ける）が残ったまま本番（--remote）には配らない。サーバーに触る前に止まる
+		const remote = await publish(['--remote', '--promote', '--reuse-previous', '--only', 'io'], { frontends: partialDir(), otaDir: join(work, 'ota3r') });
+		assert.notEqual(remote.code, 0);
+		assert.match(remote.out, /テスト用の環境変数 RIRICA_VARIANT_CHANGELOG・RIRICA_SOURCEMAP_UPLOAD_DRY_RUN/);
 		const refreshFull = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--refresh-emoji'], { frontends: full2Dir, otaDir: join(work, 'ota3f') });
 		assert.notEqual(refreshFull.code, 0);
 		assert.match(refreshFull.out, /--refresh-emoji は --reuse-previous と一緒に/);
@@ -286,6 +296,13 @@ describe('全量と差分の --dry-run（偽の管理 API）', () => {
 		assert.equal(dropOnly.code, 0, dropOnly.out);
 		assert.deepEqual(Object.keys(dropOnly.release.variants), ['2026.11.1', 'mistems']);
 		assert.deepEqual(dropOnly.release.variants.mistems, full1.release.variants.mistems);
+		// --only none は手元の client-assets のキャッシュを混ぜない（基準の版の項目だけ）
+		const staleDir = join(work, 'none-stale');
+		writeClientAssets(staleDir);
+		writeFileSync(join(staleDir, 'client-assets', 'sounds', 'stale.mp3'), 'old');
+		const stale = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'none'], { frontends: staleDir, otaDir: join(work, 'ota3s') });
+		assert.equal(stale.code, 0, stale.out);
+		assert.deepEqual(JSON.parse(stale.shellPart).filter((e) => e.file_name.startsWith('client-assets/')), JSON.parse(full1.shellPart).filter((e) => e.file_name.startsWith('client-assets/')));
 		const noneMixed = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'none,io'], { frontends: partialDir(), otaDir: join(work, 'ota3m') });
 		assert.notEqual(noneMixed.code, 0);
 		assert.match(noneMixed.out, /--only none とほかの variant は一緒に挙げられません/);
@@ -308,6 +325,19 @@ describe('全量と差分の --dry-run（偽の管理 API）', () => {
 		const localNoMaps = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'cluckey', '--require-debug-ids'], { frontends: localNoMapsDir, otaDir: join(work, 'ota3j') });
 		assert.equal(localNoMaps.code, 0, localNoMaps.out);
 		assert.equal(localNoMaps.release.variants.cluckey.debugIds, 'no-maps');
+		// マップを作らない kind（script/flavors.json の calckey）でない variant にマップが無いのは取り出しの失敗なので止める
+		const lostMapsDir = join(work, 'lost-maps');
+		writeVariant(lostMapsDir, 'io', '2026.7.0-mhq.5-ririca.0', 'io-new', { maps: false });
+		const lostMaps = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', '--require-debug-ids'], { frontends: lostMapsDir, otaDir: join(work, 'ota3l') });
+		assert.equal(lostMaps.code, 3, lostMaps.out);
+		assert.match(lostMaps.out, /Debug ID がありません.*: io/);
+		// 件数が合わない（一部の JS に Debug ID が無い）ときも止める。--sentry でも同じ
+		const partialIdsDir = join(work, 'partial-ids');
+		writeVariant(partialIdsDir, 'io', '2026.7.0-mhq.5-ririca.0', 'io-new');
+		writeFileSync(join(partialIdsDir, 'io', '_sourcemaps_', 'ja-JP', 'd.js.map'), JSON.stringify({ version: 3, sources: [], names: [], mappings: '' }));
+		const partialIds = await publish(['--server', url, '--version', '2.0.6+ota.5.1', '--promote', '--reuse-previous', '--only', 'io', '--sentry'], { frontends: partialIdsDir, otaDir: join(work, 'ota3p') });
+		assert.equal(partialIds.code, 3, partialIds.out);
+		assert.match(partialIds.out, /Debug ID がありません.*: io/);
 		// 全量の配信の --sentry は止めずに警告する（この版は release + URL で読めるが、次の差分の配信で止まる）
 		const fullNoIdsDir = join(work, 'full-no-ids');
 		cpSync(full2Dir, fullNoIdsDir, { recursive: true });

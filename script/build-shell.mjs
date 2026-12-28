@@ -433,6 +433,11 @@ if (skipEmoji) {
 		}
 		nextOutState.emojiStamp = emojiStamp;
 	} else {
+		// --refresh-emoji は新しい絵文字を入れるための指定なので、手元に無ければ止める（黙って基準の版の古い絵文字を配らない）
+		if (cli['refresh-emoji']) {
+			console.error(`--refresh-emoji ですが、絵文字の素材がありません（${emojiCache} と ${emojiSrc}）`);
+			process.exit(1);
+		}
 		rmSync(join(wwwDir, 'twemoji'), { recursive: true, force: true });
 		rmSync(join(wwwDir, 'fluent-emoji'), { recursive: true, force: true });
 		console.warn('  emoji-assets が見つかりません（絵文字は launcher.js の救済でインスタンスから取得します）');
@@ -445,8 +450,12 @@ if (skipEmoji) {
 // バブルゲームの drawImage が失敗していた。接続先の /client-assets/ には CORS の許可が無いので fetch では取れない。
 // fork が足した素材（io の sounds/flush.mp3 など）も拾えるよう、全 variant の ririca-main-<flavor> の
 // packages/frontend/assets を既定 variant → ほかの順に重ねる（先に入れたファイルは上書きしない）。
-// submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ
-{
+// submodule が無い・ブランチが無いときに備え、frontends/client-assets/ にキャッシュを持つ。
+// --no-local-variants のときは置かない（手元の variant が無いので、ota-publish が基準の版の項目だけを使う。古いキャッシュの名前を混ぜない）
+if (noLocalVariants) {
+	rmSync(join(wwwDir, 'client-assets'), { recursive: true, force: true });
+	console.log('  client-assets: 置かない（--no-local-variants。基準の版の項目を引き継ぐ）');
+} else {
 	const assetsCache = join(frontendsDir, 'client-assets');
 	const assetsCacheStampPath = join(assetsCache, '.stamp');
 	const misskeyDir = misskeyRoot;

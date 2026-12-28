@@ -262,6 +262,13 @@ Antigravity の計画レビュー（Critical・High 4 件、Medium 4 件）を�
 | Medium: 差分の配信でも毎回 twemoji/・fluent-emoji/（約 43MB）をコピーしてハッシュを取る | build-shell は `--reuse-from` のとき既定で絵文字を置かず、ota-publish は基準の版のシェルの断片の項目をそのまま引き継ぐ。新しくするときだけ `--refresh-emoji`（今までどおり手元から入れ、同じ名前は手元を使う）。全量の配信は変えない |
 | Medium: `--only` の手元の variant 自身の Debug ID が欠けていても通り、翌日の差分の配信で初めて止まる | `--sentry`・`--require-debug-ids` のとき、www を組む前に手元の `frontends/<flavor>/debug-ids.json` の件数とマップの件数を比べ、false なら終了コード 3 で止める（`'no-maps'` は通す）。全量の配信の `--sentry` は止めずに警告する（全 variant のマップを今回の release の名前で上げるので、その版のスタックは読めるため） |
 
+直したあとの addf-code-review-agent のレビュー（Critical・High なし）で、次も合わせて直した: `'no-maps'` は `script/flavors.json` の `kind: calckey` に限る
+（ほかの variant で `_sourcemaps_` が無いのは取り出しの失敗なので false）、`--only none` のときは手元の client-assets のキャッシュを混ぜない、
+手元に絵文字が無いのに `--refresh-emoji` なら止める、合わせた結果に `twemoji/` が無ければ警告する、`--sentry` なしの案内のコマンドからマップの無い variant を外す、
+テスト用の環境変数（`RIRICA_VARIANT_CHANGELOG`・`RIRICA_SOURCEMAP_UPLOAD_DRY_RUN`）が残ったままの `--remote` を止める。
+残したもの: variant-watch は `--refresh-emoji` を付けないので、emoji-assets の版が上がっても定時の配信では絵文字が新しくならない（新しくするときは手で `--refresh-emoji` か全量で配る。版の記録・自動の検知は入れていない）。
+Debug ID の欠けで終了コード 3 になったときの variant-watch の halt の文は「全量か基準の版を選ぶ」のままで、作り直しの案内になっていない
+
 ## AI 実装時間見積もり
 
 3〜4 セッション（Sentry の方式の調査と、レビューで足した updater の軽量化・基準の版の規則を含む。Debug ID に切り替える場合は、variant の作り直しの時間が別にかかる）

@@ -425,15 +425,20 @@ function countMapFiles(dir) {
 	return n;
 }
 
+// ソースマップを作らない variant（script/flavors.json の kind: calckey。Calckey の道具で作るので _sourcemaps_ ができない）
+const noMapsFlavors = new Set((JSON.parse(readFileSync(join(repoRoot, 'script', 'flavors.json'), 'utf-8')).flavors ?? [])
+	.filter((f) => f?.kind === 'calckey').map((f) => f.flavor));
+
 /**
  * 手元の frontends/<flavor>/ だけで見た Debug ID の有無（www を組む前に確かめるため、www の中の件数は見ない。Plan 0028 項目 4）。
- * - ソースマップを作らない variant（frontends/<flavor>/_sourcemaps_ が無い。calckey 系）は 'no-maps'
+ * - ソースマップを作らない variant（script/flavors.json の kind: calckey）で _sourcemaps_ が無ければ 'no-maps'。
+ *   ほかの variant で _sourcemaps_ が無いのは取り出しの失敗（tsx が無い・FRONTEND_SOURCEMAP が効いていない）なので false
  * - マップのある JS がすべて Debug ID を持つ（inject-debug-ids の一覧 debug-ids.json の数がマップの数と同じ）ときだけ true。
  *   注入が途中で失敗した variant を true にしない（collect-sourcemaps-step.fish は注入に失敗してもビルドを続ける）
  */
 function localDebugIdsState(name) {
 	const mapsDir = join(frontendsDir, name, '_sourcemaps_');
-	if (!existsSync(mapsDir)) return 'no-maps';
+	if (!existsSync(mapsDir)) return noMapsFlavors.has(name) ? 'no-maps' : false;
 	const listPath = join(frontendsDir, name, 'debug-ids.json');
 	if (!existsSync(listPath)) return false;
 	return Object.keys(JSON.parse(readFileSync(listPath, 'utf-8'))).length === countMapFiles(mapsDir);
@@ -648,6 +653,10 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		const fromBase = merged.entries.filter((e) => e.inherited === true).length;
 		const fromLocal = merged.entries.filter((e) => e.inherited !== true && /^(client-assets|twemoji|fluent-emoji)\//.test(e.file_name)).length;
 		console.log(`  シェルの素材: 基準の版から ${fromBase} 件、手元から ${fromLocal} 件`);
+		// 絵文字は基準の版から引き継ぐだけなので、基準の版に無ければこの版にも無い（端末は launcher.js の救済で接続先から取る）
+		if (!merged.entries.some((e) => e.file_name.startsWith('twemoji/'))) {
+			console.warn(`警告: 組んだ版に絵文字（twemoji/）がありません（基準の版 ${partial.base.version} にも無い）。絵文字を入れるときは --refresh-emoji を付けてください`);
+		}
 	}
 	// 素材（効果音・バブルゲームなど）が入っていない版は配らない。シェルの指紋は client-assets を除くので、欠けても版名では気付けない
 	// （差分の配信では、基準の版から引き継いだ項目と合わせたあとで確かめる）
@@ -872,8 +881,14 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	} else if (partial?.noLocal === true) {
 		console.log('Sentry: 手元から取った variant が無いので、上げるソースマップはありません');
 	} else {
-		const sentryOnly = partial != null ? ` ${partial.only.join(' ')}` : '';
-		console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${partial != null ? ` --variants ${partial.only.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
+		// 差分の配信では、ソースマップを作らない variant を upload-sourcemaps.mjs の引数に挙げない（挙げると終了コード 1 になる）
+		const uploadable = partial != null ? partial.only.filter((name) => localDebugIdsState(name) !== 'no-maps') : null;
+		if (uploadable != null && uploadable.length === 0) {
+			console.log(`Sentry: 手元から取った variant（${partial.only.join('・')}）はソースマップを作らないので、上げるものはありません`);
+		} else {
+			const sentryOnly = uploadable != null ? ` ${uploadable.join(' ')}` : '';
+			console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${partial != null ? ` --variants ${partial.only.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
+		}
 	}
 }
 
@@ -902,6 +917,11 @@ async function publish() {
 		reuse = { only, drop, noLocal };
 	} else if (only.length > 0 || noLocal || value('--base') != null || flag('--allow-downgrade') || flag('--require-debug-ids') || flag('--refresh-emoji')) {
 		fail('--only・--base・--allow-downgrade・--require-debug-ids・--refresh-emoji は --reuse-previous と一緒に使ってください（全量の配信は絵文字も毎回手元から組みます）');
+	}
+	// テスト用の環境変数が残ったまま本番に配ると、更新ログがリポジトリの外に書かれ、Sentry には何も上げずに成功してしまう
+	if (flag('--remote')) {
+		const testEnv = ['RIRICA_VARIANT_CHANGELOG', 'RIRICA_SOURCEMAP_UPLOAD_DRY_RUN'].filter((name) => process.env[name] != null && process.env[name] !== '');
+		if (testEnv.length > 0) fail(`テスト用の環境変数 ${testEnv.join('・')} が設定されています。本番（--remote）に配る前に外してください`);
 	}
 	const keys = loadKeys();
 
