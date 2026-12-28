@@ -21,27 +21,29 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
  * - promote（production に出す。variant-watch はこれ）: 取り下げていない最新の production の版。
  *   それより新しい、取り下げていない beta の版があれば止める（未昇格の beta にだけ入っている variant が production に漏れるため）
  * - それ以外（beta に出す）: 取り下げていない最新の版（beta を含む）
- * @returns {{ version: string } | { error: string }}
+ * 止めるときの code: 'no-base'（基準にできる版が無い。全量で配る）・'newer-beta'（--base で選ぶ）・'base-not-found'・'base-withdrawn'（--base の誤り）
+ * @returns {{ version: string } | { error: string, code: 'no-base' | 'newer-beta' | 'base-not-found' | 'base-withdrawn' }}
  */
 export function chooseBaseRelease(releases, { promote, baseVersion = null }) {
 	if (baseVersion != null) {
 		const hit = releases.find((r) => r.version === baseVersion);
-		if (hit == null) return { error: `基準の版 ${baseVersion} が更新サーバーにありません` };
-		if (hit.withdrawn) return { error: `基準の版 ${baseVersion} は取り下げ済みです` };
+		if (hit == null) return { error: `基準の版 ${baseVersion} が更新サーバーにありません`, code: 'base-not-found' };
+		if (hit.withdrawn) return { error: `基準の版 ${baseVersion} は取り下げ済みです`, code: 'base-withdrawn' };
 		return { version: hit.version };
 	}
 	const live = releases.filter((r) => !r.withdrawn).sort((a, b) => compareOtaVersions(a.version, b.version));
 	if (!promote) {
 		const latest = live.at(-1);
-		return latest == null ? { error: '基準にできる版（取り下げていない版）がありません。全量で配ってください' } : { version: latest.version };
+		return latest == null ? { error: '基準にできる版（取り下げていない版）がありません。全量で配ってください', code: 'no-base' } : { version: latest.version };
 	}
 	const production = live.filter((r) => r.channel === 'production').at(-1);
-	if (production == null) return { error: '基準にできる production の版がありません。全量で配ってください' };
+	if (production == null) return { error: '基準にできる production の版がありません。全量で配ってください', code: 'no-base' };
 	const newerBeta = live.filter((r) => r.channel !== 'production' && compareOtaVersions(r.version, production.version) > 0);
 	if (newerBeta.length > 0) {
 		return {
 			error: `最新の production の版 ${production.version} より新しい beta の版（${newerBeta.map((r) => r.version).join('・')}）があります。`
 				+ 'どちらを土台にするかを --base <版名> で指定してください（beta を土台にすると、その beta にだけ入っている variant も production に出ます）',
+			code: 'newer-beta',
 		};
 	}
 	return { version: production.version };
@@ -155,6 +157,22 @@ export function parseOnlyList(list) {
 }
 
 /**
+ * --only の variant のうち、手元の版が基準の版より古いもの（比べられないものは含めない）
+ * @param {{ base: object, only: string[], localVersions: Record<string, string> }} input
+ * @returns {{ name: string, prev: string, next: string }[]}
+ */
+export function downgradedVariants({ base, only, localVersions }) {
+	const out = [];
+	for (const name of only) {
+		const prev = base.variants?.[name]?.version;
+		const next = localVersions[name];
+		if (prev == null || next == null) continue;
+		if (compareVariantVersions(next, prev) < 0) out.push({ name, prev, next });
+	}
+	return out;
+}
+
+/**
  * どの variant を手元から取り、どれを引き継ぎ、どれを外すかを決める。
  * @param {{ base: object, only: string[], drop: string[], localVersions: Record<string, string>, allowDowngrade?: boolean, noLocal?: boolean }} input
  *   localVersions は手元の frontends/<flavor>/meta.json の version（--only に挙げたもの）。
@@ -173,11 +191,8 @@ export function planPartial({ base, only, drop, localVersions, allowDowngrade = 
 	for (const name of drop) {
 		if (!baseNames.includes(name)) errors.push(`--drop の ${name} は基準の版 ${base.version} にありません`);
 	}
-	for (const name of only) {
-		const prev = base.variants?.[name]?.version;
-		const next = localVersions[name];
-		if (prev == null || next == null) continue;
-		if (compareVariantVersions(next, prev) < 0 && !allowDowngrade) {
+	if (!allowDowngrade) {
+		for (const { name, prev, next } of downgradedVariants({ base, only, localVersions })) {
 			errors.push(`${name} の手元の版 ${next} が基準の版の ${prev} より古い（巻き戻すときは --allow-downgrade）`);
 		}
 	}

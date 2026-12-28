@@ -1,7 +1,7 @@
 // variant-watch の段の中身（Plan 0010 項目 1〜6）。段の順番と再開は state.mjs、入口は ../run.mjs。
 // どの段も state を受け取って新しい state を返す。外に出る操作（fork への push・2.0 への push・OTA・Sentry の解決・Slack）は
 // dryRun のときは行わない
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyServer, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
 import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag } from './data-ops.mjs';
@@ -16,6 +16,7 @@ import { snapshotSource, tarballSnapshot, treeSnapshot } from './snapshot.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
 import { EXIT_NEEDS_DECISION, publishArgs, readSettings } from './publish-mode.mjs';
+import { DECISION_KINDS, parseDecisions } from '../../lib/ota-decision.mjs';
 import { base20, cleanMisskey, mainMisskey, makeView, resetWorktree, stagingDir, swapIntoFrontends, viewDir } from './workspace.mjs';
 import { sameServerVersion } from '../../../src/shell/variant-select.js';
 import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
@@ -787,11 +788,99 @@ async function productionHas(state, native, version) {
 }
 
 /**
+ * ota-publish が配信の判断（終了コード 3）で止まったときの次の手（純関数）。decisions は ota-publish の印（script/lib/ota-decision.mjs）。
+ * 報告と最後のメッセージにそのまま載せる。コマンドはいつものチェックアウト（missRirica-client）のルートで実行する形で書く。
+ * Slack で意味を持つ `<>` は書かない（報告は整えずに載せるため）
+ * @param {{ kind: string, names: string[] }[]} decisions
+ * @param {{ runId: string, native: string, flavors?: string[] }} ctx flavors はこの実行で作って配ろうとした variant
+ * @returns {string[]}
+ */
+export function publishDecisionNextSteps(decisions, { runId, native, flavors = [] }) {
+	const list = (names) => names.join('・');
+	const lock = 'node script/variant-watch/run.mjs lock acquire --owner vw-decision';
+	const resume = 'node script/variant-watch/run.mjs run（publish からやり直す）';
+	// 配信待ちのあいだは、毎日の run が publish で止まり続ける（新しい版の不一致も拾わない）。片付けるまでオーナーに伝え続ける
+	const stuck = '片付くまで、毎日の run は publish で止まり続ける';
+	const steps = [];
+	for (const { kind, names = [] } of decisions) {
+		switch (kind) {
+			case 'local-debug-ids':
+				steps.push(`${list(names)} は、この実行で作った variant の一部の JS に Debug ID が入っていない（マップはある）。鍵を取って入れ直す: ${lock}`
+					+ ` → ${names.map((n) => `node script/inject-debug-ids.mjs frontends.bak/vw-${runId}/staging/${n}`).join(' → ')}`
+					+ ` → node script/variant-watch/run.mjs lock release → ${resume}。入れ直しても同じ所で止まるなら、原因（JS の無いマップなど）を inject-debug-ids の出力で見てオーナーに伝える`);
+				break;
+			case 'local-maps-missing':
+				steps.push(`${list(names)} はソースマップの取り出しに失敗している（_sourcemaps_ が無いので、Debug ID の入れ直しでは直らない）。`
+					+ `${names.map((n) => `logs/${runId}/${n}.log`).join('・')} の「ソースマップの取り出しに失敗しました」「tsx が無い」を見て原因を直し、`
+					+ `variant を作り直す（variant-watch スキルの「配信の判断で止まったとき」）。作り直したら ${resume}。直せなければオーナーに伝える（${stuck}）`);
+				break;
+			case 'inherited-debug-ids':
+				steps.push(`引き継ぐ ${list(names)} が、前の production の版に Debug ID なしで載っている。鍵を取って（${lock}）`
+					+ `${names.map((n) => `node script/inject-debug-ids.mjs frontends/${n} --frontends-in-place`).join(' → ')} で入れ（_sourcemaps_ が無ければ作り直す）、`
+					+ `Debug ID の入った全量の配信（node script/ota-publish.mjs publish --remote --native ${native} --promote --sentry。マップも上げる）を先に行う（production への全量の配信はオーナーの了承を得てから）。そのあと lock release → ${resume}`);
+				break;
+			case 'base-incompatible':
+				steps.push('前の production の版から引き継げない（鍵・セッションの鍵・組み方の版の違い、起動情報が無い、取り下げ済みなど）。全量の配信が要る。'
+					+ `オーナーに確かめてから全量で配り（live-update スキルの「差分の配信」）、そのあと ${resume}（${stuck}）`);
+				break;
+			case 'base-choice':
+				steps.push('基準の版を決められない（最新の production より新しい beta がある、など）。どの版を土台にするかをオーナーに確かめる'
+					+ `（beta を promote するか取り下げると、次の run が最新の production を土台にする）。片付いたら ${resume}`);
+				break;
+			case 'downgrade':
+				steps.push(`作った ${list(names)} の版が、前の production の版より古い（別の配信が新しい版を出した可能性。前の版は上の理由の「基準の版の … より古い」にある）。`
+					+ `オーナーに伝え、作り直すか、わざと戻すか（--allow-downgrade を付けて手で配る。オーナーの了承が要る）を決める（${stuck}）`);
+				break;
+			case 'production-regression':
+				steps.push(`基準の版を土台にすると、最新の production の variant が戻る・消える。どの版を土台にするかをオーナーに確かめる（${stuck}）`);
+				break;
+			case 'partial-plan':
+				steps.push('差分の配信を組めない（上の理由を読む）。この実行で作った variant を並べた場所で確かめる: '
+					+ `RIRICA_FRONTENDS_DIR=frontends.bak/vw-${runId}/view node script/ota-publish.mjs publish --remote --native ${native} --reuse-previous --only ${flavors.length > 0 ? [...flavors].sort().join(',') : '作った-variant'} --promote --dry-run --require-debug-ids。`
+					+ `直してから ${resume}。直せなければオーナーに伝える（${stuck}）`);
+				break;
+			case 'missing-variants':
+				steps.push(`最新の production の版にある ${list(names)} が frontends/ に無い（全量で配ると本番から消える）。`
+					+ 'frontends/ にそろえるか、script/variant-watch/settings.json の publishMode を partial（差分の配信）にする（publish の段は worktree の origin/2.0 の設定を読むので、2.0 にコミットして push する）。'
+					+ `外してよいかはオーナーに確かめる（${stuck}）`);
+				break;
+			default:
+				steps.push(`止める理由の種類が分からない（ota-publish が印を出していない）。上の理由と logs/${runId}/ のログを読んで判断する（${stuck}）`);
+		}
+	}
+	return steps;
+}
+
+/**
+ * ota-publish が配信の判断（終了コード 3）で止まったときの state（純関数）。配らずに配信待ち（held）にし、次の実行が publish からやり直す。
+ * 理由（ota-publish が印のあとに書いた文）と次の手を publishDecision に入れ、報告（formatReport）に出す
+ * @param {object} current
+ * planned からはこの native の予定の版名を外す（登録していないと分かっているので。残すと次の run が worktree を origin/2.0 に合わせ直さない）
+ * @param {{ native: string, mode: string, output: string, published: object[], planned: Record<string, string>, flavors?: string[] }} input
+ */
+export function publishDecisionState(current, { native, mode, output, published, planned, flavors = [] }) {
+	const { decisions, reason } = parseDecisions(output);
+	const count = (current.heldCount ?? 0) + 1;
+	const kinds = decisions.map((d) => DECISION_KINDS[d.kind] ?? '種類が分からない').join('・');
+	const restPlanned = Object.fromEntries(Object.entries(planned ?? {}).filter(([n]) => n !== native));
+	return {
+		...current,
+		published,
+		publishPlanned: restPlanned,
+		halt: `OTA を組めない（${native}、配り方 ${mode}）: ${safeError(reason, 240)}（配信待ち ${count} 回目。次の手は報告の「配信の判断で止まった」）`,
+		held: { resumeFrom: 'publish', reason: `OTA を組むのに人の判断が要る（${native}: ${kinds}）` },
+		heldCount: count,
+		publishDecision: { native, mode, decisions, reason: safeError(reason, 800), next: publishDecisionNextSteps(decisions, { runId: current.runId, native, flavors }) },
+	};
+}
+
+/**
  * OTA を native ごとに production へ。配れた native はその場で state に書く（落ちても二度配らない。コードレビュー H2）。
  * 版名がシェルの更新（m = 0）になるときは配らず、配信待ち（held）として残す（次の実行が publish からやり直す。コードレビュー M4）
  */
 export async function publish(state, { save = () => {} } = {}) {
-	let current = state;
+	// 前の実行の配信の判断（publishDecision）は、やり直すたびに消す（通ったあとや別の理由で止まったときに古い案内を出さない）
+	let current = { ...state, publishDecision: null };
 	const pushed = current.targets.filter((t) => t.status === 'pushed');
 	if (pushed.length === 0) return { ...current, published: [] };
 	const wt = current.wt;
@@ -827,18 +916,9 @@ export async function publish(state, { save = () => {} } = {}) {
 		const dry = run(process.execPath, publishArgs({ mode, native, flavors, dryRun: true }), { cwd: wt, env, timeoutMs: 40 * 60_000 });
 		const version = parsePublishedVersion(dry.stdout);
 		if (dry.status === EXIT_NEEDS_DECISION) {
-			// 差分の配信の基準の版が決まらない・全量の配信を求められた・手元に無い variant が本番から消えるなど（Plan 0028）。
-			// 人が選ぶもの（--base・全量で配り直す・--drop）なので配らずに配信待ちにする。次の実行が publish からやり直す
-			const reason = safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-4).join(' '));
-			const count = (current.heldCount ?? 0) + 1;
-			return {
-				...current,
-				published,
-				publishPlanned: planned,
-				halt: `OTA を組めない（${native}、配り方 ${mode}）: ${reason}（配信待ち ${count} 回目。全量で配り直すか・基準の版を選ぶかを決めてから、publish からやり直す）`,
-				held: { resumeFrom: 'publish', reason: `OTA を組むのに人の判断が要る（${native}）` },
-				heldCount: count,
-			};
+			// 差分の配信の基準の版が決まらない・全量の配信を求められた・Debug ID の欠け・手元に無い variant が本番から消えるなど（Plan 0028）。
+			// ota-publish が出した理由の種類の印（[decision:<種類>]）から次の手を決め、配らずに配信待ちにする。次の実行が publish からやり直す
+			return publishDecisionState(current, { native, mode, output: dry.stderr || dry.stdout, published, planned, flavors });
 		}
 		if (!dry.ok || version == null) throw new Error(`OTA の --dry-run に失敗（${native}）: ${safeError((dry.stderr || dry.stdout).trim().split('\n').slice(-3).join(' '))}`);
 		if (isShellUpdate(version)) {
@@ -857,15 +937,20 @@ export async function publish(state, { save = () => {} } = {}) {
 		current = { ...current, publishPlanned: { ...planned } };
 		save(current);
 		const logPath = join(logsDir(current.runId), `ota-${native}.log`);
+		// ログは追記で書かれ、配信待ちのやり直しでは同じ runId のログに前の試行が残る。今回の呼び出しの分だけを読む
+		const logOffset = existsSync(logPath) ? statSync(logPath).size : 0;
 		const r = await runLogged(process.execPath, publishArgs({ mode, native, flavors, dryRun: false }), { cwd: wt, env, logPath, timeoutMs: 90 * 60_000 });
-		const got = parsePublishedVersion(readFileSync(logPath, 'utf-8'));
+		const logText = readFileSync(logPath).subarray(logOffset).toString('utf-8');
+		// --dry-run を通ったあとで判断が要ると分かった（--sentry の確かめなど）。まだ登録していないので配信待ちにする
+		if (r.status === EXIT_NEEDS_DECISION) return publishDecisionState(current, { native, mode, output: logText, published, planned, flavors });
+		const got = parsePublishedVersion(logText);
 		if (r.status !== 0 || got == null) throw new Error(`OTA の配信に失敗（${native}、logs/${current.runId}/ota-${native}.log）`);
 		published.push({ native, version: got });
 		current = { ...current, published: [...published] };
 		save(current); // 配れたらすぐ書く
 		log(current, `publish: ${got} を production に`);
 	}
-	return { ...current, published, held: null };
+	return { ...current, published, held: null, publishDecision: null };
 }
 
 // ---------------------------------------------------------------- check
@@ -1044,6 +1129,14 @@ export function formatReport(state, { resolved = [], gaveUp = [], pendingCount =
 	}
 	if (state.resumedFrom != null) lines.push(`前の実行の続き（${state.resumedFrom} から）`);
 	if (state.halt != null) lines.push(`止まった: ${safeError(state.halt, 400)}`);
+	const decision = state.publishDecision;
+	if (decision != null) {
+		// 配信の判断（ota-publish の終了コード 3）の理由と次の手。次の手はスクリプトが組んだ文なので整えずに載せる（variant の名前は印の形で確かめ済み）
+		lines.push(`配信の判断で止まった（${safeText(decision.native, 40)}、配り方 ${safeText(decision.mode, 20)}）: ${(decision.decisions ?? []).map((d) => DECISION_KINDS[d.kind] ?? '種類が分からない').join('・')}`);
+		lines.push(`  理由: ${safeError(decision.reason, 800)}`);
+		lines.push('  次の手:');
+		for (const step of decision.next ?? []) lines.push(`  - ${step}`);
+	}
 	if ((state.published ?? []).length > 0) lines.push(`OTA: ${state.published.map((p) => safeText(p.version, 60)).join(' / ')}（production）`);
 	for (const t of state.targets ?? []) {
 		const status = STATUS_LABEL[t.status] ?? t.status;

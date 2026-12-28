@@ -12,7 +12,8 @@
 //          どちらも無ければ ~/.keystores/missririca-ota/（ota-private.pem があるとき）。
 //          script/ota-keygen.mjs が作ったもの。署名は .ota/cache/ に覚え、次からは新しいファイルだけ署名する）
 //       3. R2 に無いファイルだけを上げ、manifest の断片と版のメタデータを登録する（既定は beta。--promote で production）
-//       4. Sentry のソースマップを版名の release で上げる手順を表示する（既定は送らない。--sentry で送る）
+//       4. Sentry のソースマップを版名の release で上げる手順を表示する（既定は送らない。--sentry で送る）。
+//          --variants のときは挙げた variant だけを上げる（ソースマップを作らない variant は省き、0 本なら上げない）
 //       --dry-run は 1〜2 と大きさの集計だけを行い、サーバーには何も送らない
 //   node script/ota-publish.mjs publish --local|--remote --reuse-previous --only <a,b>|none [--base <版名>] [--drop <c,d>] [--allow-downgrade]
 //                                       [--refresh-emoji] ...
@@ -30,6 +31,8 @@
 //       --sentry か --require-debug-ids のとき、引き継ぐ variant と --only の variant のどちらかに Debug ID が欠けていれば止める
 //       （終了コード 3。スタックが読めなくなるため。ソースマップを作らない variant は通す）。
 //       --dry-run でも基準の版を読むので、管理 API のトークンが要る。判断は script/lib/ota-partial.mjs
+//   人の判断が要る止め方（終了コード 3）は、理由の文の前に `[decision:<種類>] <variant,...>` の 1 行を stderr に出す
+//   （種類は script/lib/ota-decision.mjs。variant-watch はこれで理由を見分けて次の手を報告に載せる）
 //   node script/ota-publish.mjs promote <版名> --local|--remote    … beta の版を production にも出す
 //   node script/ota-publish.mjs withdraw <版名> --local|--remote   … 版を取り下げる（端末は前の版か同梱へ戻る）
 //   node script/ota-publish.mjs restore <版名> --local|--remote    … 取り下げを戻す
@@ -71,9 +74,11 @@ import { computeShellHash, storeShellHashInfo } from './lib/shell-hash.mjs';
 import { addVariantChangelogEntry, diffVariants, normalizeVariantChangelog, variantChangelogForShell, variantSummary } from './lib/variant-changelog.mjs';
 import { compareOtaVersions, parseOtaVersion } from '../src/shell/ota-version.js';
 import { BUILD_FORMAT } from './lib/build-format.mjs';
+import { decisionLine } from './lib/ota-decision.mjs';
 import {
 	checkBaseRelease,
 	chooseBaseRelease,
+	downgradedVariants,
 	inheritVariantRef,
 	latestUpstream,
 	mergeShellAssetEntries,
@@ -150,7 +155,14 @@ function fail(message) {
 
 /** 人の判断が要る止め方（終了コード 3）。全量で配り直す・--base を選ぶ・--drop で外すことを認めるなど。variant-watch は配信待ちにする */
 const EXIT_NEEDS_DECISION = 3; // script/variant-watch/lib/publish-mode.mjs の EXIT_NEEDS_DECISION と同じ値
-function failDecision(message) {
+/**
+ * 止める理由の種類を、機械が読める印の行（script/lib/ota-decision.mjs）で先に出してから、理由の文を出して止める。
+ * variant-watch は印で理由を見分けて次の手を案内する（文言の部分一致に頼らない）
+ * @param {{ kind: string, names?: string[] }[]} decisions
+ * @param {string} message
+ */
+function failDecision(decisions, message) {
+	for (const { kind, names = [] } of decisions) console.error(decisionLine(kind, names));
 	console.error(message);
 	process.exit(EXIT_NEEDS_DECISION);
 }
@@ -451,15 +463,21 @@ function debugIdsState(name, idFilesInWww) {
 	return local === true && idFilesInWww > 0;
 }
 
-/** Debug ID の欠けた手元の variant を止める理由の文（--sentry・--require-debug-ids のとき） */
-const localNoIdsMessage = (names) => `手元から取る variant に Sentry の Debug ID がありません（または一部の JS に欠けています）: ${names.join('・')}。`
+/** ソースマップを作る variant なのに、手元の frontends/<flavor>/ に _sourcemaps_ が無い（マップの取り出しの失敗。Debug ID を入れ直せない） */
+const localMapsMissing = (name) => !noMapsFlavors.has(name) && !existsSync(join(frontendsDir, name, '_sourcemaps_'));
+
+/** Debug ID の欠けた手元の variant を止める理由の文（--sentry・--require-debug-ids のとき）。lostMaps はマップの取り出しに失敗したもの */
+const localNoIdsMessage = (names, lostMaps = []) => `手元から取る variant に Sentry の Debug ID がありません（または一部の JS に欠けています）: ${names.join('・')}。`
 	+ 'このまま配ると、次の差分の配信でこの variant を引き継げなくなります。'
-	+ 'variant を作り直す（collect-sourcemaps-step.fish の「Debug ID を入れられませんでした」を確かめる）か、node script/inject-debug-ids.mjs で入れ直してください（Plan 0028 項目 4）';
+	+ (lostMaps.length > 0 ? `${lostMaps.join('・')} はソースマップの取り出しに失敗しています（_sourcemaps_ が無い）。作り直してください（collect-sourcemaps-step.fish の「ソースマップの取り出しに失敗しました」・「tsx が無い」を確かめる）。` : '')
+	+ (lostMaps.length < names.length ? 'マップのある variant は node script/inject-debug-ids.mjs <variant のディレクトリ> で入れ直せます（collect-sourcemaps-step.fish の「Debug ID を入れられませんでした」を確かめる。Plan 0028 項目 4）' : '');
 
 /** 差分の配信（--reuse-previous）の準備: 基準の版を選んで読み、引き継げるかを確かめ、引き継ぐ variant を決める */
 async function preparePartial(native, releases, keys, { only, drop, noLocal }) {
 	const chosen = chooseBaseRelease(releases, { promote: flag('--promote'), baseVersion: value('--base') ?? null });
-	if ('error' in chosen) failDecision(`差分の配信の基準の版を決められません（ストアの版 ${native}）: ${chosen.error}`);
+	if ('error' in chosen) {
+		failDecision([{ kind: chosen.code === 'no-base' ? 'base-incompatible' : 'base-choice' }], `差分の配信の基準の版を決められません（ストアの版 ${native}）: ${chosen.error}`);
+	}
 	let baseRelease;
 	try {
 		({ release: baseRelease } = await admin('GET', `/admin/releases/${encodeURIComponent(chosen.version)}`));
@@ -468,28 +486,43 @@ async function preparePartial(native, releases, keys, { only, drop, noLocal }) {
 		throw err;
 	}
 	const problems = checkBaseRelease(baseRelease, { keyId: keys.keyId, sessionKey: keys.sessionKey, buildFormat: BUILD_FORMAT });
-	if (problems.length > 0) failDecision(`基準の版 ${baseRelease.version} から引き継げません:\n${problems.map((p) => `- ${p}`).join('\n')}`);
+	if (problems.length > 0) failDecision([{ kind: 'base-incompatible' }], `基準の版 ${baseRelease.version} から引き継げません:\n${problems.map((p) => `- ${p}`).join('\n')}`);
 	const localVersions = {};
 	for (const name of only) {
 		const metaPath = join(frontendsDir, name, 'meta.json');
 		if (existsSync(metaPath)) localVersions[name] = JSON.parse(readFileSync(metaPath, 'utf-8')).version;
 	}
 	const plan = planPartial({ base: baseRelease, only, drop, localVersions, allowDowngrade: flag('--allow-downgrade'), noLocal });
-	if (plan.errors.length > 0) failDecision(`差分の配信を組めません:\n${plan.errors.map((e) => `- ${e}`).join('\n')}`);
+	if (plan.errors.length > 0) {
+		// 版が戻るだけなら downgrade（作った variant と前の production の版を比べる）、ほかの誤りが混ざれば partial-plan
+		const downgraded = flag('--allow-downgrade') ? [] : downgradedVariants({ base: baseRelease, only, localVersions }).map((d) => d.name);
+		const decisions = [];
+		if (downgraded.length > 0) decisions.push({ kind: 'downgrade', names: downgraded });
+		if (plan.errors.length > downgraded.length) decisions.push({ kind: 'partial-plan' });
+		failDecision(decisions, `差分の配信を組めません:\n${plan.errors.map((e) => `- ${e}`).join('\n')}`);
+	}
 	// --promote で、最新の production より古い基準の版を土台にすると、引き継ぐ variant が黙って巻き戻る（--base を選んだとき）
 	if (flag('--promote') && !flag('--allow-downgrade')) {
 		const regressions = regressionsFromLatestProduction({ releases, base: baseRelease, only, drop });
-		if (regressions.length > 0) failDecision(`基準の版 ${baseRelease.version} を土台にすると、production の variant が戻ります（わざと戻すときは --allow-downgrade、外すときは --drop）:\n${regressions.map((r) => `- ${r}`).join('\n')}`);
+		if (regressions.length > 0) failDecision([{ kind: 'production-regression' }], `基準の版 ${baseRelease.version} を土台にすると、production の variant が戻ります（わざと戻すときは --allow-downgrade、外すときは --drop）:\n${regressions.map((r) => `- ${r}`).join('\n')}`);
 	}
 	// 引き継ぐ variant のマップは今回は上げないので、Debug ID で突き合わせられないとスタックが読めなくなる。
 	// --require-debug-ids は、--sentry を付けない --dry-run（variant-watch が版名を決める呼び出し）でも同じ確かめをする
 	if (flag('--sentry') || flag('--require-debug-ids')) {
 		// 手元から取る variant も確かめる。ここで通すと debugIds: false のまま登録され、次の差分の配信で初めて止まる
 		const localNoIds = namesMissingDebugIds(only, Object.fromEntries(only.map((name) => [name, localDebugIdsState(name)])));
-		if (localNoIds.length > 0) failDecision(localNoIdsMessage(localNoIds));
+		if (localNoIds.length > 0) {
+			// マップの取り出しに失敗した variant（_sourcemaps_ が無い）は Debug ID を入れ直せない（作り直す）ので、種類を分ける
+			const lostMaps = localNoIds.filter(localMapsMissing);
+			const idsMissing = localNoIds.filter((name) => !localMapsMissing(name));
+			failDecision([
+				...(lostMaps.length > 0 ? [{ kind: 'local-maps-missing', names: lostMaps }] : []),
+				...(idsMissing.length > 0 ? [{ kind: 'local-debug-ids', names: idsMissing }] : []),
+			], localNoIdsMessage(localNoIds, lostMaps));
+		}
 		const noIds = plan.inherited.filter((name) => baseRelease.variants[name].debugIds !== true && baseRelease.variants[name].debugIds !== 'no-maps');
 		if (noIds.length > 0) {
-			failDecision(`引き継ぐ variant に Sentry の Debug ID がありません: ${noIds.join('・')}。新しい release の名前では、これらのスタックが読めなくなります。`
+			failDecision([{ kind: 'inherited-debug-ids', names: noIds }], `引き継ぐ variant に Sentry の Debug ID がありません: ${noIds.join('・')}。新しい release の名前では、これらのスタックが読めなくなります。`
 				+ 'Debug ID を入れた全量の配信を先に行うか、--sentry を外してください（Plan 0028 項目 4）');
 		}
 		const noMaps = plan.inherited.filter((name) => baseRelease.variants[name].debugIds === 'no-maps');
@@ -544,7 +577,7 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 		const { reference, missing } = missingFromLatestProduction(releases, localNames);
 		const unexpected = missing.filter((n) => !drop.includes(n));
 		if (unexpected.length > 0) {
-			failDecision(`最新の production の版 ${reference} にある variant が手元にありません: ${unexpected.join('・')}。全量で配るとこれらが本番から消えます。`
+			failDecision([{ kind: 'missing-variants', names: unexpected }], `最新の production の版 ${reference} にある variant が手元にありません: ${unexpected.join('・')}。全量で配るとこれらが本番から消えます。`
 				+ '手元にそろえるか、変わった variant だけを --reuse-previous --only で配ってください（わざと外すときは --drop で挙げる）');
 		}
 		if (reference == null) console.warn(`  ストアの版 ${native} には production の版がまだ無いので、variant の欠けを確かめていません（手元の ${localNames.length} 本を配ります）`);
@@ -842,21 +875,21 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	if (variantChanges.length > 0) console.log('script/variant-changelog.json にフォーク・バージョンの更新を足しました（コミットしてください）');
 
 	// 4. Sentry のソースマップ（複数 --native 時は他の native の配信を止めず最後にまとめて失敗報告する）
+	// 上げる variant を挙げる配信（差分の配信の --only・全量の配信の --variants）。全量の配信で --variants が無ければ null（全 variant）
+	const namedVariants = partial != null ? partial.only : (value('--variants') != null ? value('--variants').split(',').map((v) => v.trim()).filter(Boolean) : null);
 	if (flag('--sentry')) {
 		const sentryArgs = [
 			join(repoRoot, 'script', 'upload-sourcemaps.mjs'),
 			'--release', `missririca@${version}`,
 			'--sourcemaps-dir', otaSourcemapsDir,
 		];
-		// 差分の配信は --only の variant だけを上げる。ソースマップを作らない variant（cluckey など）と、マップのディレクトリが
-		// できなかった variant は渡さない（upload-sourcemaps.mjs が「マップ付きでビルドされていません」で失敗する）。
+		// 差分の配信の --only・全量の配信の --variants は、挙げた variant だけを上げる。ソースマップを作らない variant（cluckey など）と、
+		// マップのディレクトリができなかった variant は渡さない（upload-sourcemaps.mjs が「マップ付きでビルドされていません」で失敗する）。
 		// 0 本なら upload-sourcemaps.mjs を呼ばない（位置引数なしで呼ぶと、ディレクトリにある全 variant を上げてしまう）。
-		// 全量の配信は今までどおり（--variants があればそのまま渡し、無ければディレクトリにある全 variant を上げる）
+		// --variants なしの全量の配信は今までどおり（位置引数なしで、ディレクトリにある全 variant を上げる）
 		let runUpload = true;
-		if (partial == null) {
-			if (value('--variants') != null) sentryArgs.push(...value('--variants').split(','));
-		} else {
-			const names = partial.only;
+		if (namedVariants != null) {
+			const names = namedVariants;
 			const { targets, skipped } = sourcemapUploadTargets({
 				names,
 				states: Object.fromEntries(names.map((name) => [name, localDebugIdsState(name)])),
@@ -865,11 +898,15 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 			const noMaps = skipped.filter((s) => s.reason === 'no-maps').map((s) => s.name);
 			const noDir = skipped.filter((s) => s.reason === 'no-dir').map((s) => s.name);
 			if (noMaps.length > 0) console.log(`  Sentry: ソースマップを作らない variant（${noMaps.join('・')}）は上げません`);
-			if (noDir.length > 0) console.warn(`警告: ${noDir.join('・')} は frontends/ にソースマップがあるのに、組んだ結果（${otaSourcemapsDir}）にマップがありません。Sentry に上げません`);
+			// マップの取り出しに失敗した variant（frontends/ にも _sourcemaps_ が無い）と、frontends/ にはあるのに組んだ結果に無い variant を分けて知らせる
+			const lostMaps = noDir.filter(localMapsMissing);
+			const notBuilt = noDir.filter((name) => !localMapsMissing(name));
+			if (lostMaps.length > 0) console.warn(`警告: ${lostMaps.join('・')} はソースマップの取り出しに失敗しています（frontends/ に _sourcemaps_ が無い）。Sentry に上げません。作り直してください`);
+			if (notBuilt.length > 0) console.warn(`警告: ${notBuilt.join('・')} は frontends/ にソースマップがあるのに、組んだ結果（${otaSourcemapsDir}）にマップがありません。Sentry に上げません`);
 			sentryArgs.push(...targets);
 			if (targets.length === 0) {
 				runUpload = false;
-				console.log(`Sentry: 版 ${version} で上げるソースマップはありません（手元から取った variant ${names.length > 0 ? `${names.join('・')} にマップが無い` : 'が無い'}）`);
+				console.log(`Sentry: 版 ${version} で上げるソースマップはありません（${partial != null ? '手元から取った' : '--variants に挙げた'} variant ${names.length > 0 ? `${names.join('・')} にマップが無い` : 'が無い'}）`);
 			}
 		}
 		const uploaded = runUpload ? spawnSync(process.execPath, sentryArgs, { stdio: 'inherit' }) : { status: 0 };
@@ -881,13 +918,13 @@ async function publishOneNative(native, { dryRun, base, fileUrl, keys, cache, ca
 	} else if (partial?.noLocal === true) {
 		console.log('Sentry: 手元から取った variant が無いので、上げるソースマップはありません');
 	} else {
-		// 差分の配信では、ソースマップを作らない variant を upload-sourcemaps.mjs の引数に挙げない（挙げると終了コード 1 になる）
-		const uploadable = partial != null ? partial.only.filter((name) => localDebugIdsState(name) !== 'no-maps') : null;
+		// 挙げた variant（--only・--variants）のうち、ソースマップを作らない variant は upload-sourcemaps.mjs の引数に挙げない（挙げると終了コード 1 になる）
+		const uploadable = namedVariants != null ? namedVariants.filter((name) => localDebugIdsState(name) !== 'no-maps') : null;
 		if (uploadable != null && uploadable.length === 0) {
-			console.log(`Sentry: 手元から取った variant（${partial.only.join('・')}）はソースマップを作らないので、上げるものはありません`);
+			console.log(`Sentry: 挙げた variant（${namedVariants.join('・')}）はソースマップを作らないので、上げるものはありません`);
 		} else {
 			const sentryOnly = uploadable != null ? ` ${uploadable.join(' ')}` : '';
-			console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${partial != null ? ` --variants ${partial.only.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
+			console.log(`Sentry のソースマップを上げる場合: node script/build-shell.mjs --sourcemaps${namedVariants != null ? ` --variants ${namedVariants.join(',')}` : ''} && node script/upload-sourcemaps.mjs --release missririca@${version}${sentryOnly}`);
 		}
 	}
 }
