@@ -15,7 +15,7 @@
 | 高 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 本番稼働中（2026-12-19 から毎日 13:00 にスケジュールタスクが `/variant-watch` を依頼し、版の不一致の作り直し・新しい fork の追加・OTA の production まで完走している。残る完了条件は「対話のセッションと同時に動いたときに鍵でぶつからない」の 1 つ） |
 | 中 | - | [0026-android-ota-cache-pruning.md](.claude/addf/plans/0026-android-ota-cache-pruning.md) | 実装済み・ストア未配信（ブランチ release/2.0.7。案 A〔ネイティブの patch で、どの版も参照しない控えを消す〕・猶予 14 日。2.0.7 で配る） |
 | 中 | - | [0027-ios-chat-room-notification-grouping.md](.claude/addf/plans/0027-ios-chat-room-notification-grouping.md) | 未着手（2026-12-20 起案。2.0.7 に入れるかを先に決める。iOS でチャットルームの通知が送り主との 1 対 1 の会話として扱われる件。オーナー判断で 2.0.7 に混ぜる〔ストアの更新と実機の確かめが要る〕。要オーナー確認 3 点） |
-| 中 | - | [0028-ota-partial-variant-publish.md](.claude/addf/plans/0028-ota-partial-variant-publish.md) | 実装済み・本番未投入（2026-12-28。差分の配信〔`--reuse-previous --only`〕と Sentry の Debug ID。残: updater のデプロイ → frontends/ に Debug ID を入れて全量の配信 1 回 → 差分の配信の本番の確かめ・variant-watch の `publishMode` を `partial` に） |
+| 中 | - | [0028-ota-partial-variant-publish.md](.claude/addf/plans/0028-ota-partial-variant-publish.md) | 本番投入済み（2026-12-28。updater のデプロイ・Debug ID 入りの全量の配信 `2.0.6+ota.5.3`・variant-watch の差分への切り替えまで済み。残: 次の variant-watch での差分の配信の 1 回目と、実機・Sentry での確かめ） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
 | 中 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 配信済み・実機確認待ち（古いログインの入口〔1127f4985c〕と Cluckey の variant〔fc82916eb1〕は 12-20 以降の OTA で配信済み。残: 実機でのログイン・通知の確認。要オーナー確認: 作り直しの頻度） |
 

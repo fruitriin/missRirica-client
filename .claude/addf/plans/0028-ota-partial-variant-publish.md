@@ -1,6 +1,6 @@
 # Plan 0028: 手元に全 variant が無くても、変わった variant だけで OTA を配る
 
-## 実装状況: 実装済み・本番未投入（2026-12-28。updater のデプロイ・Debug ID を入れた全量の配信・差分の配信の本番の確かめが残る）
+## 実装状況: 本番投入済み（2026-12-28 23 時台。updater をデプロイ → 全 variant〔cluckey を除く 47 本〕に Debug ID を入れて全量の配信 `2.0.6+ota.5.3`〔Sentry に Debug ID のマップを上げた〕→ variant-watch の publishMode を partial に。残: 差分の配信の本番の 1 回目〔次の variant-watch〕と、実機・Sentry での確かめ）
 
 owner_feedback: 済み（2026-12-28、要オーナー確認 3 点とも推奨どおり）
 
