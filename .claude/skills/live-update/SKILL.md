@@ -94,7 +94,7 @@ CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切�
     ソースマップを作らない variant（`debugIds: 'no-maps'`。`script/flavors.json` の `kind: calckey` に限る。ほかの variant で `_sourcemaps_` が無いのは取り出しの失敗として false にする）は止めない。`--require-debug-ids` を付けると `--sentry` なしの `--dry-run` でも同じ確かめをする。
     全量の配信の `--sentry` は、Debug ID の欠けた variant があっても止めずに警告する（この版は release + URL で読めるので）
   - `--promote` で最新の production より古い版を `--base` にしたとき、引き継ぐ variant が戻る・消えるなら止まる（わざとなら `--allow-downgrade`・`--drop`）
-  - 人の判断が要る止め方（基準の版が決まらない・全量を求める・Debug ID が無い・variant が戻る）は終了コード 3。variant-watch は配信待ちにする
+  - 人の判断が要る止め方（基準の版が決まらない・全量を求める・Debug ID が無い・variant が戻る）は終了コード 3。理由の文の前に `[decision:<種類>] <variant,...>` の 1 行を出す（`script/lib/ota-decision.mjs`）。variant-watch は配信待ちにし、種類ごとの次の手を報告に出す（variant-watch スキルの「配信の判断で止まったとき」）
   - fork 独自の client-assets（io の `sounds/flush.mp3` など）を変えたときは全量で配る（差分では、同じ名前の素材は基準の版のものが残る）
   - ストアの版ごとに基準の版を選び、`.ota/staging/` を作り直す
   - **組み方の版を上げたとき**（build-shell・ota-publish の組み立ての規則を変えたとき）は `BUILD_FORMAT` を上げる。上げたあとの最初の配信は全量になる

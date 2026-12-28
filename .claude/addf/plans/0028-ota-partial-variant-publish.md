@@ -267,7 +267,20 @@ Antigravity の計画レビュー（Critical・High 4 件、Medium 4 件）を�
 手元に絵文字が無いのに `--refresh-emoji` なら止める、合わせた結果に `twemoji/` が無ければ警告する、`--sentry` なしの案内のコマンドからマップの無い variant を外す、
 テスト用の環境変数（`RIRICA_VARIANT_CHANGELOG`・`RIRICA_SOURCEMAP_UPLOAD_DRY_RUN`）が残ったままの `--remote` を止める。
 残したもの: variant-watch は `--refresh-emoji` を付けないので、emoji-assets の版が上がっても定時の配信では絵文字が新しくならない（新しくするときは手で `--refresh-emoji` か全量で配る。版の記録・自動の検知は入れていない）。
-Debug ID の欠けで終了コード 3 になったときの variant-watch の halt の文は「全量か基準の版を選ぶ」のままで、作り直しの案内になっていない
+
+続けて残りの 2 件を直した（どちらも直す前に落ちるテストを先に足した）:
+
+- **配信の判断で止まったときの variant-watch の案内**: halt の文が理由によらず「全量で配り直すか・基準の版を選ぶか」だった。
+  ota-publish は終了コード 3 で止めるとき、理由の種類を `[decision:<種類>] <variant,...>` の 1 行で出してから理由の文を出す（`script/lib/ota-decision.mjs`。
+  種類は `base-choice`・`base-incompatible`・`downgrade`・`production-regression`・`partial-plan`・`local-debug-ids`・`local-maps-missing`・`inherited-debug-ids`・`missing-variants`）。
+  マップの取り出しの失敗（`_sourcemaps_` が無い）は Debug ID の入れ直しでは直らないので、`local-debug-ids` と分けた。
+  pipeline の publish の段は印を読み、ota-publish の理由の文と種類ごとの次の手（Debug ID の欠けなら staging の variant に `inject-debug-ids.mjs` を当ててから `run`、
+  鍵・組み方の違いなら全量の配信をオーナーに確かめる、など）を `publishDecision` に入れ、報告（`reports/<runId>.txt`）に「配信の判断で止まった」として出す。
+  `--dry-run` を通ったあとの本番の呼び出しが終了コード 3 で止まったときも、失敗ではなく同じ配信待ちにする。テスト: `test/variant-watch/publish-decision.test.mjs`、
+  `test/script/ota-publish-partial.test.mjs`（各止め方の印と、ota-publish の出力から次の手を組めること）
+- **全量の配信の `--variants --sentry` で、マップの無い variant（cluckey）を含めると upload-sourcemaps.mjs が終了コード 1 で失敗する**: 差分の配信と同じく
+  `sourcemapUploadTargets` でマップの無い variant を外して渡し、0 本なら呼ばない。`--variants` なしの全量の配信は変えない（位置引数なしで全 variant を上げる）。
+  テスト: `test/script/ota-publish-partial.test.mjs` の「全量の配信の --variants --sentry」
 
 ## AI 実装時間見積もり
 
