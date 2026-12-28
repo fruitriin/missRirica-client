@@ -15,7 +15,7 @@
 | [0005](done/0005-phase2-store-compliance-login-multiaccount.md) | トークンが同じオリジンの localStorage に平文で集まる（Secure Storage への移行の検討） | **未定** |
 | [0011](done/0011-per-account-notification-filters-and-reaction-emoji.md) | Android 実機での通知画像の確認 | **未定** |
 | [0012](done/0012-share-link-and-action-sheet.md) | Phase C（共有先の既定を覚える） | **未定** |
-| [0013](done/0013-sentry-error-monitoring.md) | スタックの見せ方（URL の統一・in-app の範囲など） | [Plan 0015](0015-sentry-stack-customization.md) |
+| [0013](done/0013-sentry-error-monitoring.md) | スタックの見せ方（URL の統一・in-app の範囲など） | [Plan 0015](done/0015-sentry-stack-customization.md) |
 | [0017](done/0017-self-hosted-live-update.md) | 項目 6（Plan 0010 の書き直し） | [Plan 0010](0010-variant-telemetry-and-update-tickets.md) |
 | [0022](done/0022-ota-delta-and-delivery-redesign.md) | 安定したチャンク名（STABLE_CHUNKS）の全 variant への展開 | [Plan 0023](done/0023-squash-ririca-feature-branches.md) |
 

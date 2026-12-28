@@ -13,12 +13,28 @@
 |---|---|---|---|
 | 高 | 5 | [0016-store-feeling-screenshots-and-marketing.md](.claude/addf/plans/0016-store-feeling-screenshots-and-marketing.md) | 着手（2026-12-03。サブプロジェクト marketing/ を作成。残: 撮り直し・加工・フィーチャー グラフィック・掲載後の追跡） |
 | 高 | - | [0010-variant-telemetry-and-update-tickets.md](.claude/addf/plans/0010-variant-telemetry-and-update-tickets.md) | 本番稼働中（2026-12-19 から毎日 13:00 にスケジュールタスクが `/variant-watch` を依頼し、版の不一致の作り直し・新しい fork の追加・OTA の production まで完走している。残る完了条件は「対話のセッションと同時に動いたときに鍵でぶつからない」の 1 つ） |
-| 中 | - | [0026-android-ota-cache-pruning.md](.claude/addf/plans/0026-android-ota-cache-pruning.md) | 着手（2026-12-20。ブランチ release/2.0.7 で実装中。案 A〔ネイティブの patch で、どの版も参照しない控えを消す〕・猶予 14 日に決定。2.0.7 に入れる） |
-| 中 | - | [0027-ios-chat-room-notification-grouping.md](.claude/addf/plans/0027-ios-chat-room-notification-grouping.md) | 未着手（2026-12-20 起案。iOS でチャットルームの通知が送り主との 1 対 1 の会話として扱われる件。オーナー判断で 2.0.7 に混ぜる〔ストアの更新と実機の確かめが要る〕。要オーナー確認 3 点） |
+| 中 | - | [0026-android-ota-cache-pruning.md](.claude/addf/plans/0026-android-ota-cache-pruning.md) | 実装済み・ストア未配信（ブランチ release/2.0.7。案 A〔ネイティブの patch で、どの版も参照しない控えを消す〕・猶予 14 日。2.0.7 で配る） |
+| 中 | - | [0027-ios-chat-room-notification-grouping.md](.claude/addf/plans/0027-ios-chat-room-notification-grouping.md) | 未着手（2026-12-20 起案。2.0.7 に入れるかを先に決める。iOS でチャットルームの通知が送り主との 1 対 1 の会話として扱われる件。オーナー判断で 2.0.7 に混ぜる〔ストアの更新と実機の確かめが要る〕。要オーナー確認 3 点） |
 | 中 | - | [0028-ota-partial-variant-publish.md](.claude/addf/plans/0028-ota-partial-variant-publish.md) | 未着手（2026-12-21 起案。変わった variant だけで OTA を組んで配る。直前の版の断片を引き継ぐ。要オーナー確認 3 点〔Sentry のマップの方式ほか〕） |
 | 中 | - | [0004-addf-upstream-contributions.md](.claude/addf/plans/0004-addf-upstream-contributions.md) | 未着手（ADDF 本体への contribution 3件） |
-| 中 | - | [0015-sentry-stack-customization.md](.claude/addf/plans/0015-sentry-stack-customization.md) | 実装済み（2026-12-20。端末側〔タグ layer・network_endpoint・breadcrumb を伏せる〕は 52bc7d7234、次のシェルの OTA で配る。Sentry 側のスタックのルール 2 行は設定済み） |
-| 中 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 実装済み・配信前（2026-12-20。古いログインの入口〔1127f4985c〕と Cluckey の variant〔fc82916eb1〕。次の OTA で配り、実機でログイン・通知を確かめる。要オーナー確認: 作り直しの頻度） |
+| 中 | - | [0018-cluckey-variant.md](.claude/addf/plans/0018-cluckey-variant.md) | 配信済み・実機確認待ち（古いログインの入口〔1127f4985c〕と Cluckey の variant〔fc82916eb1〕は 12-20 以降の OTA で配信済み。残: 実機でのログイン・通知の確認。要オーナー確認: 作り直しの頻度） |
+
+### ストアの版 2.0.7 に入れるもの（Plan の外も含む）
+
+- Plan 0026（ブランチ release/2.0.7）
+- iOS のクラッシュ 2 種の修正（ブランチ fix/ios-crash-2z-81、4d87379854。MISSRIRICA-2Z〔確認の表示を出したまま裏に回ると落ちる〕・81〔要素の全画面で落ちる〕。Capacitor の patch と isElementFullscreenEnabled = false。iPhone の実機で再現手順を確かめてから入れる）
+- Plan 0027（入れるかはオーナー判断）
+
+### 次のシェルの OTA（2.0.6+ota.6）に入れるもの
+
+- 3 本指の診断の表示に「Riricaメニューに戻る」（ブランチ shell-next、82ff221f29）。2.0 へのマージは配信の直前（先に入れると variant-watch がシェルの更新で止まる）
+
+### Plan の外で残っていること
+
+- variant-watch の確認待ち（2026-12-28）: azkey（土台のタグを選び直す）・nala（作った版 2026.12.0 とサーバーの 2026.12.1 が違う）・sylph（止める項目 7 件。見送りの案）
+- rhythmisskey.games（本家 2024.11.0）の variant を足すか（MISSRIRICA-8N・27。オーナー判断）
+- Sentry の 12-16 より前からの未解決 40 件ほどの仕分け（2K の SIGABRT 24 回・4E の Fragment・45 の PERMISSION_DENIED など）
+- シミュレータ・開発のビルドのネイティブのクラッシュが Sentry に届く（JS の isDevEvent を通らない。MISSRIRICA-8R）
 
 オーナーリクエスト:
 タスクが無くなったら以下に取り組んでください
@@ -48,4 +64,5 @@
 | - | [0023-squash-ririca-feature-branches.md](.claude/addf/plans/done/0023-squash-ririca-feature-branches.md) | 完了（2026-12-18。`ririca/*` を 14 本に・41 variant 作り直し。2.0.6 と OTA で配信） |
 | - | [0024-shell-and-variant-versioning.md](.claude/addf/plans/done/0024-shell-and-variant-versioning.md) | 完了（2026-12-19。版名 `<ストアの版>+ota.<n>.<m>`。2.0.6 で公開、`2.0.6+ota.0.2` 配信中） |
 | - | [0025-notice-frequency.md](.claude/addf/plans/done/0025-notice-frequency.md) | 完了（2026-12-19。2.0.6 に同梱、古い版へ最後の OTA） |
+| 4 | [0015-sentry-stack-customization.md](.claude/addf/plans/done/0015-sentry-stack-customization.md) | 実装済み・本番稼働中（タグ layer・network_endpoint・breadcrumb を伏せる・Sentry 側のスタックのルール） |
 | 4 | [0022-ota-delta-and-delivery-redesign.md](.claude/addf/plans/done/0022-ota-delta-and-delivery-redesign.md) | 実装済み・本番稼働中（安定チャンク名・言語別配信。項目 3 は現状維持クローズ） |
