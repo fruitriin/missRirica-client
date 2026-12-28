@@ -7,8 +7,8 @@ import { minFreeGb, normalizeSettings, publishArgs, readSettings } from '../../s
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
-test('既定は全量（Debug ID の切り替えが済むまで）', () => {
-	assert.equal(readSettings(repoRoot).publishMode, 'full');
+test('リポジトリの設定は差分（2026-12-28 に Debug ID 入りの全量の配信 2.0.6+ota.5.3 を出して切り替えた）。設定が無い・読めない値なら全量', () => {
+	assert.equal(readSettings(repoRoot).publishMode, 'partial');
 	assert.equal(normalizeSettings(null).publishMode, 'full');
 	assert.equal(normalizeSettings({ publishMode: 'delta' }).publishMode, 'full');
 });
