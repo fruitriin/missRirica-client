@@ -10,7 +10,9 @@ import { judgeLock, readLock } from './lock.mjs';
 import { SLACK_SEND, lockPath, repoRoot } from './paths.mjs';
 import { fetchUpdaterConfig, sentryReachable } from './sources.mjs';
 import { mainMisskey, misskeyDirt, worktreeDirt } from './workspace.mjs';
+import { minFreeGb, readSettings } from './publish-mode.mjs';
 
+/** ディスクの空きの下限（全量で配るとき）。差分で配るときは settings.json の minFreeGbPartial（Plan 0028 項目 5） */
 export const MIN_FREE_GB = 30;
 export const CHROME_PATH = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
@@ -92,7 +94,9 @@ export function runPreflight({ wt, native, allowOwnLock = null, skipPushCheck = 
 
 	// ディスク
 	const gb = freeGb(repoRoot);
-	add('ディスクの空き', { ok: gb != null && gb >= MIN_FREE_GB, detail: gb == null ? 'df が読めない' : `${gb.toFixed(0)}GB（${MIN_FREE_GB}GB 以上）` });
+	const settings = readSettings(existsSync(join(wt, 'script', 'variant-watch', 'settings.json')) ? wt : repoRoot);
+	const minGb = minFreeGb(settings);
+	add('ディスクの空き', { ok: gb != null && gb >= minGb, detail: gb == null ? 'df が読めない' : `${gb.toFixed(0)}GB（${minGb}GB 以上。配り方 ${settings.publishMode}）` });
 
 	// 作業場所
 	if (skipWorktree) {
