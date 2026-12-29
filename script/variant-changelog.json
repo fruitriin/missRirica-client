@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.3"
+			"2.0.6+ota.5.4"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -77,8 +77,8 @@
 				"part": "c1178a6b61c0a3b44e52476209ff26e27ae756c1e51a3b3569fe0ce5069aea3e"
 			},
 			"hanami": {
-				"version": "2026.12.1-hanami.30063-ririca.0",
-				"part": "c736d837e518b8028b38aabe8be63cc3ba8f1684d841738af115e61e7f7af01e"
+				"version": "2026.12.1-hanami.30137-ririca.0",
+				"part": "e1792184da459d028e468bacdac67d2f5fc860f52066449c8170dca69ce116d4"
 			},
 			"hataskey": {
 				"version": "2026.11.0-hata.14.0-ririca.0",
@@ -105,8 +105,8 @@
 				"part": "f8b9a90c22718698e19ee296b633da85643f022ec729d18d13bf9716c825fdc0"
 			},
 			"kakurega": {
-				"version": "2026.12.0-kakurega.1.45.1-ririca.0",
-				"part": "7cbf5ec36020dae1ca7103361f935c5d32a83ee45338289d430a85783912a751"
+				"version": "2026.12.1-kakurega.1.45.1-ririca.0",
+				"part": "23aead632808e08d1b3948c902da9346e918bd09e99041552328a851d571de48"
 			},
 			"kinel": {
 				"version": "2026.12.0-kinel.2-ririca.0",
@@ -199,6 +199,26 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-29",
+			"versions": [
+				"2.0.6+ota.5.4"
+			],
+			"changes": [
+				{
+					"variant": "hanami",
+					"change": "updated",
+					"from": "2026.12.1-hanami.30063-ririca.0",
+					"to": "2026.12.1-hanami.30137-ririca.0"
+				},
+				{
+					"variant": "kakurega",
+					"change": "updated",
+					"from": "2026.12.0-kakurega.1.45.1-ririca.0",
+					"to": "2026.12.1-kakurega.1.45.1-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-28",
 			"versions": [
