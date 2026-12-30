@@ -99,13 +99,20 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
     同じ astring 版を rolldown で使う hataskey は、マップは出るが作り直し前の位置のままでずれる。
     fork の直し（作り直す前の AST に位置を付けて astring にマップを書かせ、`{ code, map }` を返す。出力するコードは変わらない）を
     これらの variant に cherry-pick してビルドし直す。直しは出力する JS を変えないので、配信済みの JS のままマップだけを差し替えることもできる:
-    1. `RIRICA_FRONTENDS_DIR=<別の場所>` を付けてビルドする（付けないと退避の段が `frontends/<flavor>/` を消し、配信済みの JS〔Debug ID 入り〕が無くなる）
+    1. `RIRICA_FRONTENDS_DIR=<別の場所>` を付けてビルドする（付けないと退避の段が `frontends/<flavor>/` を消し、配信済みの JS〔Debug ID 入り〕が無くなる）。
+       **CherryPick 系（cherrypick・yodangang・hataskey）は `git rev-parse HEAD` をコミットの ID として JS に埋め込む**ので、直しをコミットするとチャンクのハッシュが全部変わる。
+       配信済みの ririca-main-<flavor> を HEAD にしたまま `git cherry-pick --no-commit` で作業ツリーにだけ当ててビルドする
     2. 全言語の JS が、`frontends/<flavor>/_frontend_vite_/` の JS から末尾の Debug ID の snippet と `//# debugId=` の行を除いたものと一致するかを確かめる。
        1 本でも違えば止める（`inject-debug-ids.mjs` は JS とマップの対応を確かめないので、ずれたマップが旧 Debug ID で上がる）。
-       2026-12-30 に一致を確かめたのは taiyme だけ
+       `manifest.json` は fluent-emojis への相対パスがビルドした場所で変わるので、そこだけそろえて比べる
     3. variant-watch の鍵を取り、`frontends/<flavor>/_sourcemaps_/` を新しいマップと入れ替えて
-       `node script/inject-debug-ids.mjs frontends/<flavor> --frontends-in-place` を実行する（JS に入っている ID をマップに写す。JS は変わらない）
-    4. `npm run build:shell -- --sourcemaps` のあと `upload-sourcemaps.mjs <flavor>` で上げる（JS の OTA の配信はし直さなくてよい）
+       `node script/inject-debug-ids.mjs frontends/<flavor> --frontends-in-place` を実行する（JS に入っている ID をマップに写す。JS は変わらない）。
+       入れ替えでは、新しいビルドで出なかった中身の無いマップは前のものを残し、今の JS に Debug ID が無い（前のビルドでマップを取り出さなかった）JS の新しいマップは入れない
+       （入れると inject が JS に ID を足して JS が変わる）。入れ替えの前後で JS と `debug-ids.json` が変わらないことを確かめる
+    4. `npm run build:shell -- --sourcemaps` のあと `upload-sourcemaps.mjs <flavor>` で上げる（JS の OTA の配信はし直さなくてよい）。
+       www/ を対象の variant だけで組み直さないよう、`--out`・`--sourcemaps-dir` を別の場所にして `--variants` で絞り、`upload-sourcemaps.mjs --sourcemaps-dir` で上げる
+    2026-12-30 に 8 本（taiyme・2025.12.2・2026.3.2・haibala・signalsky・cherrypick・yodangang・hataskey）をこの手順で差し替えた（JS はすべて一致）。
+    直しのコミットはそれぞれの ririca-main-<flavor> の先頭に積んであるので、variant-watch の作り直し（手直しの積み直し）でも引き継がれる
     データだけのチャンク（テーマの JSON5 など）のマップは、どの版でも vite の時点で空になる。`collect-frontend-sourcemaps.mjs` は空のマップを取り出さず、
     scripts/ のマップの半分以上が空なら警告する
   - 確かめ方: Web（dev-server）でエラー報告をオンにし、**localStorage の `ririca:sentryDevReports` を `'on'` にして**

@@ -1,5 +1,5 @@
 {
-	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{core} = {base} から試験版の接尾辞〔-beta.0 など〕を外した x.y.z、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
+	"$comment": "ビルド対象 flavor 定義。script/build-all-flavors.sh と script/lib/build-checked-out-flavor.fish が読む。統合後の個別手直し（hanami / juice / io / tempura / nijimiss / signalsky / ltn / type4ny / cherrypick / yodangang / hataskey / taiyme / haibala / 2025.12.2 / 2026.3.2）は作り直し時に旧 ririca-main-<flavor> から cherry-pick し直すこと（統合スクリプト自体は作らない）。fork がサーバーのビルドで版にコミット数を埋め込む flavor は、手直しコミットで版を書き換えず versionFromCommitCount（{ \"format\": \"{base}-<名前>.{count}\" }。{base} = base の package.json の version、{core} = {base} から試験版の接尾辞〔-beta.0 など〕を外した x.y.z、{count} = base のコミットの git rev-list --count）を指定する。ririca-統合.sh が統合のたびに数え直し、そのあとに -ririca.N を付ける（script/lib/flavor-version.mjs）。",
 	"flavors": [
 		{
 			"flavor": "mistems",
@@ -16,7 +16,11 @@
 			"base": "tempura/master",
 			"notes": "統合後に、standalone 配信では起動時の PWA インストールの案内（boot/main-boot.ts の suggestPwaInstall、MkPwaInstallSuggestion.vue。tempura 2.0.31 で追加）を出さない手直しコミット（ブランチ ririca-tempura/no-pwa-suggestion-standalone の先頭 4da63d913a）を旧 ririca-main-tempura から cherry-pick し直すこと（アプリの WebView では display-mode: standalone も navigator.standalone も false で isSecureContext は true のため、ログインした利用者にアプリの中で PWA のインストールを勧めてしまう）"
 		},
-		{ "flavor": "taiyme", "base": "taiyme/develop" },
+		{
+			"flavor": "taiyme",
+			"base": "taiyme/develop",
+			"notes": "統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
+		},
 		{ "flavor": "anatawa12", "base": "anatawa12/vmimi-relay-timeline/releases" },
 		{ "flavor": "yami", "base": "yami/master" },
 		{ "flavor": "shrimpia", "base": "shrimpia/empire" },
@@ -50,7 +54,11 @@
 		{ "flavor": "voskey", "base": "voskey/main" },
 		{ "flavor": "design", "base": "design/main" },
 		{ "flavor": "inokashiraskey", "base": "inokashiraskey/main" },
-		{ "flavor": "haibala", "base": "haibala/master" },
+		{
+			"flavor": "haibala",
+			"base": "haibala/master",
+			"notes": "統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
+		},
 		{
 			"flavor": "square",
 			"base": "square/yuriha-master",
@@ -64,7 +72,7 @@
 		{
 			"flavor": "signalsky",
 			"base": "signalsky/develop",
-			"notes": "二重連結で壊れている locales/index.d.ts を `node -e \"import('./locales/generateDTS.js').then(m=>m.default())\"` で再生成するコミットを統合後に積むこと（frontend-shared の tsc 通過に必要）"
+			"notes": "二重連結で壊れている locales/index.d.ts を `node -e \"import('./locales/generateDTS.js').then(m=>m.default())\"` で再生成するコミットを統合後に積むこと（frontend-shared の tsc 通過に必要）。統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
 		},
 		{
 			"flavor": "mogestudio",
@@ -101,17 +109,17 @@
 		{
 			"flavor": "cherrypick",
 			"base": "4.17.0",
-			"notes": "CherryPick 本流（kokonect-link/cherrypick）のタグ 4.17.0（= master の d099587187。本家 2025.10.2 ベース）。misskey/ にリモート cherrypick = https://github.com/kokonect-link/cherrypick.git が要る（tagOpt は --no-tags。CherryPick の 4.10.0〜4.15.0 などのタグは手元の別のタグとぶつかるので、使うタグだけ `git -C misskey fetch cherrypick refs/tags/<版>:refs/tags/<版>` で取る。ririca-統合.sh の fetch --all --tags では「would clobber existing tag」が出るが止まらない）。素の CherryPick 4.15 以降のサーバーと、kokonect-link/cherrypick を名乗るサーバーに当てる（variant-rules.json）。요단강 익스프레스（yodangang.express）は別の variant yodangang。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・settings/index.vue がぶつかる（rerere に記録済み。yodangang と同じ解き方で自動で通る。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない。yodangang と同じ中身）を旧 ririca-main-cherrypick（または ririca-main-yodangang）から cherry-pick し直すこと。CherryPick の新しい版（4.18 など）に上げるときは、そのタグを取って base を差し替える"
+			"notes": "CherryPick 本流（kokonect-link/cherrypick）のタグ 4.17.0（= master の d099587187。本家 2025.10.2 ベース）。misskey/ にリモート cherrypick = https://github.com/kokonect-link/cherrypick.git が要る（tagOpt は --no-tags。CherryPick の 4.10.0〜4.15.0 などのタグは手元の別のタグとぶつかるので、使うタグだけ `git -C misskey fetch cherrypick refs/tags/<版>:refs/tags/<版>` で取る。ririca-統合.sh の fetch --all --tags では「would clobber existing tag」が出るが止まらない）。素の CherryPick 4.15 以降のサーバーと、kokonect-link/cherrypick を名乗るサーバーに当てる（variant-rules.json）。요단강 익스프레스（yodangang.express）は別の variant yodangang。CherryPick は misskey-js を cherrypick-js、#misskey_app を #cherrypick_app に改名している。boot.js はバックエンドにある形（legacy-frontend-loader.mjs が loader/ に置く）。統合では MkCustomEmoji.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・settings/index.vue がぶつかる（rerere に記録済み。yodangang と同じ解き方で自動で通る。MkVisitorDashboard.vue の data-cy-signup は resolve-flavor.py が扱う）。telemetry.ts は CherryPick に無いのに統合で追加として入る。統合後に、CherryPick 用の手直しコミット（telemetry.ts の削除・standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・CherryPick への寄付の導線を出さない。yodangang と同じ中身）を旧 ririca-main-cherrypick（または ririca-main-yodangang）から cherry-pick し直すこと。CherryPick の新しい版（4.18 など）に上げるときは、そのタグを取って base を差し替える。統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
 		},
 		{
 			"flavor": "yodangang",
 			"base": "yodangang/ydg-4.17-prod",
-			"notes": "요단강 익스프레스（yodangang.express）のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。CherryPick 本流のタグ 4.17.0（d099587187）に、요단강 独自のコミット 3 つ（1bc9977493 yodangang customization・5efcdcb9cc・2385095735。匿名チャンネル〔anonymize.ts・channel-editor.vue・cherrypick-js の型〕と、ブランドの差し替え〔favicon・splash・welcome.entrance.classic.vue・visitor.vue〕）を載せたもの。版の文字列は本流と同じ 4.17.0 なので、判定は variant-rules.json の repositoryRules（/api/meta の repositoryUrl が github.com/yodangang-express/cherrypick。first: true で版の規則より先に見る）。2026-12-17 までは variant cherrypick としてこの中身を配っていた（そのときの成果物は frontends.bak/cherrypick）。統合と手直しは cherrypick と同じ（rerere に記録済み）。統合後に、CherryPick 用の手直しコミットを旧 ririca-main-yodangang から cherry-pick し直すこと"
+			"notes": "요단강 익스프레스（yodangang.express）のブランチ ydg-4.17-prod（misskey/ にリモート yodangang = https://github.com/yodangang-express/cherrypick.git が要る）。CherryPick 本流のタグ 4.17.0（d099587187）に、요단강 独自のコミット 3 つ（1bc9977493 yodangang customization・5efcdcb9cc・2385095735。匿名チャンネル〔anonymize.ts・channel-editor.vue・cherrypick-js の型〕と、ブランドの差し替え〔favicon・splash・welcome.entrance.classic.vue・visitor.vue〕）を載せたもの。版の文字列は本流と同じ 4.17.0 なので、判定は variant-rules.json の repositoryRules（/api/meta の repositoryUrl が github.com/yodangang-express/cherrypick。first: true で版の規則より先に見る）。2026-12-17 までは variant cherrypick としてこの中身を配っていた（そのときの成果物は frontends.bak/cherrypick）。統合と手直しは cherrypick と同じ（rerere に記録済み）。統合後に、CherryPick 用の手直しコミットを旧 ririca-main-yodangang から cherry-pick し直すこと。統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
 		},
 		{
 			"flavor": "hataskey",
 			"base": "hata-14.0",
-			"notes": "tolehata/hataskey（はたすきー misskey.hatachanoima.net。misskey/ にリモート hata = https://github.com/tolehata/hataskey.git が要る）。ベースは fork のタグ（ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す。CherryPick 系で本家 2026.11.0 ベース。統合では config.ts（ワーカーでも読めるよう hasWindow で分けた形に、apiUrl・wsOrigin を address.origin で合わせる）・MkCustomEmoji.vue・share.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・accounts.ts・settings/notifications.vue がぶつかる（rerere に記録済み）。統合後に、hataskey 用の手直しコミット（standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・寄付の導線を出さない・入口の画面 WelcomePeek のログインを Riricaメニューに任せ参加するボタンを出さない）を旧 ririca-main-hataskey から cherry-pick し直すこと"
+			"notes": "tolehata/hataskey（はたすきー misskey.hatachanoima.net。misskey/ にリモート hata = https://github.com/tolehata/hataskey.git が要る）。ベースは fork のタグ（ririca-統合.sh の fetch --all --tags で取れる）。サーバーが新しいタグに上がったら base を差し替えて作り直す。CherryPick 系で本家 2026.11.0 ベース。統合では config.ts（ワーカーでも読めるよう hasWindow で分けた形に、apiUrl・wsOrigin を address.origin で合わせる）・MkCustomEmoji.vue・share.vue・MkPostForm.vue・MkPageHeader.vue・main-boot.ts・about-misskey.vue・accounts.ts・settings/notifications.vue がぶつかる（rerere に記録済み）。統合後に、hataskey 用の手直しコミット（standalone-share.ts の型を cherrypick-js から読む・起動時のプッシュ通知の案内ダイアログを出さない・寄付の導線を出さない・入口の画面 WelcomePeek のログインを Riricaメニューに任せ参加するボタンを出さない）を旧 ririca-main-hataskey から cherry-pick し直すこと。統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（このベースは vite 8〔rolldown〕でもプラグインが本家の astring 版のままで、map を返さないためマップが作り直し前の位置のままずれる。出力するコードは変わらない。ベースが magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
 		},
 		{ "flavor": "2026.12.0", "base": "2026.12.0" },
 		{ "flavor": "2026.11.1", "base": "2026.11.1" },
@@ -120,11 +128,15 @@
 		{ "flavor": "2026.7.0", "base": "2026.7.0" },
 		{ "flavor": "2026.6.0", "base": "2026.6.0" },
 		{ "flavor": "2026.5.4", "base": "2026.5.4" },
-		{ "flavor": "2026.3.2", "base": "2026.3.2" },
+		{
+			"flavor": "2026.3.2",
+			"base": "2026.3.2",
+			"notes": "統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
+		},
 		{
 			"flavor": "2025.12.2",
 			"base": "2025.12.2",
-			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）"
+			"notes": "misskey.cloud 向け（/api/meta の repositoryUrl は fedibird/misskey だが 2024.3.1 のままのため本家タグから作成、MISSRIRICA-22）。統合後に、CSS Modules のクラス名を展開するプラグイン（packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts）がソースマップを返すようにする手直しコミット（ブランチ ririca-vite7/unwind-sourcemap の先頭 d4571fb9d6）を cherry-pick し直すこと（vite 7 系〔rollup〕のベースでは、このプラグインの astring 版が renderChunk で map を返さず、rollup がチャンクのマップを丸ごと空〔sources: []〕にするため。出力するコードは変わらない。ベースが vite 8 の magic-string 版のプラグインに上がったら不要で、そのときは cherry-pick がぶつかるので外す）"
 		},
 		{ "flavor": "buiso", "base": "buiso/custom" },
 		{ "flavor": "jiskey", "base": "jiskey/master", "notes": "jj1guj/jiskey（jiskey.dev。misskey/ にリモート jiskey = https://github.com/jj1guj/jiskey.git が要る）。サーバーは本家と同じ版（2026.12.0）を名乗るので、判定は variant-rules.json の repositoryRules。jiskey はリリースのたびにタグ jiskey_<版> を master に打ち、Docker イメージもそのタグから作る（.github/workflows/jiskey_docker.yml）ので、base は master（既定ブランチ jiskey_develop と同じツリー。develop は本家の develop の写し）。2026-12-20 の統合はコンフリクトなし" },
