@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findHandFixes } from '../../script/variant-watch/lib/fork-git.mjs';
-import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, keptReviewOps, matchesByCalendarOnly, nextActionFor, nextUnfinished, planResolve, staleTargets } from '../../script/variant-watch/lib/pipeline.mjs';
+import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, keptReviewOps, latestReported, matchesByCalendarOnly, nextActionFor, nextUnfinished, opsForTarget, planResolve, staleTargets } from '../../script/variant-watch/lib/pipeline.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 test('手直しは「Version updated to:」より後。印が無ければ確認が必要（コードレビュー H4）', () => {
@@ -199,4 +199,24 @@ test('確認の段で通した記録: ビルドまで進んだものだけ 2.0 �
 		],
 	};
 	assert.deepEqual(keptReviewOps(state).map((o) => o.value.flavor), ['type4ny']);
+});
+
+test('12-30 narikiri: base が fork のタグの新しい fork は、flavors.json にタグの名前と取り方の notes を書く（azkey と同じ書き方）', () => {
+	const t = {
+		kind: 'C', flavor: 'narikiri', base: '2026.12.1-narikiri.6', targetVersion: '2026.12.1-narikiri.6', versionRule: '-narikiri([.+\\d-]|$)', repositoryRule: null,
+		servers: [{ host: 'n-kaiwai.work', version: '2026.12.1-narikiri.6', repositoryUrl: 'https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2' }],
+		baseTag: { tag: '2026.12.1-narikiri.6', remote: 'narikiri', url: 'https://github.com/kokoisan/misskey-narikiri' },
+	};
+	const flavor = opsForTarget(t).find((o) => o.file === 'script/flavors.json').value;
+	assert.equal(flavor.base, '2026.12.1-narikiri.6');
+	assert.match(flavor.notes, /kokoisan\/misskey-narikiri（n-kaiwai\.work）。ベースは fork のタグ（misskey\/ にリモート narikiri = https:\/\/github\.com\/kokoisan\/misskey-narikiri\.git が要る/);
+	// ブランチの fork は今までどおり notes を書かない
+	const branch = opsForTarget({ ...t, base: 'narikiri/main', baseTag: null }).find((o) => o.file === 'script/flavors.json').value;
+	assert.deepEqual(branch, { flavor: 'narikiri', base: 'narikiri/main' });
+});
+
+test('Sentry の版は、サーバーごとに一番新しいものを使う', () => {
+	assert.equal(latestReported(['2026.12.0-pie-3.7.3', '2026.12.0-pie-3.7.10', null, '2026.11.1-pie-3.7.3']), '2026.12.0-pie-3.7.10');
+	assert.equal(latestReported([null]), null);
+	assert.equal(latestReported(undefined), null);
 });
