@@ -9,6 +9,9 @@
 // locale inliner を同じ入力でもう一度動かして編集の位置を読み取り、マップの生成側の位置を写す
 // （再現した出力が実ファイルと一致したものだけマップを書く）。
 // 出力: <outDir>/<lang>/<hash>.js.map（同梱する言語のみ）と <outDir>/<worker>.js.map
+// 元のソースへの対応を 1 つも持たないマップ（sources: [] など）は取り出さない（Debug ID も入らない）。
+// データだけのチャンク（テーマの JSON5 など）は vite の時点でこの形になる。ほとんどのチャンクがこの形なら、
+// renderChunk のプラグインが map を返していない（rollup〔vite 7 系〕はチャンクのマップを丸ごと空にする）ので警告する。
 // 最後に built/_frontend_vite_ の .map をすべて消す（アプリに同梱しない）。
 // tsx で動かすのは、fork の locale inliner（TypeScript）をそのまま import するため。
 
@@ -17,7 +20,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BUNDLED_LANGS } from './lib/frontend-langs.mjs';
-import { runsFromMagicString, shiftSourceMap, verifyRuns } from './lib/sourcemap-shift.mjs';
+import { hasSourceMappings, runsFromMagicString, shiftSourceMap, verifyRuns } from './lib/sourcemap-shift.mjs';
 
 const [misskeyArg, outArg] = process.argv.slice(2);
 if (misskeyArg == null || outArg == null) {
@@ -52,6 +55,17 @@ if (!hasMaps) {
 
 let written = 0;
 let mismatched = 0;
+// vite の出力の時点で中身の無いマップ（scripts/ のマップは言語ごとに数えず 1 本と数える）
+const viteMaps = new Set();
+const emptyMaps = new Set();
+const isEmptyViteMap = (name, map) => {
+	// scripts/ のマップは言語ごとに読むので、2 回目からは前の判定を使う
+	if (viteMaps.has(name)) return emptyMaps.has(name);
+	viteMaps.add(name);
+	if (hasSourceMappings(map)) return false;
+	emptyMaps.add(name);
+	return true;
+};
 try {
 	const builderDir = join(misskeyDir, 'packages', 'frontend-builder');
 	const { LocaleInliner } = await import(pathToFileURL(join(builderDir, 'locale-inliner.ts')).href);
@@ -73,11 +87,12 @@ try {
 
 	for (const lang of BUNDLED_LANGS) {
 		if (locales[lang] == null || !existsSync(join(viteDir, lang))) continue;
-		mkdirSync(join(outDir, lang), { recursive: true });
 		for (const chunk of inliner.chunks) {
 			const mapPath = join(scriptsDir, `${chunk.fileName}.map`);
 			const localizedPath = join(viteDir, lang, chunk.fileName);
 			if (!existsSync(mapPath) || !existsSync(localizedPath)) continue;
+			const map = JSON.parse(readFileSync(mapPath, 'utf-8'));
+			if (isEmptyViteMap(`scripts/${chunk.fileName}`, map)) continue;
 			const ms = new MagicString(chunk.sourceCode);
 			applyWithLocale(ms, chunk.modifications, lang, locales[lang], blankLogger);
 			const localized = readFileSync(localizedPath, 'utf-8');
@@ -88,10 +103,11 @@ try {
 				if (mismatched <= 5) console.warn(`[sourcemaps] ${lang}/${chunk.fileName}: ${problem}（マップを作りません）`);
 				continue;
 			}
-			const map = JSON.parse(readFileSync(mapPath, 'utf-8'));
 			// scripts/ と <lang>/ は同じ階層なので、sources の相対パスはそのまま使える
 			const shifted = shiftSourceMap(map, chunk.sourceCode, localized, runs);
 			shifted.file = chunk.fileName;
+			// 言語のディレクトリは最初に書くときに作る（中身のあるマップが 1 本も無ければ _sourcemaps_ を作らない）
+			mkdirSync(join(outDir, lang), { recursive: true });
 			writeFileSync(join(outDir, lang, `${chunk.fileName}.map`), JSON.stringify(shifted));
 			written++;
 		}
@@ -104,10 +120,27 @@ try {
 // 言語に依存しないファイル（ワーカー: draw-blurhash 等）は vite のマップをそのまま使う
 for (const name of readdirSync(viteDir)) {
 	if (!name.endsWith('.js.map')) continue;
+	const raw = readFileSync(join(viteDir, name));
+	let map;
+	try {
+		map = JSON.parse(raw.toString('utf-8'));
+	} catch (err) {
+		// 壊れたマップが 1 本あっても、残りの取り出しと built の .map の削除は続ける
+		console.warn(`[sourcemaps] ${name}: マップを読めませんでした（取り出しません）: ${err?.message ?? err}`);
+		continue;
+	}
+	if (isEmptyViteMap(name, map)) continue;
 	mkdirSync(outDir, { recursive: true });
-	writeFileSync(join(outDir, name), readFileSync(join(viteDir, name)));
+	writeFileSync(join(outDir, name), raw);
 	written++;
 }
 
+const scriptMaps = [...viteMaps].filter((name) => name.startsWith('scripts/')).length;
+const emptyScriptMaps = [...emptyMaps].filter((name) => name.startsWith('scripts/')).length;
+if (scriptMaps > 0 && emptyScriptMaps * 2 >= scriptMaps) {
+	console.warn(`[sourcemaps] vite が出した scripts/ のマップ ${scriptMaps} 本のうち ${emptyScriptMaps} 本が元のソースへの対応を持ちません（取り出しません）。`
+		+ 'renderChunk のプラグインが map を返していない見込みです（rollup〔vite 7 系〕はチャンクのマップを空にする。vite のビルドのログの SOURCEMAP_BROKEN）。'
+		+ 'sentry-check スキルの「variant のソースマップ」を参照');
+}
 const removed = removeMaps(viteDir);
-console.log(`[sourcemaps] ${written} 本のマップを ${outDir} に出力（不一致 ${mismatched} 本）。built から .map を ${removed} 本削除`);
+console.log(`[sourcemaps] ${written} 本のマップを ${outDir} に出力（不一致 ${mismatched} 本・中身の無いマップ ${emptyMaps.size} 本）。built から .map を ${removed} 本削除`);

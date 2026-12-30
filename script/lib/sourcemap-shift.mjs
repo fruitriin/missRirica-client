@@ -74,6 +74,22 @@ function encodeVlq(value) {
 	return out;
 }
 
+/**
+ * マップが元のソースへの対応を 1 つでも持つか。
+ * rollup（vite 7）は renderChunk のプラグインが map を返さないと、チャンクのマップを sources: []・mappings: '' にする
+ * （SOURCEMAP_BROKEN）。そういうマップは Sentry で js_invalid_sourcemap_location になるだけなので、取り出さない
+ */
+export function hasSourceMappings(map) {
+	if (!Array.isArray(map?.sources) || map.sources.length === 0) return false;
+	if (typeof map.mappings !== 'string') return false;
+	try {
+		return decodeMappings(map.mappings).some((segs) => segs.some((seg) => seg.length >= 4));
+	} catch {
+		// mappings が壊れている（不正な文字）マップも、元のソースへは辿れない
+		return false;
+	}
+}
+
 /** decodeMappings の逆 */
 export function encodeMappings(lines) {
 	let srcIdx = 0;
