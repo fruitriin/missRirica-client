@@ -159,4 +159,5 @@ CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切�
 - Android の取得の進み具合（`DownloadService.calcTotalPercent`）も同じ patch で、10〜70 に丸める（70 で止まる）のを iOS と同じ線形に直している（ネイティブ 2.0.5 から）。
   シェルは `src/shell/ota-state.js` の `progressIsLinear` でネイティブの版を見て読み方を変える。提案の下書きは `docs/upstream/capgo-progress-scale.md`
 - ストアの更新（ネイティブのビルドの変化）で差分のキャッシュ `capgo_downloads` を消さないのも同じ patch（ネイティブ 2.0.6 から）。新しいストアの版向けの OTA で、同梱に無い variant を取り直さずに済む。
+- Android の取得の失敗の文言に原因（最初に失敗したファイル・段階・HTTP の status・例外）を付けるのも同じ patch（ネイティブ 2.0.7 から。MISSRIRICA-5G）。2.0.6 までの Android は原因が `Failed to download from: <url>` だけで、分類は other になる
   iOS は manifest の取得のあとに、どのバンドルからもハードリンクされていないキャッシュを消す。Android はハードリンクを作れないので刈り込まない。詳細は knowhow、提案の下書きは `docs/upstream/capgo-keep-cache-across-native-update.md`
