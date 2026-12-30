@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.5"
+			"2.0.6+ota.5.6"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -137,8 +137,8 @@
 				"part": "f16e794ae5007b9620bcebad1b6bebda9b5c9418e90ec28ca75b4088774e5e72"
 			},
 			"nala": {
-				"version": "2026.12.0-nala.1-ririca.0",
-				"part": "c2e2d607e2dc7a267c92d9cac03ec8c2788b37e52489c390e864d9ce1619c32d"
+				"version": "2026.12.1-nala.1-ririca.0",
+				"part": "7b5ac8eb07408f03b933fadf0189de1c1a1fb2b8aa3ccc2f7f954ad7ce99a2d4"
 			},
 			"nicomedkey": {
 				"version": "2026.12.1-nicomedkey-ririca.0",
@@ -199,6 +199,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-30",
+			"versions": [
+				"2.0.6+ota.5.6"
+			],
+			"changes": [
+				{
+					"variant": "nala",
+					"change": "updated",
+					"from": "2026.12.0-nala.1-ririca.0",
+					"to": "2026.12.1-nala.1-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-30",
 			"versions": [

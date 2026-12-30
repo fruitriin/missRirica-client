@@ -31,7 +31,7 @@
 
 ### Plan の外で残っていること
 
-- variant-watch の確認待ち（2026-12-30）: nala（作った版 2026.12.0 とサーバーの 2026.12.1 が違う）・sylph（止める項目 7 件。見送りの案）
+- variant-watch の確認待ち（2026-12-30）: fujisan1（fork が 2026.11.1 のソースを公開するまで待つ）・sylph（止める項目 7 件。見送りの案）
 - rhythmisskey.games（本家 2024.11.0）の variant を足すか（MISSRIRICA-8N・27。オーナー判断）
 - Sentry の 12-16 より前からの未解決 40 件ほどの仕分け（2K の SIGABRT 24 回・4E の Fragment・45 の PERMISSION_DENIED など）
 - シミュレータ・開発のビルドのネイティブのクラッシュが Sentry に届く（JS の isDevEvent を通らない。MISSRIRICA-8R）
