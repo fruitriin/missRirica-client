@@ -224,7 +224,7 @@ export function applyOps(root, ops) {
 }
 
 /** 新しい fork の variant を足すときの op の一覧（判定の規則・名前・flavors.json・規則の確かめの例） */
-export function opsForNewFork({ flavor, base, versionRule, repositoryRule, label, note, exampleVersion, exampleRepositoryUrl }) {
+export function opsForNewFork({ flavor, base, versionRule, repositoryRule, label, note, exampleVersion, exampleRepositoryUrl, baseNote = null }) {
 	const ops = [];
 	const today = new Date().toISOString().slice(0, 10);
 	const autoNote = note ?? `variant-watch が ${today} に自動で足した（例: ${exampleVersion}${exampleRepositoryUrl != null ? `、${exampleRepositoryUrl}` : ''}）`;
@@ -238,7 +238,7 @@ export function opsForNewFork({ flavor, base, versionRule, repositoryRule, label
 		});
 	}
 	if (label != null) ops.push({ file: 'script/variant-rules.json', path: ['labels'], name: flavor, value: label });
-	ops.push({ file: 'script/flavors.json', path: ['flavors'], key: 'flavor', value: { flavor, base } });
+	ops.push({ file: 'script/flavors.json', path: ['flavors'], key: 'flavor', value: { flavor, base, ...(baseNote != null ? { notes: baseNote } : {}) } });
 	ops.push({
 		file: 'test/variant-watch/rule-cases.json',
 		path: ['cases'],

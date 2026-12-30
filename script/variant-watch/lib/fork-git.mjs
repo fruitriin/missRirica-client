@@ -2,10 +2,17 @@
 // 作業はすべて worktree の misskey/（いつもの misskey/ の git worktree）で行う。ref・remote・rerere の記録はいつもの misskey/ と共有する
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { stripCommitHash } from './classify.mjs';
 import { git, gitLine } from './proc.mjs';
 
 const UPSTREAM_TAG_RE = /^\d{4}\.\d{1,2}\.\d+$/;
 const SAFE_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/;
+/** base にするタグの名前（flavors.json の base に名前だけで書くので、describeBase が remote のブランチと読み違えないよう / を含めない） */
+const SAFE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,100}$/;
+/** 本家のタグの形（試験版を含む）。fork には本家のタグがコピーされていることが多く、版の名前で引くと本家のソースを fork として作ってしまう */
+const UPSTREAM_LIKE_TAG_RE = /^\d{4}\.\d{1,2}\.\d+(?:-(?:alpha|beta|rc)(?:[.-]?\d+)*)?$/i;
+/** rev-parse で特別な意味を持つ名前（タグの名前として base に書くと別のものを指す） */
+const RESERVED_REF_RE = /^(?:HEAD|FETCH_HEAD|ORIG_HEAD|MERGE_HEAD|CHERRY_PICK_HEAD|REVERT_HEAD|AUTO_MERGE|stash)$/i;
 
 export function remotes(dir) {
 	const r = git(dir, ['remote', '-v']);
@@ -41,19 +48,57 @@ export function fetchForIntegration(dir, baseInfo) {
 	];
 	if (baseInfo.kind === 'upstream-tag') steps.push(['fetch', '--no-tags', 'upstream', `refs/tags/${baseInfo.tag}:refs/tags/${baseInfo.tag}`]);
 	else if (baseInfo.kind === 'remote-branch') steps.push(['fetch', '--no-tags', baseInfo.remote, `+refs/heads/${baseInfo.branch}:refs/remotes/${baseInfo.remote}/${baseInfo.branch}`]);
+	// fork のタグ（新しい fork の base。remote が分かるときだけ取る）。+ を付けない: 同じ名前のタグが別の中身で手元にあれば上書きせずに止まる
+	else if (baseInfo.kind === 'tag' && baseInfo.remote != null) steps.push(['fetch', '--no-tags', baseInfo.remote, `refs/tags/${baseInfo.tag}:refs/tags/${baseInfo.tag}`]);
 	for (const args of steps) {
 		const r = git(dir, args, { timeoutMs: 10 * 60_000 });
 		if (!r.ok) return { ok: false, error: `git ${args.join(' ')}: ${r.stderr.trim().split('\n').slice(-2).join(' ')}` };
 	}
 	// upstream/develop は fetch <remote> <branch> では FETCH_HEAD にしか入らないので、追跡ブランチも合わせる
 	git(dir, ['fetch', '--no-tags', 'upstream', '+refs/heads/develop:refs/remotes/upstream/develop'], { timeoutMs: 10 * 60_000 });
-	const sha = gitLine(dir, ['rev-parse', '--verify', `${baseInfo.ref}^{commit}`]);
+	// fork のタグは refs/tags/ で引く（名前だけだと同じ名前のブランチなどを指すことがある）
+	const ref = baseInfo.kind === 'tag' && baseInfo.remote != null ? `refs/tags/${baseInfo.tag}` : baseInfo.ref;
+	const sha = gitLine(dir, ['rev-parse', '--verify', `${ref}^{commit}`]);
 	if (sha == null) return { ok: false, error: `${baseInfo.ref} が見つからない` };
 	return { ok: true, sha };
 }
 
-/** 新しい fork の remote を用意する（同じ URL の remote があればそれを使う）。既定のブランチも決める */
-export function ensureForkRemote(dir, { name, url, branch }) {
+/** git ls-remote --heads --tags の出力から、ブランチとタグの名前を取り出す（純関数。注釈付きのタグの ^{} の行は名前に数えない） */
+export function parseLsRemote(text) {
+	const heads = [];
+	const tags = [];
+	for (const line of String(text ?? '').split('\n')) {
+		const m = /^[0-9a-f]{40,64}\s+refs\/(heads|tags)\/(\S+)$/.exec(line.trim());
+		if (m == null || m[2].endsWith('^{}')) continue;
+		(m[1] === 'heads' ? heads : tags).push(m[2]);
+	}
+	return { heads, tags };
+}
+
+/**
+ * repositoryUrl の /tree/<ref> から、取ってくる ref を決める（純関数）。
+ * /tree/<ref> がブランチならそのブランチ。ブランチに無ければタグを探し、サーバーの版と同じ名前のタグ（末尾のコミットのハッシュを外した名前も見る）を
+ * /tree/<ref> のタグより優先する（管理者が repositoryUrl を古いタグのまま置いていることがある。n-kaiwai.work は .2 のまま、サーバーは .6。MISSRIRICA-9C）
+ * @param {{ heads: string[], tags: string[] }} refs
+ * @param {{ treeRef: string, serverVersion?: string | null }} opts
+ * @returns {{ ok: true, kind: 'branch' | 'tag', name: string } | { ok: false, error: string }}
+ */
+export function pickForkRef(refs, { treeRef, serverVersion = null }) {
+	if (refs.heads.includes(treeRef)) return { ok: true, kind: 'branch', name: treeRef };
+	// サーバーの版から引く候補は、本家のタグの形のものを外す（fork にコピーされた本家のタグを選ばない）。/tree/<ref> は管理者が指したものなのでそのまま見る
+	const fromVersion = [serverVersion, serverVersion != null ? stripCommitHash(serverVersion) : null].filter((v) => typeof v === 'string' && v !== '' && !UPSTREAM_LIKE_TAG_RE.test(v));
+	const tag = [...fromVersion, treeRef].find((c) => refs.tags.includes(c));
+	if (tag != null) return { ok: true, kind: 'tag', name: tag };
+	return { ok: false, error: `repositoryUrl の /tree/${treeRef} が fork のブランチにもタグにも無い${serverVersion != null ? `（サーバーの版 ${serverVersion} のタグも無い）` : ''}` };
+}
+
+/**
+ * 新しい fork の remote を用意する（同じ URL の remote があればそれを使う）。取ってくるブランチかタグも決める。
+ * branch（repositoryUrl の /tree/<ref>）があれば ls-remote でブランチかタグかを確かめる（pickForkRef）。無ければ既定のブランチ。
+ * タグに決まったときは base をタグの名前にする（script/flavors.json の azkey・mogestudio と同じ書き方。fetchForIntegration に remote を渡すと取ってくる）
+ * @returns {{ ok: true, remote: string, added: boolean, branch?: string, tag?: string, base: string } | { ok: false, remote?: string, added?: boolean, error: string }}
+ */
+export function ensureForkRemote(dir, { name, url, branch, serverVersion = null }) {
 	const existing = [...remotes(dir)].find(([, u]) => normUrl(u) === normUrl(url));
 	let remote = existing?.[0] ?? null;
 	let added = false;
@@ -70,6 +115,20 @@ export function ensureForkRemote(dir, { name, url, branch }) {
 		const m = /^ref: refs\/heads\/(\S+)\s+HEAD/m.exec(r.stdout);
 		if (m == null) return { ok: false, remote, added, error: `既定のブランチが分からない（${r.stderr.trim().split('\n')[0] ?? ''}）` };
 		useBranch = m[1];
+	} else {
+		const r = git(dir, ['ls-remote', '--heads', '--tags', url], { timeoutMs: 60_000 });
+		if (!r.ok) return { ok: false, remote, added, transient: true, error: `fork のブランチ・タグを読めない（${r.stderr.trim().split('\n')[0] ?? ''}）` };
+		const picked = pickForkRef(parseLsRemote(r.stdout), { treeRef: useBranch, serverVersion });
+		if (!picked.ok) return { ok: false, remote, added, error: picked.error };
+		if (picked.kind === 'tag') {
+			// タグの名前もサーバーの repositoryUrl・版（外から来る値）由来。refspec と flavors.json の base に入れるので形を絞る
+			if (!SAFE_TAG_RE.test(picked.name) || RESERVED_REF_RE.test(picked.name) || picked.name.includes('..') || picked.name.endsWith('.lock')) {
+				return { ok: false, remote, added, error: `タグの名前の形が想定外（${picked.name}）` };
+			}
+			if (UPSTREAM_LIKE_TAG_RE.test(picked.name)) return { ok: false, remote, added, error: `fork のタグ ${picked.name} は本家のタグと同じ形で、本家のタグと取り違える。base を手で決める` };
+			return { ok: true, remote, added, tag: picked.name, base: picked.name };
+		}
+		useBranch = picked.name;
 	}
 	// ブランチ名はサーバーの repositoryUrl（外から来る値）由来。refspec に入れるので、ふつうのブランチ名の形だけを受け付ける
 	if (!SAFE_BRANCH_RE.test(useBranch) || useBranch.includes('..') || useBranch.endsWith('.lock')) {

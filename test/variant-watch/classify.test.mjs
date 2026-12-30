@@ -205,3 +205,33 @@ test('補助: 版の分け方・規則の案・名前の案・月の下限の正
 	const re = new RegExp(monthLowerBoundPattern(2029, 3));
 	assert.ok(re.test('2029.3.0') && re.test('2030.1.0') && !re.test('2029.2.0') && !re.test('2028.12.0'));
 });
+
+test('12-30 MISSRIRICA-93: /api/meta が取れなくても、Sentry の版が版の規則で既知の variant に決まれば作り直しに進める', () => {
+	// misskey.04.si は 443 番が時間切れで /api/meta を読めない。Sentry の版（server_version）は 2026.12.0-pie-3.7.3
+	const down = (host, reportedVersion) => ({ host, reportedVersion, meta: null, software: null, metaError: '/api/meta: The operation was aborted due to timeout' });
+	const a = classifyServer(down('misskey.04.si', '2026.12.0-pie-3.7.3'), ctxAt({ catalog: { pie: '2026.11.1-pie-3.7.3-ririca.0' } }));
+	assert.equal(a.kind, 'A');
+	assert.equal(a.flavor, 'pie');
+	assert.equal(a.version, '2026.12.0-pie-3.7.3', '作り直しの的にする版は Sentry の版');
+	assert.equal(a.matchedBy, 'version');
+	assert.equal(a.versionSource, 'sentry');
+	// その版をもう配っていれば F（記録だけ）
+	assert.equal(classifyServer(down('misskey.04.si', '2026.12.0-pie-3.7.3'), ctxAt({ catalog: { pie: '2026.12.0-pie-3.7.3-ririca.0' } })).kind, 'F');
+	// 新しい fork（規則に当たらない）・規則だけあって variant が無い・本家の版は、今までどおり記録だけ
+	assert.equal(classifyServer(down('new.example', '2026.12.0-brandnew.1'), ctxAt()).kind, 'E');
+	assert.equal(classifyServer(down('misskey.04.si', '2026.12.0-pie-3.7.3'), { ...ctxAt(), flavors: ctxAt().flavors.filter((f) => f.flavor !== 'pie') }).kind, 'E');
+	assert.equal(classifyServer(down('plain.example', '2026.12.9'), ctxAt()).kind, 'E');
+	assert.equal(classifyServer(down('none.example', null), ctxAt()).kind, 'E');
+	// Sentry の版が配っている版より新しくなければ記録だけ（古いイベント。作り直しても fork の先頭の版とは揃わない）
+	assert.equal(classifyServer(down('misskey.04.si', '2026.10.0-pie-3.7.0'), ctxAt({ catalog: { pie: '2026.11.1-pie-3.7.3-ririca.0' } })).kind, 'E');
+	// /api/meta が取れたサーバーと混ざったら、作り直しの的にする版は /api/meta の版（Sentry の版は端末が送る値）
+	const plan = planTargets([
+		{ ...classifyServer(down('fake.example', '9999.1.0-pie-9'), ctxAt({ catalog: { pie: '2026.11.1-pie-3.7.3-ririca.0' } })), issues: ['I-1'] },
+		{ ...classifyServer(server('pie.example', '2026.12.1-pie-3.7.4'), ctxAt({ catalog: { pie: '2026.11.1-pie-3.7.3-ririca.0' } })), issues: ['I-2'] },
+	]);
+	assert.equal(plan.targets.length, 1);
+	assert.equal(plan.targets[0].targetVersion, '2026.12.1-pie-3.7.4');
+	assert.equal(plan.targets[0].servers[0].host, 'pie.example');
+	// 除外の一覧は meta が取れなくても先に効く
+	assert.equal(classifyServer(down('misskey.04.si', '2026.12.0-pie-3.7.3'), ctxAt({ ignore: [{ host: 'misskey.04.si', reason: 'x' }] })).kind, 'D');
+});

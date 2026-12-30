@@ -8,6 +8,7 @@
 //   C 新しい fork                   → ソースを探して足す（確かめが通れば確認なし。needsConfirmation があれば見送り）
 //   D 対象外                        → 除外の一覧（ignore.json）に入れ、次から報告しない
 //   E 対応しなくてよい              → 記録だけ（本家の古い版・試験版、サーバーに届かない）
+//                                     （サーバーに届かなくても、Sentry の版が版の規則で既知の variant に決まるなら A。MISSRIRICA-93）
 //   F もう直っている                → 記録だけ（いまの meta の版に合う variant が catalog にある。OTA を取り込んでいない端末の報告）
 import { recommendVariantDetail, sameServerVersion, upstreamVariants } from '../../../src/shell/variant-select.js';
 import { variantBaseVersion } from '../../../src/shell/version-mismatch.js';
@@ -151,12 +152,20 @@ export function monthLowerBoundPattern(year, month) {
  */
 export function classifyServer(server, ctx) {
 	const host = server.host;
-	const meta = server.meta ?? null;
-	const out = { host, reportedVersion: server.reportedVersion ?? null, version: meta?.version ?? null, repositoryUrl: meta?.repositoryUrl ?? null, software: server.software ?? null };
+	let meta = server.meta ?? null;
+	let out = { host, reportedVersion: server.reportedVersion ?? null, version: meta?.version ?? null, repositoryUrl: meta?.repositoryUrl ?? null, software: server.software ?? null };
 	const ignored = matchIgnore(ctx.ignore, { host, repositoryUrl: meta?.repositoryUrl });
 	if (ignored != null) return { ...out, kind: 'D', alreadyIgnored: true, reason: `除外の一覧にある（${ignored.reason ?? '理由なし'}）` };
+	let fromSentry = null;
 	if (meta == null || typeof meta.version !== 'string' || meta.version === '') {
-		return { ...out, kind: 'E', reason: `サーバーの情報が取れない（${server.metaError ?? '/api/meta が読めない'}）。記録だけ` };
+		// /api/meta が取れない（ここからは届かないサーバー。misskey.04.si は 443 番が時間切れ。MISSRIRICA-93）。
+		// Sentry の版（端末が見たサーバーの版）が版の規則で既知の variant に決まるときだけ、その版で作り直しに進める。
+		// repositoryUrl が分からないので、リポジトリの規則・新しい fork・本家のタグは判断しない（記録だけ）
+		const known = knownFlavorByVersionRule(server.reportedVersion, ctx);
+		if (known == null) return { ...out, kind: 'E', reason: `サーバーの情報が取れない（${server.metaError ?? '/api/meta が読めない'}）。記録だけ` };
+		meta = { version: server.reportedVersion, repositoryUrl: null, providesTarball: false, basedMisskeyVersion: null };
+		out = { ...out, version: server.reportedVersion, versionSource: 'sentry' };
+		fromSentry = `/api/meta が取れないので Sentry の版で判断（${server.metaError ?? '/api/meta が読めない'}）`;
 	}
 	const software = typeof server.software === 'string' ? server.software.toLowerCase() : null;
 	const derived = software != null && DERIVED_SOFTWARE.includes(software);
@@ -187,8 +196,16 @@ export function classifyServer(server, ctx) {
 				return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} はリポジトリの規則で選ぶ fork で、元の本家の版は配っている版（${variantBaseVersion(deployed)}）より新しくない。記録だけ` };
 			}
 		}
+		if (fromSentry != null && typeof deployed === 'string' && compareServerVersions(meta.version, variantBaseVersion(deployed)) <= 0) {
+			// Sentry の版は古いイベントのこともある。配っている版より新しくなければ、作り直しても fork の先頭の版とは揃わない
+			return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} の Sentry の版（${meta.version}）は配っている版（${variantBaseVersion(deployed)}）より新しくない。${fromSentry}。記録だけ` };
+		}
 		// matchedBy: 作ったあとの版の照合で、リポジトリの規則でしか見分けられない fork だけ「元の本家の版が同じなら良し」とするため
-		return { ...out, kind: 'A', flavor: picked, deployed: deployed ?? null, matchedBy, reason: `${picked} の新しい版（配っているのは ${deployed != null ? variantBaseVersion(deployed) : 'なし'}）` };
+		return { ...out, kind: 'A', flavor: picked, deployed: deployed ?? null, matchedBy, reason: `${picked} の新しい版（配っているのは ${deployed != null ? variantBaseVersion(deployed) : 'なし'}）${fromSentry != null ? `。${fromSentry}` : ''}` };
+	}
+	if (fromSentry != null) {
+		// knownFlavorByVersionRule で確かめてあるので来ないはず。来ても記録だけにする
+		return { ...out, kind: 'E', reason: `サーバーの情報が取れない。${fromSentry}が、既知の variant に決まらない。記録だけ` };
 	}
 
 	const cal = splitCalendarVersion(meta.version);
@@ -257,6 +274,24 @@ export function classifyServer(server, ctx) {
 	};
 }
 
+/**
+ * 版だけ（repositoryUrl なし）で、版の規則が script/flavors.json にある fork の variant を選ぶならその名前。選ばなければ null。
+ * 本家の variant（年月の名前）・近い本家の版に落ちただけのもの・規則だけあって variant が無いものは null
+ */
+export function knownFlavorByVersionRule(version, ctx) {
+	if (typeof version !== 'string' || version.trim() === '') return null;
+	const flavorNames = (ctx.flavors ?? []).map((f) => f.flavor);
+	const detail = recommendVariantDetail(version, ctx.rules, flavorNames, null, null);
+	const picked = detail.wanted ?? detail.variant;
+	if (picked == null || /^\d{4}\./.test(picked) || !flavorNames.includes(picked)) return null;
+	return ruleMatched({ version, repositoryUrl: null }, ctx.rules, picked) === 'version' ? picked : null;
+}
+
+/** サーバーの版どうしを比べる（末尾のコミットのハッシュを外し、数字は数として比べる）。a が新しければ正 */
+export function compareServerVersions(a, b) {
+	return stripCommitHash(a).localeCompare(stripCommitHash(b), undefined, { numeric: true });
+}
+
 /** picked を指したのが規則のどれか（'version' 版の規則・'repository' リポジトリの規則）。近い本家に落ちただけなら null */
 function ruleMatched(meta, rules, picked) {
 	let byRepository = false;
@@ -319,7 +354,9 @@ export function planTargets(classified) {
 	}
 	// 一番新しい版のサーバーを代表にする（作り直しの的にする版）
 	for (const t of targets.values()) {
-		t.servers.sort((a, b) => String(b.version).localeCompare(String(a.version), undefined, { numeric: true }));
+		// /api/meta から取った版を、Sentry の版（端末が送る値。古いイベントや偽の値のこともある）より先に置く
+		const fromSentry = (s) => (s.versionSource === 'sentry' ? 1 : 0);
+		t.servers.sort((a, b) => fromSentry(a) - fromSentry(b) || String(b.version).localeCompare(String(a.version), undefined, { numeric: true }));
 		t.targetVersion = t.servers[0]?.version ?? null;
 	}
 	return { targets: [...targets.values()], records, newIgnores };

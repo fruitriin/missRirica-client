@@ -3,7 +3,7 @@
 // dryRun のときは行わない
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { classifyServer, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
+import { classifyServer, compareServerVersions, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
 import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag, revertOpsFor } from './data-ops.mjs';
 import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, handFixCommits, pushFork, readLeases, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
 import { INTEGRATION_BRANCH_PREFIX, SENTRY_RELEASE_PREFIX, logsDir } from './paths.mjs';
@@ -81,6 +81,11 @@ function patchTarget(state, id, patch) {
 
 // ---------------------------------------------------------------- collect
 
+/** 1 つのサーバーについて Sentry の issue の題名に出た版のうち、一番新しいもの（無ければ null） */
+export function latestReported(versions) {
+	return (versions ?? []).filter((v) => typeof v === 'string' && v !== '').sort((a, b) => compareServerVersions(b, a))[0] ?? null;
+}
+
 /**
  * 版の不一致を拾い、サーバーを分類して、作るものを決める（読むだけ）
  * @param {object} state
@@ -113,7 +118,7 @@ export async function collect(state, { history, since = null }) {
 			hostIssues.set(host, entry);
 		}
 	}
-	const servers = await mapLimit([...hostIssues.values()], 6, async (h) => ({ ...(await fetchServerInfo(h.host)), issues: h.issues, reportedVersion: h.reported[0] }));
+	const servers = await mapLimit([...hostIssues.values()], 6, async (h) => ({ ...(await fetchServerInfo(h.host)), issues: h.issues, reportedVersion: latestReported(h.reported) }));
 
 	const rulesTable = readJson(join(wt, 'script', 'variant-rules.json'));
 	const flavors = readJson(join(wt, 'script', 'flavors.json')).flavors;
@@ -135,7 +140,7 @@ export async function collect(state, { history, since = null }) {
 			kind: t.kind,
 			flavor: t.flavor,
 			targetVersion: t.targetVersion,
-			servers: t.servers.map((s) => ({ host: s.host, version: s.version, repositoryUrl: s.repositoryUrl ?? null })),
+			servers: t.servers.map((s) => ({ host: s.host, version: s.version, repositoryUrl: s.repositoryUrl ?? null, ...(s.versionSource != null ? { versionSource: s.versionSource } : {}) })),
 			issues: t.issues,
 			source: t.source,
 			versionRule: t.versionRule,
@@ -172,7 +177,7 @@ export async function collect(state, { history, since = null }) {
 		...state,
 		since: sinceIso,
 		issues: fetched.issues.map((i) => ({ shortId: i.shortId, serverVersion: i.serverVersion, count: i.count, lastSeen: i.lastSeen })),
-		classified: classified.map((c) => ({ host: c.host, version: c.version, kind: c.kind, flavor: c.flavor ?? null, reason: c.reason, issues: c.issues, repositoryUrl: c.repositoryUrl ?? null })),
+		classified: classified.map((c) => ({ host: c.host, version: c.version, kind: c.kind, flavor: c.flavor ?? null, reason: c.reason, issues: c.issues, repositoryUrl: c.repositoryUrl ?? null, ...(c.versionSource != null ? { versionSource: c.versionSource } : {}) })),
 		catalog,
 		targets: finalTargets,
 		globalOps: plan.newIgnores.map((e) => opForIgnore(e)),
@@ -317,16 +322,20 @@ export async function build(state) {
 		// base を決めて取ってくる
 		let base = target.base ?? null;
 		let pushBase = target.kind !== 'B';
+		let tagRemote = null;
 		if (target.kind === 'C') {
-			const r = ensureForkRemote(misskey, { name: flavor, url: target.source.url, branch: target.source.branch });
+			// repositoryUrl の /tree/<ref> がタグのこともある（narikiri。MISSRIRICA-9C）。タグなら base はタグの名前になる
+			const r = ensureForkRemote(misskey, { name: flavor, url: target.source.url, branch: target.source.branch, serverVersion: target.targetVersion });
 			if (!r.ok) {
-				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: r.error });
+				// ls-remote の通信の失敗は「失敗」（次の実行でやり直す）。ref が見つからない・形が想定外は「確認が必要」
+				current = patchTarget(current, target.id, { status: r.transient ? 'failed' : 'needs-confirmation', note: r.error });
 				continue;
 			}
 			base = r.base;
-			current = patchTarget(current, target.id, { base, remoteAdded: r.added ? r.remote : null });
+			tagRemote = r.tag != null ? r.remote : null;
+			current = patchTarget(current, target.id, { base, remoteAdded: r.added ? r.remote : null, baseTag: r.tag != null ? { tag: r.tag, remote: r.remote, url: target.source.url } : null });
 		}
-		const info = describeBase(base, new Set(remotes(misskey).keys()));
+		const info = { ...describeBase(base, new Set(remotes(misskey).keys())), ...(tagRemote != null ? { remote: tagRemote } : {}) };
 		if (info.kind === 'upstream-tag') pushBase = false;
 		const fetched = fetchForIntegration(misskey, info);
 		if (!fetched.ok) {
@@ -489,7 +498,16 @@ export function opsForTarget(t) {
 		label: rep?.host ?? null,
 		exampleVersion: rep?.version ?? t.targetVersion,
 		exampleRepositoryUrl: rep?.repositoryUrl ?? null,
+		baseNote: t.baseTag != null ? tagBaseNote(t) : null,
 	});
+}
+
+/** base が fork のタグの新しい fork の、script/flavors.json の notes（azkey・mogestudio の書き方に合わせる） */
+function tagBaseNote(t) {
+	const repo = String(t.baseTag.url ?? '').replace(/^https?:\/\/github\.com\//, '');
+	const hosts = (t.servers ?? []).map((s) => s.host).filter(Boolean).join('・');
+	return `${repo}${hosts !== '' ? `（${hosts}）` : ''}。ベースは fork のタグ（misskey/ にリモート ${t.baseTag.remote} = ${t.baseTag.url}.git が要る。`
+		+ 'タグは git -C misskey fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ> で取る）。サーバーが新しいタグに上がったら base を差し替えて作り直す';
 }
 
 /**
@@ -591,12 +609,15 @@ export async function verify(state) {
 		current = { ...current, targets: current.targets.map((t) => (t.status === 'built' ? { ...t, status: 'failed', note: `build:shell が失敗（logs/${current.runId}/build-shell.log）` } : t)) };
 		return current;
 	}
-	const checks = readyNow.flatMap((t) => t.servers.slice(0, 2).map((s) => ({ flavor: t.flavor, host: s.host })));
+	// /api/meta が取れたサーバーを先に確かめる（Sentry の版で拾ったサーバーはここから届かないことがある）
+	const checks = readyNow.flatMap((t) => [...t.servers].sort((a, b) => (a.versionSource === 'sentry') - (b.versionSource === 'sentry')).slice(0, 2).map((s) => ({ flavor: t.flavor, host: s.host })));
 	const results = await visitorCheck(wt, checks);
 	for (const t of readyNow) {
 		const mine = results.filter((r) => r.flavor === t.flavor);
 		const ok = mine.length > 0 && mine.some((r) => r.ok);
-		current = patchTarget(current, t.id, ok ? { status: 'verified', visitor: mine } : { status: 'needs-confirmation', visitor: mine, note: `visitor で開けない: ${mine.map((r) => `${r.host} ${r.detail}`).join('／')}` });
+		// /api/meta が取れなかったサーバー（Sentry の版で作ったもの）は、ここから届かないだけのことがある。visitor の確かめは緩めず、そのことを添える
+		const unreachable = (t.servers ?? []).some((s) => s.versionSource === 'sentry') ? '（/api/meta も取れなかったサーバー。ここから届かないだけなら、届く場所で開いて確かめる）' : '';
+		current = patchTarget(current, t.id, ok ? { status: 'verified', visitor: mine } : { status: 'needs-confirmation', visitor: mine, note: `visitor で開けない: ${mine.map((r) => `${r.host} ${r.detail}`).join('／')}${unreachable}` });
 	}
 	// visitor で落ちたものの分のデータは外す
 	const finalOk = current.targets.filter((t) => t.status === 'verified');
