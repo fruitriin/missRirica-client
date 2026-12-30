@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.4"
+			"2.0.6+ota.5.5"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -141,8 +141,8 @@
 				"part": "c2e2d607e2dc7a267c92d9cac03ec8c2788b37e52489c390e864d9ce1619c32d"
 			},
 			"nicomedkey": {
-				"version": "2026.12.0-nicomedkey-ririca.0",
-				"part": "8a3e732b05389a0ce46e940eba28131b6e8deb509f7a678c22286141bff9fb7a"
+				"version": "2026.12.1-nicomedkey-ririca.0",
+				"part": "75ca6a6a922b9b70a5b8ab29df877638942d914837da1e0d3d0bf15ce4116fa0"
 			},
 			"nijimiss": {
 				"version": "2026.7.0-nijimiss.1-ririca.0",
@@ -199,6 +199,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2026-12-30",
+			"versions": [
+				"2.0.6+ota.5.5"
+			],
+			"changes": [
+				{
+					"variant": "nicomedkey",
+					"change": "updated",
+					"from": "2026.12.0-nicomedkey-ririca.0",
+					"to": "2026.12.1-nicomedkey-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-29",
 			"versions": [
