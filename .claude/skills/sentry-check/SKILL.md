@@ -91,7 +91,23 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
     `renderChunk` がネイティブの `RolldownMagicString` を返すと（frontend-builder の `pluginRemoveUnrefI18n`）マップの解像度が約 1/10〜1/20 に落ち、
     `names` も空になる（1.2.16・1.3.4 では落ちない。2026-12-16 に rolldown 1.1.5 を直接動かして再現）。スタックの行がずれて見えるのはこのため。
     その plugin が JS の magic-string で `{ code, map }` を返すようにすれば 1.1.5 でも細かいマップになる。
-    vite 7 系（2025.12.2・2026.3.2・haibala・signalsky・taiyme）のマップはさらに粗い（原因は未確認）
+  - **vite 7 系（rollup）のベースはマップが空になる**（2025.12.2・2026.3.2・cherrypick・haibala・signalsky・taiyme・yodangang。
+    ワーカー〔draw-blurhash など〕のマップだけが中身を持ち、ほかは `sources: []`。Sentry では Debug ID は当たるが `js_invalid_sourcemap_location`、MISSRIRICA-9M）。
+    原因は本家のプラグイン `UnwindCssModuleClassName`（`packages/frontend/lib/rollup-plugin-unwind-css-module-class-name.ts`）の astring 版で、
+    `renderChunk` が全チャンクを astring で作り直したコードだけを返し map を返さないため、rollup が SOURCEMAP_BROKEN としてチャンクのマップを丸ごと空にする
+    （vite 8 への更新〔本家 #17289〕で magic-string 版に変わるまでの版。2026-12-30 に rollup 4.68 で再現し、taiyme を直してビルドして確かめた）。
+    同じ astring 版を rolldown で使う hataskey は、マップは出るが作り直し前の位置のままでずれる。
+    fork の直し（作り直す前の AST に位置を付けて astring にマップを書かせ、`{ code, map }` を返す。出力するコードは変わらない）を
+    これらの variant に cherry-pick してビルドし直す。直しは出力する JS を変えないので、配信済みの JS のままマップだけを差し替えることもできる:
+    1. `RIRICA_FRONTENDS_DIR=<別の場所>` を付けてビルドする（付けないと退避の段が `frontends/<flavor>/` を消し、配信済みの JS〔Debug ID 入り〕が無くなる）
+    2. 全言語の JS が、`frontends/<flavor>/_frontend_vite_/` の JS から末尾の Debug ID の snippet と `//# debugId=` の行を除いたものと一致するかを確かめる。
+       1 本でも違えば止める（`inject-debug-ids.mjs` は JS とマップの対応を確かめないので、ずれたマップが旧 Debug ID で上がる）。
+       2026-12-30 に一致を確かめたのは taiyme だけ
+    3. variant-watch の鍵を取り、`frontends/<flavor>/_sourcemaps_/` を新しいマップと入れ替えて
+       `node script/inject-debug-ids.mjs frontends/<flavor> --frontends-in-place` を実行する（JS に入っている ID をマップに写す。JS は変わらない）
+    4. `npm run build:shell -- --sourcemaps` のあと `upload-sourcemaps.mjs <flavor>` で上げる（JS の OTA の配信はし直さなくてよい）
+    データだけのチャンク（テーマの JSON5 など）のマップは、どの版でも vite の時点で空になる。`collect-frontend-sourcemaps.mjs` は空のマップを取り出さず、
+    scripts/ のマップの半分以上が空なら警告する
   - 確かめ方: Web（dev-server）でエラー報告をオンにし、**localStorage の `ririca:sentryDevReports` を `'on'` にして**
     （開発・検証の環境〔environment が web、接続先が localhost・*.localhost・*.orb.local、iOS シミュレータ・Android エミュレータ〕からの報告は
     既定で送らない。`src/shell-sentry/noise-filter.js` の isDevEvent）frontend のコードの中で例外を起こし、
