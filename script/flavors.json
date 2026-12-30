@@ -83,8 +83,8 @@
 		},
 		{
 			"flavor": "nala",
-			"base": "nala/nala",
-			"notes": "t1nyb0x/misskey の nala ブランチ（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。misskey/ にリモート nala = https://github.com/t1nyb0x/misskey.git が要る）"
+			"base": "origin/base-nala-2026.12.1",
+			"notes": "t1nyb0x/misskey の nala ブランチ（ナーラ公苑内放牧地 misskey.t1nyb0x.cloud。misskey/ にリモート nala = https://github.com/t1nyb0x/misskey.git が要る）を元にした控え。2026-12-30 にサーバーが 2026.12.1-nala.1 を名乗ったが、fork の nala ブランチ（9f3aac9953、12-15）は 2026.12.0-nala.1 のままで 2026.12.1 に当たる ref が無かったため、オーナーの判断で、fork の base-nala-2026.12.1 を「本家のタグ 2026.12.1 に nala の差分を重ねたもの」として作った（fork のソースそのものではない）。中身: (1) 94c43586fb（本家 2026.12.0）..8723c79f3e の差分（ローカル宛てのメンションをフォローされていないリモートユーザーから拒否する設定。.config/example.yml・config.ts・NoteCreateService.ts。CHANGELOG.md の衝突の印は除く）を 1 コミット、(2) ff1f494ea5（メールのローカル部の禁止）を cherry-pick -x（EmailService.ts は 2026.12.1 で core/email/ に移っていて、rename の検出でそこに当たった）、(3) package.json・misskey-js の版を 2026.12.1-nala.1 にするコミット。nala ブランチと本家の差分は backend と版だけで frontend には無い。fork が 2026.12.1 を取り込んだ（nala ブランチの版が 2026.12.1-nala.* になった）ら、base を nala/nala に戻す。サーバーが次の版に上がると base が控えに固定されているので「確認が必要」になる"
 		},
 		{
 			"flavor": "ltn",
