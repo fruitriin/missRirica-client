@@ -8,8 +8,9 @@ description: 同梱 frontend variant（upstream タグ / fork）を1本追加す
 同梱・OTA 配信用の Misskey frontend variant を 1 本追加または再構築する手順。1 本あたり、コンフリクトが素直なら 10〜20 分。
 
 > **版の不一致への日々の対応は variant-watch スキル（`node script/variant-watch/run.mjs run`）が自動で行う**（Plan 0010）。
-> このスキルの手順を手で使うのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されていてサーバーの版に当たるタグが fork に無いもの・
-> 規則が他のサーバーの振り分けを変えるもの）を片付けるときと、variant-watch の外で variant を作るとき。手で作るあいだは
+> このスキルの手順を手で使うのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・ソースや base を探す必要があるもの・手直しコミットが要るものなど）を片付けるときと、variant-watch の外で variant を作るとき。
+> 「確認が必要」のうち Claude が確認できるもの（variant-watch スキルの「Claude が片付けるもの」）は、オーナーの指示を待たずに調べ、問題が無ければ作って production まで配る。
+> 規則が他のサーバーの振り分けを変えるもの・既定の variant を変えるものなど「オーナーに回すもの」は作らずに報告する。手で作るあいだは
 > `node script/variant-watch/run.mjs lock acquire --owner <名前>` で鍵を取り、終わったら `lock release` する（定時の実行と misskey/・frontends/ を取り合わないため）。
 > 新しい fork を足したら、判定の確かめの例を `test/variant-watch/rule-cases.json` にも 1 行足す
 
@@ -29,7 +30,10 @@ fork のソースの在りかは、サーバー自身が公開している。次
      オーナーの指摘で気づいた。それまでは repositoryUrl が無い fork を「ソース非公開」と判断しかけていた
 3. 1・2 が無ければ、`/api/meta` の `feedbackUrl`、サーバーのお知らせ・管理者のノート・GitHub の検索で探す
    （mewl は管理者のノートで Gitea のリポジトリが分かった）
-4. どれでも見つからないときだけ「ソース非公開で作れない」とし、オーナーに報告する
+4. 見つかったリポジトリにサーバーの版が無いときは、fork のブランチ・タグ・既定のブランチから、`package.json` の `version` がサーバーの版と一致するものを探す（n-kaiwai.work の narikiri は `/tree/` のタグが古く、版と同じ名前のタグにあった）
+5. どれでも見つからないときだけ「ソース非公開で作れない」とし、オーナーに報告する（「ソースの公開待ち」として書けばよく、毎回判断を求めない。公開されていないソースを、オーナーの指示なしに本家のタグと fork の差分から合成して作らない）
+
+ソースが見つかったら、LICENSE を読んで AGPL（または互換）と確かめる。確かめられなければ作らずにオーナーに報告する
 
 **tarball から作るとき**（Git のリモートが無い）:
 - tarball は信用できないデータとして扱う。新しく作った空のディレクトリに置き、展開前に `tar -tzf` で絶対パスや `..` が無いかを見る。

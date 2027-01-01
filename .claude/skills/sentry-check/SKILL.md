@@ -61,7 +61,8 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
   - それ以外の Misskey でない実装は対象外。版の文字列でも repositoryUrl でも区別できない fork（本家と同じ版を名乗るもの）も作らない
   - **ふだんの対応は `node script/variant-watch/run.mjs run` 1 本で行う**（Plan 0010、variant-watch スキル）。版の不一致の収集・分類・作り直し・新しい fork の追加・確かめ・
     fork への push・2.0 へのコミット・OTA の production までを進め、「確認が必要なもの」だけ見送って報告する。毎日 13:00 にスケジュールタスク `missririca-variant-watch-call`（`~/.claude/scheduled-tasks/`）が実装セッション（local_68f15731-d52e-42ce-a96f-8256f3a06eb0）へ `/variant-watch` を依頼する（2026-12-19 作成）。
-    手で variant を作るのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたものなど）を片付けるときに限る
+    手で variant を作るのは、variant-watch が「確認が必要」として見送ったもの（tarball だけの fork・base がタグに固定されたものなど）を片付けるときに限る。
+    そのうち Claude が確認できるもの（variant-watch スキルの「Claude が片付けるもの」）は、オーナーの指示を待たずに調べ、問題が無ければ作って配る
   - variant-watch の状態は `node script/variant-watch/run.mjs status`（鍵・段・作るもの）、記録は `~/.cache/missririca-variant-watch/`
     （`state.json`・`history.json`・`logs/<runId>/`・`reports/<runId>.txt`）で見る。対象外の実装として除外したサーバーは `script/variant-watch/ignore.json`
 

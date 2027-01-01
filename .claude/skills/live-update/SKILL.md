@@ -6,7 +6,9 @@ description: MissRirica のライブアップデート（OTA。@capgo/capacitor-
 # ライブアップデート（@capgo/capacitor-updater 9.0.1 の自前運用）
 
 CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切り出したもの。production への配信は、
-オーナーの了承を得てから行う（variant-watch の定時の実行は、そのスキルの範囲で了承済み）。
+オーナーの了承を得てから行う。ただし、variant-watch の定時の実行と、その「確認が必要」を Claude が片付けて作ったフォーク・バージョンだけの OTA
+（シェルの指紋が変わらず、版名の m だけが上がるもの。variant-watch スキルの「確認が必要なものを片付ける」）は、そのスキルの範囲で了承済み。
+シェルの更新（n が上がる）や全量の配信が要るものは、今までどおりオーナーの了承を得る
 
 ネイティブのコードが変わらない更新（シェルの JS・CSS・画像、frontend variant の追加・更新）は、ストアを通さずに配る。
 更新サーバーは `updater/`（Cloudflare Workers + R2 + KV。push 中継とは別の Worker）、配信は `script/ota-publish.mjs`。
