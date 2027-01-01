@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.7"
+			"2.0.6+ota.5.8"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -101,8 +101,8 @@
 				"part": "2b3562061776663d0b1722ba2d4e5f3177140e9e2c773bb096438678d1900e1d"
 			},
 			"juice": {
-				"version": "2026.12.1-juice+6.1-ririca.0",
-				"part": "6703720af3cdc06ae5bc4b522708d90539ab2b540576314b287db083cfd41757"
+				"version": "2026.12.1-juice+6.2-ririca.0",
+				"part": "6c6e71e266e2b210718e946bd1b9abf118673acbbed697ff242bed99074764b9"
 			},
 			"kakurega": {
 				"version": "2026.12.1-kakurega.1.45.1-ririca.0",
@@ -199,6 +199,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2027-01-01",
+			"versions": [
+				"2.0.6+ota.5.8"
+			],
+			"changes": [
+				{
+					"variant": "juice",
+					"change": "updated",
+					"from": "2026.12.1-juice+6.1-ririca.0",
+					"to": "2026.12.1-juice+6.2-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2026-12-31",
 			"versions": [
