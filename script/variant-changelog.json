@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.9"
+			"2.0.6+ota.5.10"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -49,8 +49,8 @@
 				"part": "df6cd9bc3f528c1f40bdef541e4d5bb274418d4f0c62a6b0856cef28850abf5e"
 			},
 			"azkey": {
-				"version": "2026.12.1-azk.1-ririca.0",
-				"part": "5eae7be9d183e9e4eb9f5b4ed743b6d86168b7219b3440cc93e218ffab9bc945"
+				"version": "2026.12.1-azk.2-ririca.0",
+				"part": "e9a181005e4bda1db7a102b183ddf26a746fe2b8f7a92b1d5c43ef758d066faa"
 			},
 			"bscone": {
 				"version": "2026.10.1+bscone.b-ririca.0",
@@ -207,6 +207,20 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2027-01-01",
+			"versions": [
+				"2.0.6+ota.5.10"
+			],
+			"changes": [
+				{
+					"variant": "azkey",
+					"change": "updated",
+					"from": "2026.12.1-azk.1-ririca.0",
+					"to": "2026.12.1-azk.2-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2027-01-01",
 			"versions": [
