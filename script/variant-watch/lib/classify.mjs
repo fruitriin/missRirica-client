@@ -196,6 +196,11 @@ export function classifyServer(server, ctx) {
 				return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} はリポジトリの規則で選ぶ fork で、元の本家の版は配っている版（${variantBaseVersion(deployed)}）より新しくない。記録だけ` };
 			}
 		}
+		if (typeof deployed === 'string' && isForkTagBase(ctx.flavors?.find((f) => f.flavor === picked)?.base) && !isNewerRelease(meta.version, variantBaseVersion(deployed))) {
+			// base を fork のタグに固定した variant（azkey・cherrypick など）は、作り直すとサーバーの版のタグに base を替える。
+			// 配っている版より古いサーバーのために古いタグへ戻さない（2027-01-01 コードレビュー H1）
+			return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} は base を fork のタグに固定した variant で、サーバーの版（${meta.version}）は配っている版（${variantBaseVersion(deployed)}）より新しくない。古いタグに戻さない。記録だけ` };
+		}
 		if (fromSentry != null && typeof deployed === 'string' && compareServerVersions(meta.version, variantBaseVersion(deployed)) <= 0) {
 			// Sentry の版は古いイベントのこともある。配っている版より新しくなければ、作り直しても fork の先頭の版とは揃わない
 			return { ...out, kind: 'E', flavor: picked, deployed, reason: `${picked} の Sentry の版（${meta.version}）は配っている版（${variantBaseVersion(deployed)}）より新しくない。${fromSentry}。記録だけ` };
@@ -285,6 +290,30 @@ export function knownFlavorByVersionRule(version, ctx) {
 	const picked = detail.wanted ?? detail.variant;
 	if (picked == null || /^\d{4}\./.test(picked) || !flavorNames.includes(picked)) return null;
 	return ruleMatched({ version, repositoryUrl: null }, ctx.rules, picked) === 'version' ? picked : null;
+}
+
+/**
+ * flavors.json の base が fork のタグか（純関数。fork-git.mjs の describeBase の 'tag' と同じ分け方を、remote の一覧なしで行う）。
+ * 本家のタグ（2026.12.1）・控え（origin/base-*）・remote のブランチ（<remote>/<branch>。タグの名前は / を含めない）は違う
+ */
+export function isForkTagBase(base) {
+	return typeof base === 'string' && base !== '' && !/^\d{4}\.\d{1,2}\.\d+$/.test(base) && !base.includes('/');
+}
+
+/**
+ * サーバーの版 a が b より新しいか（純関数）。compareServerVersions は文字列の比べ方なので、正式版（4.18.0）を
+ * 試験版（4.18.0-beta.1）より古く見る。末尾の試験版の接尾辞（-alpha・-beta・-rc）を分けて、前が同じなら正式版を新しいとする
+ * （2027-01-01 コードレビュー。試験版を配ったあと、正式版に上がったサーバーを記録だけにしない）
+ */
+export function isNewerRelease(a, b) {
+	const split = (v) => {
+		const m = /^(.*?)-(alpha|beta|rc)([.-]?\d+)*$/i.exec(stripCommitHash(v));
+		return m != null ? { core: m[1], pre: true } : { core: stripCommitHash(v), pre: false };
+	};
+	const x = split(a);
+	const y = split(b);
+	if (x.core === y.core && x.pre !== y.pre) return !x.pre;
+	return compareServerVersions(a, b) > 0;
 }
 
 /** サーバーの版どうしを比べる（末尾のコミットのハッシュを外し、数字は数として比べる）。a が新しければ正 */

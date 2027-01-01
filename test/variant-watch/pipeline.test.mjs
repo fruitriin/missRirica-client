@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findHandFixes } from '../../script/variant-watch/lib/fork-git.mjs';
-import { applyBuildCap, builtMatchesServer, check, formatReport, isShellUpdate, keptReviewOps, latestReported, matchesByCalendarOnly, nextActionFor, nextUnfinished, opsForTarget, planResolve, staleTargets } from '../../script/variant-watch/lib/pipeline.mjs';
+import { applyBuildCap, baseChangeText, builtMatchesServer, check, formatReport, isShellUpdate, keptReviewOps, latestReported, matchesByCalendarOnly, nextActionFor, nextUnfinished, opsForTarget, planResolve, staleTargets } from '../../script/variant-watch/lib/pipeline.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 test('手直しは「Version updated to:」より後。印が無ければ確認が必要（コードレビュー H4）', () => {
@@ -219,4 +219,84 @@ test('Sentry の版は、サーバーごとに一番新しいものを使う', (
 	assert.equal(latestReported(['2026.12.0-pie-3.7.3', '2026.12.0-pie-3.7.10', null, '2026.11.1-pie-3.7.3']), '2026.12.0-pie-3.7.10');
 	assert.equal(latestReported([null]), null);
 	assert.equal(latestReported(undefined), null);
+});
+
+test('2027-01-01 azkey: base がタグの作り直しでタグを替えたら、flavors.json の base も替え、報告・コミットに書く', () => {
+	const t = {
+		kind: 'A', flavor: 'azkey', base: '2026.12.1-azk.2', targetVersion: '2026.12.1-azk.2', servers: [{ host: 'azkey.azuki.blue', version: '2026.12.1-azk.2' }],
+		retarget: { from: '2026.12.1-azk.1', to: '2026.12.1-azk.2', remote: 'azkey', commit: 'a'.repeat(40), by: 'name' },
+	};
+	assert.deepEqual(opsForTarget(t), [{ file: 'script/flavors.json', path: ['flavors'], key: 'flavor', update: { id: 'azkey', field: 'base', from: '2026.12.1-azk.1', to: '2026.12.1-azk.2' } }]);
+	assert.equal(baseChangeText(t), '、base のタグ 2026.12.1-azk.1 → 2026.12.1-azk.2');
+	assert.match(baseChangeText({ ...t, retarget: { ...t.retarget, by: 'version' } }), /package\.json の version で選んだ/);
+	// タグが同じまま（サーバーの版が今のタグと同じ）・タグでない作り直しは、データを変えない
+	assert.deepEqual(opsForTarget({ ...t, retarget: { ...t.retarget, to: '2026.12.1-azk.1' } }), []);
+	assert.deepEqual(opsForTarget({ ...t, retarget: undefined }), []);
+	assert.equal(baseChangeText({ ...t, retarget: undefined }), '');
+});
+
+test('2027-01-01 azkey: collect の retargetTagBase（タグを替える・remote が分からない・通信の失敗・タグが無い）', async (t) => {
+	const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+	const { tmpdir } = await import('node:os');
+	const { join } = await import('node:path');
+	const { execFileSync } = await import('node:child_process');
+	const { retargetTagBase } = await import('../../script/variant-watch/lib/pipeline.mjs');
+	const root = mkdtempSync(join(tmpdir(), 'vw-retarget-'));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const env = { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@example.com', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+	const g = (dir, ...args) => execFileSync('git', args, { cwd: dir, env, encoding: 'utf-8' }).trim();
+	const fork = join(root, 'fork');
+	const misskey = join(root, 'misskey');
+	for (const d of [fork, misskey]) g(root, 'init', '-q', '-b', 'main', d);
+	for (const v of ['2026.12.1-azk.1', '2026.12.1-azk.2']) {
+		writeFileSync(join(fork, 'package.json'), JSON.stringify({ version: v }));
+		g(fork, 'add', 'package.json');
+		g(fork, 'commit', '-q', '-m', v);
+		g(fork, 'tag', v);
+	}
+	const a2 = g(fork, 'rev-parse', 'HEAD');
+	g(misskey, 'commit', '-q', '--allow-empty', '-m', 'x');
+	const out = { id: 'A:azkey', kind: 'A', flavor: 'azkey', targetVersion: '2026.12.1-azk.2', servers: [{ host: 'azkey.azuki.blue', version: '2026.12.1-azk.2', repositoryUrl: null }], status: 'planned' };
+	const entry = { flavor: 'azkey', base: '2026.12.1-azk.1' };
+	// remote が無い
+	const none = retargetTagBase(out, { misskey, entry, base: entry.base });
+	assert.equal(none.status, 'needs-confirmation');
+	assert.match(none.note, /remote が分からない/);
+	// 通信の失敗は「失敗」（次の実行でやり直す）
+	g(misskey, 'remote', 'add', 'azkey', join(root, 'no-such-repo'));
+	assert.equal(retargetTagBase(out, { misskey, entry, base: entry.base }).status, 'failed');
+	g(misskey, 'remote', 'set-url', 'azkey', fork);
+	// サーバーの版のタグに替える
+	const ok = retargetTagBase(out, { misskey, entry, base: entry.base });
+	assert.equal(ok.status, 'planned');
+	assert.equal(ok.base, '2026.12.1-azk.2');
+	assert.deepEqual(ok.retarget, { from: '2026.12.1-azk.1', to: '2026.12.1-azk.2', remote: 'azkey', commit: a2, by: 'name' });
+	// 当たるタグが無ければ確認が必要
+	const missing = retargetTagBase({ ...out, targetVersion: '2026.12.1-azk.3' }, { misskey, entry, base: entry.base });
+	assert.equal(missing.status, 'needs-confirmation');
+	assert.match(missing.note, /サーバーの版（2026\.12\.1-azk\.3）に当たるタグが fork（azkey）に無い/);
+});
+
+test('2027-01-01 azkey: base を fork のタグに固定した variant は、配っている版より古いサーバーのために古いタグへ戻さない（記録だけ）', async () => {
+	const { classifyServer } = await import('../../script/variant-watch/lib/classify.mjs');
+	const ctx = {
+		rules: [{ match: '-azk\\.', variant: 'azkey' }, { match: '-juice', variant: 'juice' }],
+		flavors: [{ flavor: 'azkey', base: '2026.12.1-azk.2' }, { flavor: 'juice', base: 'juice/main' }, { flavor: '2026.12.1', base: '2026.12.1' }],
+		catalog: { azkey: '2026.12.1-azk.2-ririca.0', juice: '2026.12.1-juice.3-ririca.0' },
+		ignore: [],
+	};
+	const old = classifyServer({ host: 'old.example', meta: { version: '2026.12.1-azk.1' } }, ctx);
+	assert.equal(old.kind, 'E');
+	assert.match(old.reason, /古いタグに戻さない/);
+	assert.equal(classifyServer({ host: 'new.example', meta: { version: '2026.12.1-azk.3' } }, ctx).kind, 'A', '新しい版は作り直す');
+	assert.equal(classifyServer({ host: 'j.example', meta: { version: '2026.12.1-juice.2' } }, ctx).kind, 'A', 'base がブランチの variant は今までどおり');
+	// 試験版を配っているとき、正式版に上がったサーバーは作り直す（文字列の比べ方では正式版が古く見える）
+	const rc = { ...ctx, catalog: { ...ctx.catalog, azkey: '2026.12.1-azk.3-rc.1-ririca.0' } };
+	assert.equal(classifyServer({ host: 'rc.example', meta: { version: '2026.12.1-azk.3' } }, rc).kind, 'A');
+	assert.equal(classifyServer({ host: 'rc.example', meta: { version: '2026.12.1-azk.2' } }, rc).kind, 'E');
+	const { isNewerRelease } = await import('../../script/variant-watch/lib/classify.mjs');
+	assert.equal(isNewerRelease('4.18.0', '4.18.0-beta.1'), true);
+	assert.equal(isNewerRelease('4.18.0-beta.1', '4.18.0'), false);
+	assert.equal(isNewerRelease('4.18.0-beta.2', '4.18.0-beta.1'), true);
+	assert.equal(isNewerRelease('4.17.0', '4.18.0-beta.1'), false);
 });

@@ -2,8 +2,10 @@
 // 作業はすべて worktree の misskey/（いつもの misskey/ の git worktree）で行う。ref・remote・rerere の記録はいつもの misskey/ と共有する
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { stripCommitHash } from './classify.mjs';
+import { forkRepository, splitCalendarVersion, stripCommitHash } from './classify.mjs';
 import { git, gitLine } from './proc.mjs';
+import { versionFromSpec } from '../../lib/flavor-version.mjs';
+import { sameServerVersion } from '../../../src/shell/variant-select.js';
 
 const UPSTREAM_TAG_RE = /^\d{4}\.\d{1,2}\.\d+$/;
 const SAFE_BRANCH_RE = /^[A-Za-z0-9][A-Za-z0-9._/-]{0,100}$/;
@@ -135,6 +137,157 @@ export function ensureForkRemote(dir, { name, url, branch, serverVersion = null 
 		return { ok: false, remote, added, error: `ブランチ名の形が想定外（${useBranch}）` };
 	}
 	return { ok: true, remote, added, branch: useBranch, base: `${remote}/${useBranch}` };
+}
+
+// ---------------------------------------------------------------- base がタグの variant の作り直し
+
+/** タグの名前を base（flavors.json・refspec）に入れてよい形か */
+export function isSafeTagName(name) {
+	return typeof name === 'string' && SAFE_TAG_RE.test(name) && !RESERVED_REF_RE.test(name) && !name.includes('..') && !name.endsWith('.lock');
+}
+
+/** タグの名前の先頭の v（v2026.12.1-azk.2）を外す。版と突き合わせるときだけ使う */
+const stripTagPrefix = (name) => String(name).replace(/^v(?=\d)/i, '');
+
+/**
+ * git ls-remote --tags の出力から、タグの名前 → commit（純関数）。
+ * 注釈付きのタグは ^{} の行（タグが指す commit）を採る。lightweight のタグはその行の値が commit
+ * @returns {Map<string, string>}
+ */
+export function parseLsRemoteTags(text) {
+	const direct = new Map();
+	const peeled = new Map();
+	for (const line of String(text ?? '').split('\n')) {
+		const m = /^([0-9a-f]{40,64})\s+refs\/tags\/(\S+)$/.exec(line.trim());
+		if (m == null) continue;
+		if (m[2].endsWith('^{}')) peeled.set(m[2].slice(0, -3), m[1]);
+		else direct.set(m[2], m[1]);
+	}
+	return new Map([...direct].map(([name, sha]) => [name, peeled.get(name) ?? sha]));
+}
+
+/**
+ * base がタグの variant の fork の remote（純関数）。flavor と同じ名前の remote を先に（azkey・cherrypick・narikiri）、
+ * 無ければ代表のサーバー（作り直しの的にしたもの）の repositoryUrl と同じ URL の remote（mogestudio は moge、hataskey は hata）。
+ * 共有の variant では別の fork を名乗るサーバーもあるので、代表の 1 台だけを見る。origin・upstream は fork の remote にしない
+ * @param {Map<string, string>} remoteMap remote の名前 → URL（remotes() の結果）
+ * @param {{ flavor: string, repositoryUrl?: string | null }} opts
+ * @returns {{ remote: string, url: string } | null}
+ */
+export function forkRemoteFor(remoteMap, { flavor, repositoryUrl = null }) {
+	const usable = (name) => !['origin', 'upstream'].includes(name);
+	if (remoteMap.has(flavor) && usable(flavor)) return { remote: flavor, url: remoteMap.get(flavor) };
+	const repo = forkRepository(repositoryUrl);
+	if (repo == null) return null;
+	const hit = [...remoteMap].find(([name, url]) => usable(name) && normUrl(url) === normUrl(repo.url));
+	return hit != null ? { remote: hit[0], url: hit[1] } : null;
+}
+
+/**
+ * タグの一覧から、サーバーの版と同じ名前のタグを選ぶ（純関数）。
+ * 名前の突き合わせは、シェルの版の比べ方（sameServerVersion。末尾のコミットのハッシュ・io と mhq の揺れを揃える）に、先頭の v の有無を足したもの。
+ * 本家のタグの形のタグ（fork にコピーされた本家のタグ）と、base に書けない形の名前は選ばない
+ * @param {Map<string, string>} tags タグの名前 → commit
+ * @returns {{ ok: true, name: string, commit: string } | { ok: false, ambiguous: true, names: string[] } | null} 無ければ null
+ */
+export function pickTagByName(tags, serverVersion) {
+	if (typeof serverVersion !== 'string' || serverVersion.trim() === '') return null;
+	const hits = [...tags.keys()].filter((n) => isSafeTagName(n) && !UPSTREAM_LIKE_TAG_RE.test(stripTagPrefix(n)) && sameServerVersion(serverVersion, stripTagPrefix(n)));
+	return pickOne(hits, tags, serverVersion);
+}
+
+/** 当たったタグが 1 つの commit にまとまれば、名前がサーバーの版とそのまま同じもの → 短いもの → 名前順で 1 つ選ぶ。commit が分かれれば ambiguous */
+function pickOne(names, tags, serverVersion) {
+	if (names.length === 0) return null;
+	const commits = new Set(names.map((n) => tags.get(n)));
+	if (commits.size > 1) return { ok: false, ambiguous: true, names: [...names].sort() };
+	const exact = names.find((n) => n === serverVersion.trim());
+	const name = exact ?? [...names].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+	return { ok: true, name, commit: tags.get(name) };
+}
+
+/** タグの名前の数字の並び（14.2.3・2026.12.1）を 1 つの印にした形。hata-14.0 と hata-14.2.3 は同じ形、2026.12.1-azk.2 と 2026.12.1-azk.2-rc.1 は違う形 */
+const tagShape = (name) => String(name).replace(/\d+(?:\.\d+)*/g, '#');
+
+/**
+ * package.json の version を読んで比べるタグの候補（純関数）。
+ * (1) 名前にサーバーの版の年月の部分（2026.12.1）を含むタグ（30 件を超えたら多すぎるとして探さない）と、
+ * (2) 今の base のタグと同じ形で、名前の数字が今のタグより大きいタグの新しいほうから 10 件
+ * （hataskey は版 2026.11.0-hata.14.0 に対してタグが hata-14.0 で、名前に年月を含まない。2027-01-01 コードレビュー M3）。
+ * fork のタグを全部取ってくると重いので、ここで絞る
+ */
+export function versionCandidateTags(tags, serverVersion, { currentTag = null, limit = 30, shapeLimit = 10 } = {}) {
+	const usable = [...tags.keys()].filter((n) => isSafeTagName(n) && !UPSTREAM_LIKE_TAG_RE.test(stripTagPrefix(n)));
+	const cal = splitCalendarVersion(serverVersion ?? '');
+	const byCalendar = cal != null ? usable.filter((n) => n.includes(cal.base)) : [];
+	if (byCalendar.length > limit) return { names: [], tooMany: true, count: byCalendar.length };
+	const cmp = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+	const byShape = currentTag != null
+		? usable.filter((n) => n !== currentTag && tagShape(n) === tagShape(currentTag) && cmp(n, currentTag) > 0).sort((a, b) => cmp(b, a)).slice(0, shapeLimit)
+		: [];
+	return { names: [...new Set([...byCalendar, ...byShape])].sort(), tooMany: false };
+}
+
+/**
+ * base がタグに固定された variant で、サーバーの版に当たる fork のタグを探す（Plan 0010。2027-01-01 オーナー指示「タグの関係で止まったやつ、止める理由ないから今後止まらないようにして」）。
+ * 1. サーバーの版と同じ名前のタグ（pickTagByName）。2. 無ければ、候補のタグ（versionCandidateTags）の package.json の version が
+ *    サーバーの版と一致するもの（flavors.json の versionFromCommitCount があれば、統合と同じく flavor-version.mjs の付け方で版を作って比べる）。
+ * 見つからなければ ok: false（確認が必要）。fork の既定のブランチには切り替えない（タグに固定した variant の base の種類は変えない）。
+ * タグの付け替え（同じ名前のタグが、手元と fork で別の commit を指す）に気づいたら retagged: true で止める。
+ * 手元の ref は書き換えない（候補の中身は --no-write-fetch-head の fetch で objects だけ取る）
+ * @param {string} dir misskey/（worktree）
+ * @param {{ remote: string, currentTag: string, serverVersion: string, versionSpec?: object | null }} opts
+ * @returns {{ ok: true, tag: string, commit: string, by: 'name' | 'version' } | { ok: false, error: string, transient?: boolean, retagged?: boolean }}
+ */
+export function findServerTag(dir, { remote, currentTag, serverVersion, versionSpec = null }) {
+	const ls = git(dir, ['ls-remote', '--tags', remote], { timeoutMs: 60_000 });
+	if (!ls.ok) return { ok: false, transient: true, error: `fork（${remote}）のタグを読めない（${ls.stderr.trim().split('\n')[0] ?? ''}）` };
+	const tags = parseLsRemoteTags(ls.stdout);
+	const localCommit = (name) => gitLine(dir, ['rev-parse', '--verify', '--quiet', `refs/tags/${name}^{commit}`]);
+	const retagged = (name) => {
+		const here = localCommit(name);
+		const there = tags.get(name);
+		return here != null && there != null && here !== there ? { ok: false, retagged: true, error: `fork（${remote}）のタグ ${name} が付け替えられている（手元 ${here.slice(0, 10)}・fork ${there.slice(0, 10)}）。どちらが正しいか確かめてから作る` } : null;
+	};
+	// 今の base のタグが fork に無いなら、remote の取り違えかタグが消された
+	if (!tags.has(currentTag)) return { ok: false, error: `今の base のタグ ${currentTag} が fork（${remote}）に無い（remote の取り違えか、タグが消された）` };
+	const moved = retagged(currentTag);
+	if (moved != null) return moved;
+
+	let found = pickTagByName(tags, serverVersion);
+	let by = 'name';
+	if (found == null) {
+		const cand = versionCandidateTags(tags, serverVersion, { currentTag });
+		if (cand.tooMany) return { ok: false, error: `サーバーの版（${serverVersion}）と同じ名前のタグが fork（${remote}）に無く、version を比べる候補のタグが多すぎる（${cand.count} 件）` };
+		const matched = [];
+		if (cand.names.length > 0) {
+			const f = git(dir, ['fetch', '--no-tags', '--no-write-fetch-head', remote, ...cand.names.map((n) => `refs/tags/${n}`)], { timeoutMs: 10 * 60_000 });
+			if (!f.ok) return { ok: false, transient: true, error: `fork（${remote}）の候補のタグを取れない（${f.stderr.trim().split('\n').slice(-1)[0] ?? ''}）` };
+			for (const name of cand.names) {
+				const sha = tags.get(name);
+				const pkg = git(dir, ['show', `${sha}:package.json`]);
+				if (!pkg.ok) continue;
+				let version;
+				try {
+					version = JSON.parse(pkg.stdout).version;
+					if (versionSpec != null) {
+						const count = Number(gitLine(dir, ['rev-list', '--count', sha]));
+						version = versionFromSpec(versionSpec, { baseVersion: version, count });
+					}
+				} catch {
+					continue;
+				}
+				if (sameServerVersion(serverVersion, version)) matched.push(name);
+			}
+		}
+		found = pickOne(matched, tags, serverVersion);
+		by = 'version';
+	}
+	if (found == null) return { ok: false, error: `サーバーの版（${serverVersion}）に当たるタグが fork（${remote}）に無い（同じ名前のタグも、候補のタグで package.json の version が同じものも無い）。base はタグ（${currentTag}）に固定されている` };
+	if (!found.ok) return { ok: false, error: `サーバーの版（${serverVersion}）に当たるタグが fork（${remote}）に複数あり、別の commit を指す（${found.names.slice(0, 5).join('・')}）` };
+	const moved2 = retagged(found.name);
+	if (moved2 != null) return moved2;
+	return { ok: true, tag: found.name, commit: found.commit, by };
 }
 
 /**

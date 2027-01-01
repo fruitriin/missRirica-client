@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyOpToText, opForReviewed, opsForNewFork, oneLine } from '../../script/variant-watch/lib/data-ops.mjs';
+import { applyOpToText, opForBaseChange, opForReviewed, opsForNewFork, oneLine, revertOpsFor } from '../../script/variant-watch/lib/data-ops.mjs';
 import { routingChanges } from '../../script/variant-watch/lib/rules-impact.mjs';
 
 // 実物の script/flavors.json・variant-rules.json は variant-watch が行を足していく（buiso を足した直後の verify で「足す」テストが落ちた。
@@ -81,4 +81,22 @@ test('確認の段で通した commit を reviewed-bases.json に足す（40 桁
 	assert.deepEqual(JSON.parse(once.text).entries.at(-1), { flavor: 'ltn', commit: 'f'.repeat(40), date: '2026-12-25', reason: '読んだ' });
 	assert.equal(applyOpToText(once.text, op).changed, false);
 	assert.throws(() => opForReviewed({ flavor: 'x', commit: 'abc', reason: 'r' }));
+});
+
+test('2027-01-01 azkey: base がタグの variant の base を新しいタグに替える（その行だけ書き換える。何度当ててもよい。見送りでは戻さない）', () => {
+	const text = read(FLAVORS);
+	const from = JSON.parse(text).flavors.find((f) => f.flavor === 'azkey').base;
+	const to = `${from}-test`; // 実物の版と重ならない値（azkey が実際にその版になってもテストが変わらない）
+	const op = opForBaseChange({ flavor: 'azkey', from, to });
+	const once = applyOpToText(text, op);
+	assert.equal(once.changed, true);
+	const after = JSON.parse(once.text).flavors;
+	assert.equal(after.find((f) => f.flavor === 'azkey').base, to);
+	assert.deepEqual(after.filter((f) => f.flavor !== 'azkey'), JSON.parse(text).flavors.filter((f) => f.flavor !== 'azkey'), 'ほかの variant は変えない');
+	assert.equal(once.text, text.replace(`"base": "${from}"`, `"base": "${to}"`), '書き方（インデント・notes）はそのまま');
+	assert.equal(applyOpToText(once.text, op).changed, false, 'もう替わっていれば何もしない');
+	// 別の手で別のタグに替えられていたら上書きしない
+	assert.equal(applyOpToText(text.replace(`"base": "${from}"`, '"base": "another-tag"'), op).changed, false);
+	// 配信の段で見送っても戻さない（fork の base-<flavor> はもう新しいタグ）
+	assert.deepEqual(revertOpsFor([op], ['azkey']), []);
 });

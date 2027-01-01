@@ -152,7 +152,16 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
   fork には本家のタグ（試験版を含む）がコピーされていることが多いので、本家のタグの形（`2026.12.1`・`2026.12.1-beta.3`）のタグはサーバーの版から引かず、base にもしない
 - タグに決まった fork は、`script/flavors.json` の base をタグの名前だけで書き（azkey・mogestudio と同じ）、notes にリモートとタグの取り方を残す。
   タグは `git fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ>` で取る（上書きしない。同じ名前のタグが別の中身で手元にあれば失敗する）。
-  サーバーが次のタグに上がると「base がタグに固定されている」で確認が必要になるので、タグを選んで base を差し替えて作り直す
+  サーバーが次のタグに上がったら、collect が fork のタグを `git ls-remote --tags <リモート>` で読み、サーバーの版に当たるタグに base を替えて作り直す（2027-01-01 から。それまでは「base がタグに固定されている」で確認が必要にしていた）
+- base がタグに固定された variant（azkey・mogestudio・cherrypick・hataskey・narikiri）の作り直しでは、次の順にタグを探す
+  1. サーバーの版と同じ名前のタグ。名前の比べ方はシェルと同じ（`sameServerVersion`。末尾のコミットのハッシュ・io と mhq の揺れを揃える）で、先頭の `v` の有無も揃える。本家のタグの形のタグは選ばない
+  2. 無ければ、名前に年月の版（`2026.12.1`）を含むタグ（30 件まで）と、今のタグと同じ形で名前の数字が大きいタグ（新しいほうから 10 件。hataskey の `hata-14.0` → `hata-14.2.3`）を取り、`package.json` の `version` がサーバーの版と一致するもの（`versionFromCommitCount` があれば統合と同じ付け方の版で比べる）
+  - タグを取る remote は、flavor と同じ名前の remote（azkey・cherrypick・narikiri）、無ければ代表のサーバーの `repositoryUrl` と同じ URL の remote（mogestudio は `moge`、hataskey は `hata`）。`origin`・`upstream` は使わない
+  - サーバーの版が配っている版より新しくなければ、作り直さずに記録だけにする（古いタグに戻さない）
+  - 見つかれば build がそのタグを取ってきて作り直し、push のあとのコミット（「フォーク・バージョンの追加と除外」）で `script/flavors.json` の base も替える（報告とコミットに「base のタグ X → Y」と出る）。2.0 で別の手が base を替えていたら書き換えずに、報告に「base は … のまま」と出る。配信の段で見送っても base は戻さない（fork の `base-<flavor>` はもう新しいタグを指し、次の run もそのタグから作り直す）
+  - 見つからなければ「サーバーの版に当たるタグが fork に無い」で確認が必要にする。fork の既定のブランチには切り替えない（タグに固定した variant の base の種類は変えない）
+  - 新しいタグでも確認の段（前回の base〔`origin/base-<flavor>`〕・確かめ済みの commit からの、依存・ビルドの入口の差分）はそのまま通る
+  - タグの付け替え（同じ名前のタグが、手元に取ってあるものと fork とで別の commit を指す。今の base のタグ・新しいタグのどちらも見る）に気づいたら、作らずに確認が必要にする。collect のあと build までにタグが動いたときも同じ
 - `/api/meta` を取れないサーバー（ここから届かない。misskey.04.si は 443 番が時間切れ）は、Sentry の issue の題名の版が
   版の規則（`variant-rules.json` の `rules`）で `flavors.json` にある variant に決まるときだけ、その版で作り直しに進める（pie。2026-12-30）。
   Sentry の版は端末が送る値なので、配っている版より新しくなければ記録だけにし、同じ variant に `/api/meta` の取れたサーバーがあればそちらの版を作り直しの的にする。
@@ -167,7 +176,8 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 - 新しい fork の `repositoryUrl` の `/tree/<ref>` が、fork のブランチにもタグにも無い。または使うタグが本家のタグと同じ形（`2026.12.1` など）で、本家のタグと取り違える
 - 確認の段で止める項目に当たった、または `--reject` した
 - fork のソースの frozen-lockfile の install が失敗した（`--dangerously-allow-all-builds` で入れ直さない）
-- base がタグに固定されていて（`snapshot` の無い `origin/base-<flavor>` を含む）、新しい版の base を人が選ぶ必要がある
+- base が fork のタグに固定されていて、サーバーの版に当たるタグが fork に無い（同じ名前のタグも、`package.json` の `version` が同じタグも無い）・当たるタグが複数の commit に分かれる・タグの付け替えに気づいた・タグを取る remote が分からない（上の「サーバーの版と fork の ref の決め方」）
+- base が控え（`snapshot` の無い `origin/base-<flavor>`）に固定されていて、新しい版の base を人が選ぶ必要がある
 - tarball の中身に想定外のもの（上の「控えから作る variant」）があった
 - 前の統合ブランチ（`origin/ririca-main-<flavor>`）に「Version updated to:」の印が無く、手直しを積み直せるか分からない
 - 判定の規則や本家のタグを足すと、ほかのサーバーの振り分け（近い版への落ち方を含む）が変わる

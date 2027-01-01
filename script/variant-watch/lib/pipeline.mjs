@@ -4,8 +4,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { classifyServer, compareServerVersions, composeRules, planTargets, splitCalendarVersion } from './classify.mjs';
-import { applyOpToText, applyOps, opForIgnore, opsForNewFork, opsForUpstreamTag, revertOpsFor } from './data-ops.mjs';
-import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, handFixCommits, pushFork, readLeases, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
+import { applyOpToText, applyOps, opForBaseChange, opForIgnore, opsForNewFork, opsForUpstreamTag, revertOpsFor } from './data-ops.mjs';
+import { conflictState, describeBase, ensureForkRemote, fetchForIntegration, findServerTag, forkRemoteFor, handFixCommits, pushFork, readLeases, remotes, replayHandFixes, updateLocalBranch } from './fork-git.mjs';
 import { INTEGRATION_BRANCH_PREFIX, SENTRY_RELEASE_PREFIX, logsDir } from './paths.mjs';
 import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
 import { routingChanges } from './rules-impact.mjs';
@@ -165,7 +165,7 @@ export async function collect(state, { history, since = null }) {
 				const snap = snapshotSource(entry, { flavor: t.flavor, base, servers: out.servers });
 				return snap.ok ? { ...out, base, snapshot: snap.source } : { ...out, base, status: 'needs-confirmation', note: snap.note };
 			}
-			if (info.kind === 'tag' && t.kind === 'A') return { ...out, base, status: 'needs-confirmation', note: `base がタグ（${base}）に固定されている。新しい版のタグを選んで script/flavors.json を直す` };
+			if (info.kind === 'tag' && t.kind === 'A') return retargetTagBase(out, { misskey: join(wt, 'misskey'), entry, base });
 			return { ...out, base };
 		}
 		return out; // C（新しい fork）。base は build で remote を用意してから決める
@@ -182,6 +182,20 @@ export async function collect(state, { history, since = null }) {
 		targets: finalTargets,
 		globalOps: plan.newIgnores.map((e) => opForIgnore(e)),
 	};
+}
+
+/**
+ * base が fork のタグに固定された variant（azkey・mogestudio）の作り直しで、サーバーの版に当たるタグを探して base を替える（collect の一部）。
+ * 見つかれば base をそのタグにし、retarget（build がタグを取ってくる remote と、flavors.json の base の書き換え）を持たせる。
+ * 見つからない・タグの付け替えに気づいた・remote が分からないときは確認が必要にする。
+ * 新しいタグでも build の確認の段（前回の base・確かめ済みの commit からの、依存・ビルドの入口の差分）はそのまま通る
+ */
+export function retargetTagBase(out, { misskey, entry, base }) {
+	const found = forkRemoteFor(remotes(misskey), { flavor: out.flavor, repositoryUrl: out.servers[0]?.repositoryUrl ?? null });
+	if (found == null) return { ...out, base, status: 'needs-confirmation', note: `base がタグ（${base}）に固定されているが、タグを取る fork の remote が分からない（${out.flavor} という名前の remote も、代表のサーバーの repositoryUrl と同じ URL の remote も無い）` };
+	const r = findServerTag(misskey, { remote: found.remote, currentTag: base, serverVersion: out.targetVersion, versionSpec: entry?.versionFromCommitCount ?? null });
+	if (!r.ok) return { ...out, base, status: r.transient ? 'failed' : 'needs-confirmation', note: r.error };
+	return { ...out, base: r.tag, retarget: { from: base, to: r.tag, remote: found.remote, commit: r.commit, by: r.by } };
 }
 
 // ---------------------------------------------------------------- build
@@ -335,11 +349,21 @@ export async function build(state) {
 			tagRemote = r.tag != null ? r.remote : null;
 			current = patchTarget(current, target.id, { base, remoteAdded: r.added ? r.remote : null, baseTag: r.tag != null ? { tag: r.tag, remote: r.remote, url: target.source.url } : null });
 		}
+		// base がタグの作り直しで、collect がサーバーの版のタグを選んだもの（retargetTagBase）は、そのタグを fork から取ってくる
+		if (target.retarget != null) tagRemote = target.retarget.remote;
 		const info = { ...describeBase(base, new Set(remotes(misskey).keys())), ...(tagRemote != null ? { remote: tagRemote } : {}) };
 		if (info.kind === 'upstream-tag') pushBase = false;
 		const fetched = fetchForIntegration(misskey, info);
 		if (!fetched.ok) {
-			current = patchTarget(current, target.id, { status: 'failed', note: fetched.error });
+			// fork のタグは上書きせずに取るので、同じ名前のタグが手元で別の commit を指していると断られる（タグの付け替え）
+			const clobbered = info.kind === 'tag' && /clobber|\[rejected\]|would clobber/i.test(fetched.error);
+			current = patchTarget(current, target.id, clobbered
+				? { status: 'needs-confirmation', note: `fork のタグ ${base} が手元のタグと別の commit を指す（タグの付け替え）。どちらが正しいか確かめてから作る: ${safeError(fetched.error, 300)}` }
+				: { status: 'failed', note: fetched.error });
+			continue;
+		}
+		if (target.retarget != null && fetched.sha !== target.retarget.commit) {
+			current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `fork のタグ ${base} が、collect で読んだ commit（${target.retarget.commit.slice(0, 10)}）と違う commit（${fetched.sha.slice(0, 10)}）を指す（実行のあいだにタグが付け替えられた）` });
 			continue;
 		}
 		if (target.kind === 'C' && !licenseIsAgpl(misskey, fetched.sha)) {
@@ -488,6 +512,8 @@ async function ensureSnapshot(misskey, state, target, existingSha) {
 /** target が足すデータ（規則・flavors・確かめの例） */
 export function opsForTarget(t) {
 	if (t.kind === 'B') return opsForUpstreamTag(t.flavor);
+	// base がタグの作り直しで、サーバーの版のタグに替えたもの: flavors.json の base も替える
+	if (t.kind === 'A' && t.retarget != null && t.retarget.from !== t.retarget.to) return [opForBaseChange({ flavor: t.flavor, from: t.retarget.from, to: t.retarget.to })];
 	if (t.kind !== 'C') return [];
 	const rep = t.servers[0];
 	return opsForNewFork({
@@ -507,7 +533,7 @@ function tagBaseNote(t) {
 	const repo = String(t.baseTag.url ?? '').replace(/^https?:\/\/github\.com\//, '');
 	const hosts = (t.servers ?? []).map((s) => s.host).filter(Boolean).join('・');
 	return `${repo}${hosts !== '' ? `（${hosts}）` : ''}。ベースは fork のタグ（misskey/ にリモート ${t.baseTag.remote} = ${t.baseTag.url}.git が要る。`
-		+ 'タグは git -C misskey fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ> で取る）。サーバーが新しいタグに上がったら base を差し替えて作り直す';
+		+ 'タグは git -C misskey fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ> で取る）。サーバーが新しいタグに上がったら、variant-watch がサーバーの版に当たるタグに base を替えて作り直す';
 }
 
 /**
@@ -679,10 +705,17 @@ export async function push(state) {
 
 // ---------------------------------------------------------------- commit
 
+/** base のタグを替える作り直しなら「、base のタグ X → Y」（報告・コミットの 1 行に足す） */
+export function baseChangeText(t) {
+	const r = t.retarget;
+	if (r == null || r.from === r.to) return '';
+	return `、base のタグ ${safeText(r.from, 80)} → ${safeText(r.to, 80)}${r.by === 'version' ? '（package.json の version で選んだ）' : ''}`;
+}
+
 function commitMessage(state) {
 	const pushed = state.targets.filter((t) => t.status === 'pushed');
 	// サーバー由来の文字列（版・host・理由）は整えてから載せる（コードレビュー L3）
-	const lines = pushed.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}、${t.servers.map((s) => safeText(s.host, 80)).join('・')}）`);
+	const lines = pushed.map((t) => `- ${t.flavor}（${t.kind === 'C' ? '新しい fork' : t.kind === 'B' ? '本家のタグ' : '作り直し'}、${safeText(t.targetVersion, 80)}、${t.servers.map((s) => safeText(s.host, 80)).join('・')}${baseChangeText(t)}）`);
 	const ignores = (state.globalOps ?? []).map((o) => `- 除外: ${safeText(o.value.host ?? o.value.repository, 120)}（${safeText(o.value.reason, 120)}）`);
 	const reviewed = keptReviewOps(state).map((o) => `- 確認の段で通した: ${o.value.flavor} ${String(o.value.commit).slice(0, 10)}`);
 	return `[script] variant-watch: フォーク・バージョンの追加と除外（${state.runId}）\n\n${[...lines, ...ignores, ...reviewed].join('\n')}\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`;
@@ -768,7 +801,28 @@ export async function commit(state, { mainRoot, save = () => {} }) {
 	if (!res.ok) throw new Error(res.error);
 	const ff = res.nothing && !started ? '変更なし' : fastForwardMain(mainRoot, res.sha);
 	log(state, `commit: ${res.nothing ? `変更なし${started ? '（前の実行で push 済みとみなす）' : ''}` : res.sha.slice(0, 10)}（いつものチェックアウト: ${ff}）`);
-	return { ...state, commitStarted: true, commitResult: { sha: res.sha, nothing: res.nothing === true, resumed: res.nothing === true && started, fastForward: ff, local: res.local } };
+	const baseMismatches = baseChangeMismatches(state.wt, pushed);
+	for (const m of baseMismatches) log(state, `commit: ${m}`);
+	return { ...state, commitStarted: true, commitResult: { sha: res.sha, nothing: res.nothing === true, resumed: res.nothing === true && started, fastForward: ff, local: res.local, ...(baseMismatches.length > 0 ? { baseMismatches } : {}) } };
+}
+
+/**
+ * base のタグを替えた作り直しのうち、コミットした flavors.json の base が新しいタグになっていないもの（2.0 で別の手が base を替えていた。
+ * update の op はいまの値が元のタグのときだけ書き換えるので、黙って抜ける。2027-01-01 コードレビュー L1）
+ */
+function baseChangeMismatches(wt, pushed) {
+	const changed = pushed.filter((t) => t.kind === 'A' && t.retarget != null && t.retarget.from !== t.retarget.to);
+	if (changed.length === 0) return [];
+	let flavors;
+	try {
+		flavors = readJson(join(wt, 'script', 'flavors.json')).flavors;
+	} catch {
+		return [`script/flavors.json を読めないので、base のタグ（${changed.map((t) => t.flavor).join('・')}）の書き換えを確かめられない`];
+	}
+	return changed.flatMap((t) => {
+		const now = flavors.find((f) => f.flavor === t.flavor)?.base;
+		return now === t.retarget.to ? [] : [`${t.flavor} の script/flavors.json の base は ${safeText(now ?? 'なし', 80)} のまま（作ったのは ${safeText(t.retarget.to, 80)}。2.0 で別の手が base を替えていた。どちらにするか確かめる）`];
+	});
 }
 
 /** script/・test/ の変わったファイル（git status。名前に空白や日本語を含むものは扱わない＝データのファイルだけを見る） */
@@ -1371,11 +1425,12 @@ export function formatReport(state, { resolved = [], gaveUp = [], pendingCount =
 		const fixes = t.kind === 'A' && ['built', 'verified', 'pushed'].includes(t.status) ? `、手直し ${(t.handFixes ?? []).length} 件を積み直し` : '';
 		const note = t.note ? `: ${safeError(t.note, 300)}` : '';
 		const streak = t.previousSkips >= LIMITS.skipEscalateAfter - 1 && t.status !== 'pushed' && t.status !== 'deferred' ? `（${t.previousSkips + 1} 回続けて見送り。オーナーの判断が要る）` : '';
-		lines.push(`- ${status}: ${name}（${KIND_LABEL[t.kind]}、${version}、${hosts}${issues}${fixes}）${note}${streak}`);
+		lines.push(`- ${status}: ${name}（${KIND_LABEL[t.kind]}、${version}、${hosts}${issues}${fixes}${baseChangeText(t)}）${note}${streak}`);
 	}
 	const records = (state.classified ?? []).filter((c) => ['D', 'E', 'F'].includes(c.kind));
 	if (records.length > 0) lines.push(`記録だけ: ${records.map((c) => `${safeText(c.host, 80)}（${KIND_LABEL[c.kind]}、${safeText(c.version ?? '?', 60)}）`).join('、')}`);
 	for (const o of state.globalOps ?? []) lines.push(`除外の一覧に追加: ${safeText(o.value.host ?? o.value.repository, 120)}（${safeText(o.value.reason, 120)}）`);
+	for (const m of state.commitResult?.baseMismatches ?? []) lines.push(`2.0: ${m}`);
 	if (state.commitResult?.sha && !state.commitResult.nothing) lines.push(`2.0: ${state.commitResult.sha.slice(0, 10)} を origin/2.0 に push（いつものチェックアウト: ${state.commitResult.fastForward}）`);
 	else if (state.commitResult?.resumed) lines.push(`2.0: 前の実行で push 済み（いつものチェックアウト: ${state.commitResult.fastForward}）`);
 	for (const r of state.checkResults ?? []) lines.push(`/check ${r.platform} ${r.native}: ${r.ok ? 'OK' : 'NG'} ${safeError(r.detail, 200)}`);

@@ -5,6 +5,9 @@
 //   { file: 'script/variant-rules.json', path: ['rules'], value: {...}, key: 'variant' }     … 配列に足す（key の値が同じ要素があれば足さない）
 //   { file: 'script/variant-rules.json', path: ['labels'], name: 'buiso', value: 'buicha.social' } … オブジェクトに鍵を足す（あれば変えない）
 //   { ...上のどちらか, remove: true } … 足したものを外す（中身がまったく同じ要素・鍵だけを外す。配信の段で見送った variant の分を 2.0 から外すときに使う）
+//   { file: 'script/flavors.json', path: ['flavors'], key: 'flavor', update: { id: 'azkey', field: 'base', from: '…azk.1', to: '…azk.2' } }
+//       … 配列の要素（key の値が id のもの）の 1 つの値を from から to に替える。いまの値が from のときだけ替える（to なら何もしない）。
+//         配信の段で見送っても戻さない（revertOpsFor の対象にしない。fork の base-<flavor> はもう新しいタグなので、次の run もそのタグから作る）
 // 書き方は既存のファイルに合わせる（配列の要素は 1 行の `{ "k": "v", … }`、インデントはタブ）。
 // テキストに差し込めないとき（形が想定と違う）は、JSON.stringify で書き直す
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -91,6 +94,7 @@ function insertBeforeClose(text, open, close, entryText) {
  * @returns {{ text: string, changed: boolean }}
  */
 export function applyOpToText(text, op) {
+	if (op.update != null) return updateOpInText(text, op);
 	if (op.remove === true) return removeOpFromText(text, op);
 	const data = JSON.parse(text);
 	const [top, ...restPath] = op.path;
@@ -188,6 +192,61 @@ function removeOpFromText(text, op) {
 	return { text: `${JSON.stringify(expected, null, '\t')}\n`, changed: true };
 }
 
+const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** 配列の top の要素ごとの [開き括弧, 閉じ括弧] の位置（要素がオブジェクトのものだけ） */
+function objectElementSpans(text, open, close) {
+	const spans = [];
+	let inString = false;
+	for (let i = open + 1; i < close; i++) {
+		const ch = text[i];
+		if (inString) {
+			if (ch === '\\') i++;
+			else if (ch === '"') inString = false;
+			continue;
+		}
+		if (ch === '"') inString = true;
+		else if (ch === '{' || ch === '[') {
+			const end = matchingClose(text, i);
+			if (end < 0) return spans;
+			if (ch === '{') spans.push([i, end]);
+			i = end;
+		}
+	}
+	return spans;
+}
+
+/**
+ * update の op を当てる（配列の要素の 1 つの値を替える）。いまの値が from でなければ何もしない（別の手で替えられていたら上書きしない）
+ * @returns {{ text: string, changed: boolean }}
+ */
+function updateOpInText(text, op) {
+	const { id, field, from, to } = op.update;
+	if (op.remove === true) throw new Error('update の op は外さない（revertOpsFor の対象にしない）');
+	const data = JSON.parse(text);
+	const [top, ...restPath] = op.path;
+	if (restPath.length > 0) throw new Error(`入れ子の path は扱わない: ${op.path.join('.')}`);
+	const container = data[top];
+	if (!Array.isArray(container)) throw new Error(`${op.file} の ${top} が配列でない`);
+	const index = container.findIndex((e) => e?.[op.key] === id);
+	if (index < 0 || !isDeepStrictEqual(container[index][field], from)) return { text, changed: false };
+	const expected = { ...data, [top]: container.map((e, i) => (i === index ? { ...e, [field]: to } : e)) };
+	const open = topLevelValueStart(text, top);
+	const close = open >= 0 ? matchingClose(text, open) : -1;
+	const span = open >= 0 && close > open ? objectElementSpans(text, open, close)[index] : null;
+	if (span != null) {
+		const element = text.slice(span[0], span[1] + 1);
+		const re = new RegExp(`(${escapeRe(JSON.stringify(field))}\\s*:\\s*)${escapeRe(JSON.stringify(from))}`);
+		if (re.test(element)) {
+			const next = `${text.slice(0, span[0])}${element.replace(re, (_, k) => `${k}${JSON.stringify(to)}`)}${text.slice(span[1] + 1)}`;
+			try {
+				if (isDeepStrictEqual(JSON.parse(next), expected)) return { text: next, changed: true };
+			} catch { /* 下で書き直す */ }
+		}
+	}
+	return { text: `${JSON.stringify(expected, null, '\t')}\n`, changed: true };
+}
+
 /** 配信の段で見送った variant の分として 2.0 から外すデータのファイル（判定の規則・flavors.json・規則の確かめの例） */
 const VARIANT_DATA_FILES = new Set(['script/variant-rules.json', 'script/flavors.json', 'test/variant-watch/rule-cases.json']);
 
@@ -200,7 +259,8 @@ const VARIANT_DATA_FILES = new Set(['script/variant-rules.json', 'script/flavors
 export function revertOpsFor(ops, flavors) {
 	const names = new Set(flavors);
 	const mine = (o) => names.has(o.name) || names.has(o.value?.variant) || names.has(o.value?.flavor) || names.has(o.value?.expect);
-	return (ops ?? []).filter((o) => o.remove !== true && VARIANT_DATA_FILES.has(o.file) && mine(o)).map((o) => ({ ...o, remove: true })).reverse();
+	// base のタグの書き換え（update）は外さない: 作り直し（A）の variant で、fork の base-<flavor> はもう新しいタグを指す（2027-01-01 コードレビュー M1）
+	return (ops ?? []).filter((o) => o.remove !== true && o.update == null && VARIANT_DATA_FILES.has(o.file) && mine(o)).map((o) => ({ ...o, remove: true })).reverse();
 }
 
 /**
@@ -246,6 +306,11 @@ export function opsForNewFork({ flavor, base, versionRule, repositoryRule, label
 		value: { version: exampleVersion, ...(exampleRepositoryUrl != null ? { repositoryUrl: exampleRepositoryUrl } : {}), expect: flavor },
 	});
 	return ops;
+}
+
+/** base がタグの variant で、base を新しい版のタグに替えるときの op（flavors.json） */
+export function opForBaseChange({ flavor, from, to }) {
+	return { file: 'script/flavors.json', path: ['flavors'], key: 'flavor', update: { id: flavor, field: 'base', from, to } };
 }
 
 /** 本家の新しいタグの variant を足すときの op */
