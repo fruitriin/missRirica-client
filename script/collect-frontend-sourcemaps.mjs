@@ -48,7 +48,11 @@ function removeMaps(dir) {
 rmSync(outDir, { recursive: true, force: true });
 
 const hasMaps = existsSync(scriptsDir) && readdirSync(scriptsDir).some((f) => f.endsWith('.js.map'));
-if (!hasMaps) {
+// locale inliner より前のベース（本家 2025.4 系・MisskeyIO の 2025.4.1-mhq など）は、言語別に分けずに
+// _frontend_vite_ の直下に JS とマップを出す（翻訳は実行時にサーバーから取る）。その形は下のワーカーと同じく、
+// vite のマップがそのまま配る JS に対応するので、直下のマップを取り出す（2027-01-01、sylph）
+const flatLayout = !existsSync(scriptsDir) && readdirSync(viteDir).some((f) => f.endsWith('.js.map'));
+if (!hasMaps && !flatLayout) {
 	console.log('[sourcemaps] scripts/*.js.map がありません（FRONTEND_SOURCEMAP=hidden 未対応のベースか未設定）。スキップします');
 	process.exit(0);
 }
@@ -66,7 +70,8 @@ const isEmptyViteMap = (name, map) => {
 	emptyMaps.add(name);
 	return true;
 };
-try {
+// 言語別バンドル（scripts/ と <lang>/）のマップ。直下に出す形（flatLayout）には無い
+if (hasMaps) try {
 	const builderDir = join(misskeyDir, 'packages', 'frontend-builder');
 	const { LocaleInliner } = await import(pathToFileURL(join(builderDir, 'locale-inliner.ts')).href);
 	const { applyWithLocale } = await import(pathToFileURL(join(builderDir, 'locale-inliner', 'apply-with-locale.ts')).href);

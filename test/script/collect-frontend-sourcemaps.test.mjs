@@ -125,3 +125,40 @@ test('collect-frontend-sourcemaps: 壊れたワーカーのマップがあって
 		rmSync(tmp, { recursive: true, force: true });
 	}
 });
+
+test('collect-frontend-sourcemaps: locale inliner より前のベース（_frontend_vite_ の直下に JS とマップ）は直下のマップを取り出す', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'collect-sourcemaps-'));
+	try {
+		// MisskeyIO の 2025.4.1-mhq のような形: scripts/ も frontend-builder も無い
+		const misskeyDir = join(tmp, 'misskey');
+		const viteDir = join(misskeyDir, 'built', '_frontend_vite_');
+		mkdirSync(viteDir, { recursive: true });
+		writeFileSync(join(viteDir, '2025.4.1.abc.js'), 'a();');
+		writeFileSync(join(viteDir, '2025.4.1.abc.js.map'), JSON.stringify({ ...goodMap, file: '2025.4.1.abc.js' }));
+		writeFileSync(join(viteDir, '2025.4.1.empty.js.map'), JSON.stringify({ ...emptyMap, file: '2025.4.1.empty.js' }));
+		const outDir = join(tmp, 'out');
+		const { stderr } = collect(misskeyDir, outDir);
+		assert.deepEqual(readdirSync(outDir), ['2025.4.1.abc.js.map']);
+		// locale inliner を読みに行かない（古いベースで毎回警告を出さない）
+		assert.doesNotMatch(stderr, /言語別バンドルのマップを作れませんでした/);
+		assert.equal(existsSync(join(viteDir, '2025.4.1.abc.js.map')), false);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test('collect-frontend-sourcemaps: マップが 1 本も無ければ何もしない', () => {
+	const tmp = mkdtempSync(join(tmpdir(), 'collect-sourcemaps-'));
+	try {
+		const misskeyDir = join(tmp, 'misskey');
+		const viteDir = join(misskeyDir, 'built', '_frontend_vite_');
+		mkdirSync(viteDir, { recursive: true });
+		writeFileSync(join(viteDir, 'a.js'), 'a();');
+		const outDir = join(tmp, 'out');
+		const { stdout } = collect(misskeyDir, outDir);
+		assert.match(stdout, /スキップします/);
+		assert.equal(existsSync(outDir), false);
+	} finally {
+		rmSync(tmp, { recursive: true, force: true });
+	}
+});
