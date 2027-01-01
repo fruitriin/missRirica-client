@@ -37,11 +37,9 @@ description: App Store Connect CLI（asc）で MissRirica の App Store Connect 
 ## 書き込みの扱い（必ず守る）
 
 - 読むだけのコマンド（`list` / `view` / `info` / `status` / `validate` / `doctor` / `--help` / `--dry-run`）は自由に使ってよい
-- `create` / `update` / `upload` / `add-*` / `attach-build` / `apply` / `--confirm` 付きのコマンドは
-  App Store Connect を書き換える。**実行前に何を変えるかオーナーに伝えて了承を得る**。
-  `--dry-run` があるコマンドは先に dry-run の結果を見せる
-- **審査への提出**（`asc review submit` / `asc review submissions-submit` / `asc publish appstore --submit`）と
-  **公開**（`asc versions release`）は、オーナーがその場で指示したときだけ行う
+- **TestFlight の既存内部テスターグループへのビルド紐付け**（`asc builds add-groups`）は、TestFlight アップロード後の定型作業として確認を待たずに実行してよい（新規テスターの追加は引き続きオーナーの了承を得る）
+- **ストア審査の下準備（ステージング）**（`versions create`・`whatsNew` や文面の更新・`attach-build`・`screenshots upload`・`release stage`）は、オーナーからストアリリースの開始指示が出ているあいだは、提出直前（`asc validate` blocking 0）まで段ごとの了承を待たずに進めてよい（2027-01-01 オーナー方針）。リリース作業の外で個別に App Store Connect を書き換えるときだけ、実行前に何を変えるかオーナーに伝える
+- **審査への提出**（`asc review submit` / `asc review submissions-submit` / `asc publish appstore --submit`）、**取り下げ**（`asc review submissions-cancel`）、**公開**（`asc versions release`）は、オーナーがその場で指示したときだけ行う
 - 別のエージェントが同じアプリの提出準備をしていることがある。書き込む前に、担当が重なっていないか確かめる
 
 ## よく使うコマンド
@@ -72,8 +70,7 @@ fastlane の「Successfully distributed build to Internal testers」は API 呼�
 ```bash
 asc testflight groups list --app 1659214999 --internal --output table   # グループの一覧と ID
 asc testflight groups list --build-id <BUILD_ID>                         # そのビルドが入っているグループ
-# 紐付いていなければ（書き込み。オーナーに一言伝えてから）:
-asc builds add-groups --app 1659214999 --latest --group "<グループ名か ID>" --dry-run
+# 紐付いていなければ既存の内部グループへ紐付ける（定型作業。確認不要）:
 asc builds add-groups --app 1659214999 --latest --group "<グループ名か ID>"
 ```
 
@@ -112,7 +109,7 @@ asc review status --app 1659214999
   コマンドに直接書かない。オーナーに App Store Connect 上で入力してもらうか、`@env:NAME` で渡す
   （asc の値を取るフラグは `@env:NAME` / `@file:PATH` を受け付ける）
 
-書き込み側（どれもオーナーの了承を得てから）:
+書き込み側（リリース開始指示の下では提出直前まで進めてよい）:
 
 ```bash
 asc versions create --app 1659214999 --version <版> --platform IOS

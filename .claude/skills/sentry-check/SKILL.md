@@ -42,7 +42,8 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
     （送る前に捨てる。シェルの JS なので OTA で配れる）。**Sentry 側**は受信フィルタや issue の無視・解決（CLI / MCP）。
     報告を減らしたいなら端末側、記録は残して通知だけ止めたいなら Sentry 側を選ぶ
   - フィルタは原因を隠す。MissRirica の不具合の可能性がある報告（シェル・ブリッジ・variant の同梱の問題）は落とさない。
-    追加・変更はオーナーに提案してから行い、何を落としたかと理由を `entry.js` のコメントに残す
+    **Sentry 側の解決・アーカイブ**（記録が残る操作）と、明白なノイズ（開発端末・AiScript プラグイン・テスト送信など）の整理はオーナーの指示を待たずに進めて事後報告する。
+    **端末側 `beforeSend`（`src/shell-sentry/entry.js`）に新しい除外ルールを足すとき**だけ、原因を隠すおそれがあるためオーナーに事前提案してから行い、何を落としたかと理由をコメントに残す（2027-01-01 オーナー方針）
 
 ## 版の不一致と variant の方針
 
@@ -54,7 +55,8 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
   - fork の新しい版（例: io の `-io.3r` と同梱の `-mhq.3q`）なら、その variant を作り直す
     （io は番号だけの差でも都度作り直す。画面に変更の無い版を一覧で同じ扱いにする案は、端末では判定できず利用者への版の不一致の知らせも消せないので採らない。2026-12-14 オーナー判断）
   - 本家の版で同梱が近い版に落ちるだけなら、動いていれば記録として残す。近い版の frontend がそのサーバーに無い API を呼んで
-    壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、本家のタグの variant を足すか検討してオーナーに提案する
+    壊れている（例: 2024.11.0 のサーバーで `notes/show-partial-bulk`）なら、オーナーの指示を待たずに影響を受ける他サーバーを洗い出し、
+    **他サーバーが退行しない（むしろ近い版になる）と確認できれば本家のタグの variant を作って配る**。退行のおそれや判断が割れる場合だけオーナーに提案する（2027-01-01 オーナー方針）
   - **Sharkey・Calckey 系（Firefish・Cluckey など）も対象に含める**（2026-12-22 オーナー指示）。`ririca/*` は本家の `packages/frontend` 向けで、そのまま当たるとは限らない。
     Calckey 系は `script/flavors.json` に `kind: calckey` で登録し、`node script/build-calckey-flavor.mjs <flavor> --integrate` で作る（Plan 0018 の Cluckey が例）。
     variant-watch は自動では作らず「確認が必要」として見送るので、手で作る
@@ -68,6 +70,7 @@ CLAUDE.repo.md の Sentry の節を 2026-12-22 に切り出したもの。
 
 ## variant のソースマップ
 
+- **ソースマップの欠損・ずれ（`js_invalid_sourcemap_location` や未アップロード）を見つけたら、オーナーの指示を待たずに修復・アップロードまで完了して事後報告する**（JS の中身を変えないため利用者への影響がなく、論点がない。2027-01-01 オーナー方針）
 - variant のソースマップ（スタックが `packages/frontend/src/...` の行で読める）:
   1. variant のビルド（`build-frontend-flavor.sh` / `build-flavor-only.sh`）が
      `FRONTEND_SOURCEMAP=hidden` で vite を動かし（fork `ririca/standalone-frontend` 1af08029d2。

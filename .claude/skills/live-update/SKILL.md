@@ -5,10 +5,13 @@ description: MissRirica のライブアップデート（OTA。@capgo/capacitor-
 
 # ライブアップデート（@capgo/capacitor-updater 9.0.1 の自前運用）
 
-CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切り出したもの。production への配信は、
-オーナーの了承を得てから行う。了承なしで配ってよいのは、(a) variant-watch の定時の実行（`script/variant-watch/settings.json` の `publishMode` に従う）と、
-(b) variant-watch の「確認が必要」を Claude が片付けて作り、差分の配信（`--reuse-previous --only <flavor>`）でフォーク・バージョンだけ（版名の m だけ）を上げる OTA の 2 つに限る。
-差分の配信ができず全量の配信に切り替えるもの、シェルの更新（n が上がる）が混ざるもの、手動の全量の配信は、オーナーの了承を得る（variant-watch スキルの「確認が必要なものを片付ける」）
+CLAUDE.repo.md の「ライブアップデート」の節を 2026-12-22 に切り出したもの。
+検証目的の **beta 配信（`--promote` なし）** はオーナーの了承なしで実行してよい（beta 登録端末にしか届かない）。
+**production への配信**はオーナーの了承を得てから行う。了承なしで配ってよいのは次の 3 つに限る（2027-01-01 オーナー方針）:
+(a) variant-watch の定時の実行（`script/variant-watch/settings.json` の `publishMode` に従う）
+(b) variant-watch の「確認が必要」を Claude が片付けて作ったフォーク・バージョンだけの OTA（シェルの指紋が変わらず、版名の `m` だけが上がるもの。差分の配信のほか、全量の配信への切り替えも `--dry-run` でシェル指紋不変かつ既存 production の variant が減らない・戻らないことを確認できれば可。variant-watch スキルの「確認が必要なものを片付ける」）
+(c) ストアリリースの開始指示を受けたあとの、未公開の新ネイティブ版向けの初回 OTA（`<新しい版>+ota.0.1`）と、公開後の差分追従（`--variants-only`）
+シェルの更新（`n` が上がる）が混ざる production 配信、意図的なダウングレード（`--allow-downgrade`）、variant の削除（`--drop`）は、今までどおりオーナーの了承を得る（シェルのバグ修正は beta 配信と検証まで自動で進め、production への `promote` だけ了承を得る）
 
 ネイティブのコードが変わらない更新（シェルの JS・CSS・画像、frontend variant の追加・更新）は、ストアを通さずに配る。
 更新サーバーは `updater/`（Cloudflare Workers + R2 + KV。push 中継とは別の Worker）、配信は `script/ota-publish.mjs`。

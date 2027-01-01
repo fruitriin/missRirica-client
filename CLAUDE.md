@@ -99,6 +99,7 @@
 
 ### 運用ルール
 
+- **事実確認・調査は質問の前に完了する**（2027-01-01 オーナー方針）: コード・ログ・実測・公式仕様・ツール出力を調べれば確定する事項（および問題が無いかの検証）は、オーナーの指示を待たずに調査・確認ステップまで実行する。オーナーに問うのは、調査しても残る方針・優先度・安全上の判断だけにする
 - モードは Plan のフロントマター（`trust:` / `responsiveness:` / `image_clarity:`）または `/addf-mode` で宣言する。値は表のとおり `nervous|normal|full` / `interactive|relaxed|unattended` / `specific|balanced|vague`。省略時は `normal` × `relaxed` × `balanced`
 - 閾値割れでタスクをスキップしたら、TODO の該当タスクを「要確認（質問投下済み）」にし、`.claude/addf/Questions.md` に質問を置いて次のタスクへ移る
 - worktree 隔離下は失敗を捨てられるため、閾値を1段下げてよい

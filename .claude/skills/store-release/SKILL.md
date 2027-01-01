@@ -13,10 +13,14 @@ App Store Connect の操作は `/asc`（`.claude/skills/asc/SKILL.md`）を正�
 
 ## 決まり（必ず守る）
 
-- **App Store Connect・Play Console・Firebase App Distribution・更新サーバーへの書き込みは、段ごとにオーナーの指示の範囲を確かめてから行う**。
-  とくに審査の提出（`asc review submit`・Play の「審査に送信」）、公開（`asc versions release`・Play の公開）、取り下げ（`asc review submissions-cancel`）は、
-  オーナーがその場で指示したときだけ行う。「審査提出まで進めて良い」は公開の許可ではない
-- OTA の production への配信（`publish --promote`）・hold・`config --store` も、オーナーの了承を得てから行う
+- **オーナーに必ず確認するのは次の 3 点（と法的申告・例外変更）に絞る**（2027-01-01 オーナー方針）:
+  1. **段 0 の収録スコープ**（今回のストアの版に何を入れるか）
+  2. **審査の提出・取り下げ**（`asc review submit`・`asc review submissions-cancel`・Play の「審査に送信」）
+  3. **承認後の公開**（`asc versions release`・Play の公開。「審査提出まで進めて良い」は公開の許可ではない）
+  （加えて、評価のリセット、プライバシー・データ セーフティ申告の変更、新規テスターの追加はオーナーに確認する）
+- 上の **段 0 の合意（リリース開始の指示）が出たら、提出直前の状態まで一気通貫で進めてよい**:
+  版の更新 → `sync:store` → 未公開の新ネイティブ版向け初回 OTA（`<新しい版>+ota.0.1`）→ TestFlight（既存内部グループ紐付け込み）と FAD（既存テスター）→ `config --hold` → App Store Connect / Play Console の下準備と `asc validate`（blocking 0）まで段ごとに止めずに進める
+- 承認後に**公開の指示が出たら、`unhold` → 公開 → ストア反映確認 → `config --store` → 審査中に遅れた variant 差分の追従（`--variants-only`）まで一気に完走する**
 - 配信のスクリプト（`script/ota-publish.mjs`）を同時に 2 つ動かさない。毎日 13:00 に variant-watch が OTA を配るので、
   配信の前に `node script/variant-watch/run.mjs status` で鍵と段を確かめ、長く作業するときは `lock acquire --owner store-release` で鍵を取る（終わったら `lock release`）
 - 長いコマンド（sync:store・fastlane・gradle）を `| tail` で起動しない。終了コードが隠れる（Feedback.md）。成否は成果物（ipa・aab・apk の mtime、ログの最後の行）で判断する
@@ -137,7 +141,7 @@ grep に当たったものは候補にすぎない。前後を読み、もう済
    `script/store-shell-hashes.json` の新しい版の記録をコミットする。`ios/App/App/` が検証用の状態（テスト鍵・`httpsOnly: false`）でも、sync:store で作り直される
 2. `node script/ota-publish.mjs publish --remote --native <新しい版> --dry-run` で版名を確かめる。ストアの同梱と同じシェルなので `<新しい版>+ota.0.1` になるはず。
    `ota.1.0` になったら、sync:store のあとにシェルが変わったか、記録をコミットし忘れている
-3. オーナーの了承を得て `node script/ota-publish.mjs publish --remote --native <新しい版> --promote --sentry`。`script/variant-changelog.json` の更新をコミットする
+3. `node script/ota-publish.mjs publish --remote --native <新しい版> --promote --sentry` で未公開の新ネイティブ版向け初回 OTA を出す（既存ユーザーには届かないため、リリース開始の指示があれば確認不要）。`script/variant-changelog.json` の更新をコミットする
 4. `curl -s 'https://ririca.riinswork.space/check?platform=ios&native=<新しい版>&build=1'` で新しい版が返ることを確かめる
 
 ## 段 3: ビルドとテスト配布

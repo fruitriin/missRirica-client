@@ -19,7 +19,8 @@ description: >-
   ブロックされた場合は同じ `toolSummary` で `BypassSandbox: true` に切り替える。
 - 長時間かかるビルド（`build-flavor-only.sh` / `build-all-flavors.sh`）は `WaitMsBeforeAsync: 500` と
   `NotificationTimeoutSeconds`（例: 300〜600）を設定してバックグラウンド実行し、完了通知を待つ（ポーリングしない）。
-- 本番 OTA 配信（`ota-publish.mjs --remote`）は本番に効く操作のため、**事前にオーナーの了承を得てから実行する**（`GEMINI.md`）。
+- 作業中に `misskey/`・`frontends/` を長く触るときや OTA を配るときは `node script/variant-watch/run.mjs lock acquire --owner <名前>` で鍵を取り、終わったら `lock release` する（定時の variant-watch と競合させないため）。
+- 本番 OTA 配信（`ota-publish.mjs --remote --promote`）は、`CLAUDE.repo.md`「ライブアップデート」の了承不要の範囲（variant-watch の定時実行・片付けで作ったフォーク・バージョンだけの OTA 等）であれば確認を待たずに進めてよい。シェルの更新（`n` が上がる）が混ざる配信や意図的なダウングレード／削除は事前にオーナーの了承を得る（beta 配信 `--promote` なしは随時可）。
   fork への `git -C misskey push -f` は随時してよい。押したあとは、ブランチと前後のコミットを報告に書く。
 
 ## 手順
@@ -115,7 +116,7 @@ git -C misskey push -f origin ririca-main-<flavor> <base-ref>:refs/heads/base-<f
 - `base-*` は GitHub の compare リンク用スナップショット
   （`https://github.com/fruitriin/misskey4ririca/compare/base-<flavor>...ririca-main-<flavor>`）。
 - 日誌（`.claude/addf/journal/`、Progress.md の運用ルール 3.5）に日記を書き、`missRirica-client` 側の変更をコミットする（variant 一覧の正は `script/flavors.json` と `script/variant-rules.json`）。
-- 利用者への配布はオーナー了承の上で `node script/ota-publish.mjs`（`.claude/skills/live-update/SKILL.md` 参照）。
+- 利用者への配布は `node script/ota-publish.mjs`（`.claude/skills/live-update/SKILL.md` の了承ルールに従う）。
 
 ## 既存の variant を最新に作り直す（全部まとめて）
 

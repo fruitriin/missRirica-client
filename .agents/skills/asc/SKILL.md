@@ -48,11 +48,9 @@ fastlane（`ios/App/fastlane`）はビルドとアップロードの正で、asc
 ## 書き込みの扱い（必ず守る — `GEMINI.md` 準拠）
 
 - 読むだけのコマンド（`list` / `view` / `info` / `status` / `validate` / `doctor` / `--help` / `--dry-run`）は自由に使ってよい。
-- `create` / `update` / `upload` / `add-*` / `attach-build` / `apply` / `--confirm` 付きのコマンドは
-  App Store Connect を書き換える。**実行前に何を変えるかオーナーに伝えて了承を得る**。
-  `--dry-run` があるコマンドは先に dry-run の結果を見せる。
-- **審査への提出**（`asc review submit` / `asc review submissions-submit` / `asc publish appstore --submit`）と
-  **公開**（`asc versions release`）は、オーナーがその場で明示的に指示したときだけ行う。
+- **TestFlight の既存内部テスターグループへのビルド紐付け**（`asc builds add-groups`）は、アップロード後の定型作業として確認を待たずに実行してよい（新規テスター追加は不可）。
+- **ストア審査の下準備（ステージング）**（`versions create`・文面更新・`attach-build`・`screenshots upload`・`release stage`）は、オーナーからストアリリースの開始指示が出ているあいだは提出直前（`asc validate` blocking 0）まで進めてよい（2027-01-01 オーナー方針）。リリース作業の外で個別に書き換えるときだけ事前にオーナー了承を得る。
+- **審査への提出**（`asc review submit` / `asc review submissions-submit` / `asc publish appstore --submit`）、**取り下げ**（`asc review submissions-cancel`）、**公開**（`asc versions release`）は、オーナーがその場で明示的に指示したときだけ行う。
 - 別のエージェント（Claude Code 等）が同じアプリの提出準備をしていることがある。書き込む前に担当の重複を確認する。
 
 ## よく使うコマンド
@@ -79,8 +77,7 @@ asc builds wait --app 1659214999 --latest
 ```bash
 asc testflight groups list --app 1659214999 --internal --output table
 asc testflight groups list --build-id <BUILD_ID>
-# 紐付いていなければ（書き込み。オーナー了承後）:
-asc builds add-groups --app 1659214999 --latest --group "<グループ名か ID>" --dry-run
+# 紐付いていなければ既存の内部グループへ紐付ける（定型作業。確認不要）:
 asc builds add-groups --app 1659214999 --latest --group "<グループ名か ID>"
 ```
 
@@ -110,7 +107,7 @@ asc review status --app 1659214999
 - 暗号化申告: `Info.plist` の `ITSAppUsesNonExemptEncryption = NO` 済み。
 - 審査用アカウント（`misskey.systems` の `tester_ririca`）のパスワードはコマンドに直接書かない（オーナー入力または `@env:NAME`）。
 
-書き込み側（いずれもオーナー了承後）:
+書き込み側（リリース開始指示の下では提出直前まで進めてよい）:
 
 ```bash
 asc versions create --app 1659214999 --version <VER> --platform IOS
