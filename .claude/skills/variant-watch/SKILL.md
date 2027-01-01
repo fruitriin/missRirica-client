@@ -8,11 +8,16 @@ description: Sentry の版の不一致（[版の不一致] 同梱されていな
 `node script/variant-watch/run.mjs` が、版の不一致の収集 → 分類 → 統合とビルド → 確かめ → fork への push → 2.0 へのコミット →
 OTA（各プラットフォームの最新のストアの版向け、production）→ `/check` での確認 → 報告までを進める。
 Claude の仕事は、スクリプトを実行し、**確認の段（review）で依存・ビルドの入口の変更を読んで判断すること**、**統合の衝突を解くこと**、
-**報告の「確認が必要」を調べて片付けること**、**報告を読んでオーナーに伝えること**の 4 つである。
+**報告の「確認が必要」と「失敗」を調べて片付けること**、**報告を読んでオーナーに伝えること**の 4 つである。
 オーナーの方針で、13:00 の実行で見つけた新しい版は、その実行の中で production の OTA まで出しきるのが既定である（オーナーが見ていない実行でも同じ）。
 スクリプトが「確認が必要」として見送ったものも、Claude が確認できるものは、オーナーの指示を待たずに調べ、問題が無ければ作って production まで配る（2027-01-01 オーナーの方針）。
 止めてオーナーに渡すのは、下の「確認が必要なもの」の「オーナーに回すもの」だけである。
 「確認が必要なことが分かった、確認はしていない」で止めない。確認できるところまでは Claude が進め、問題があれば止め、無ければ進める。
+
+production へオーナーの了承なしで配ってよいのは、次の 2 つだけである（CLAUDE.repo.md の「ライブアップデート」・live-update スキルと同じ範囲）。
+(a) variant-watch の定時の実行（`script/variant-watch/settings.json` の `publishMode` に従う）。
+(b) 「確認が必要」を Claude が片付けて作り、差分の配信（`--reuse-previous --only <flavor>`）でフォーク・バージョンだけ（版名の m だけ）を上げる OTA。
+差分の配信ができず全量の配信に切り替えるもの（`base-incompatible`・`inherited-debug-ids`・client-assets の変更など）、シェルの更新（n が上がる）が混ざるもの、手動の全量の配信は、オーナーの了承を得る。
 
 ## 実行する
 
@@ -21,9 +26,11 @@ Claude の仕事は、スクリプトを実行し、**確認の段（review）�
      （認証はオーナーが通し直す。Claude はトークンを扱わない）
 2. 終了コードで分ける
    - **0**: 完了。報告（標準出力と `~/.cache/missririca-variant-watch/reports/<runId>.txt`）は Slack の #times-riin にも送られている。
-     報告に「確認が必要」が残っていれば、オーナーに伝える前に、下の「確認が必要なもの」の表で分け、Claude が片付けるものを「確認が必要なものを片付ける」の手順でその場で片付ける（定時の実行の続き。オーナーに聞かない）。
+     報告に「確認が必要」や「失敗」（統合・ビルド・npm test・lint・build:shell の失敗など。スクリプトは status を `failed` にし、報告には「失敗」と出る）が残っていれば、
+     オーナーに伝える前に、下の「確認が必要なもの」の表で分け、Claude が片付けるものを「確認が必要なものを片付ける」の手順でその場で片付ける（定時の実行の続き。オーナーに聞かない）。
      片付け終わったら、定時の実行の報告・片付けたもの（何を調べてどう判断し、何を配ったか）・オーナーに回すものをまとめてオーナーに伝える
-   - **1**: 失敗。報告の「止まった」「失敗」の行を読み、原因をオーナーに伝える。push より前の失敗は作業場所が戻っている。push の後の失敗は、次の `run` が続きから進める。
+   - **1**: 失敗。報告の「止まった」「失敗」の行を読む。原因が下の「Claude が片付けるもの」に当たる（統合・ビルド・npm test・lint・build:shell の失敗など）なら、終了コード 0 のときと同じく調べて直す。
+     それ以外（preflight・配信・push の失敗で Claude が直せないもの、「オーナーに回すもの」に当たるもの）は原因をオーナーに伝える。push より前の失敗は作業場所が戻っている。push の後の失敗は、次の `run` が続きから進める。
      報告に「配信の判断で止まった」があれば、下の「配信の判断で止まったとき」へ
    - **2**: 鍵が取られている（ほかの実行・対話のセッションが作業中）。持ち主を `status` で確かめて伝える。12 時間を超えていたら放置された作業の可能性がある
    - **3**: 統合の衝突。下の「衝突を解く」へ
@@ -97,7 +104,8 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 判断の手順:
 
 1. `review-<flavor>.md` を全部読む（先頭だけのファイルは `review-<flavor>.diff` で全文を読む）。**止める項目があれば、この段では通さない**（`--approve` もスクリプトが断る）。
-   `--reject` で止めて残りの判断と `continue` を済ませ、実行が終わったら下の「止める項目に当たったとき（Claude の監査）」で監査する（オーナーには回さない。監査で怪しいものが見つかったときだけ回す）
+   `--reject` で止めて残りの判断と `continue` を済ませ、実行が終わったら下の「止める項目に当たったとき（Claude の監査）」で監査する（オーナーには回さない。監査で怪しいものが見つかったときだけ回す）。
+   要点を読んだ時点で、止める項目とは別に下の「通さない」に当たる怪しいものを見つけたら、`--reason` の先頭を `怪しい:` にして止める（オーナーに回す）
 2. 止める項目が無ければ、下の「通してよいもの」に当てはまるかを読んで決める。差分が途中で切れている（「差分 n 行のうち先頭だけ」）ときや、
    frontend の新しい依存は、`git -C misskey show <commit>:<ファイル>`・`git -C misskey grep <名前> <commit> -- packages/frontend/src` で残りや使い道を読む
 3. 通すなら `node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"`（10 文字以上）。
@@ -119,34 +127,56 @@ fork がサーバーのビルドで版にコミット数を埋め込む（hanami
 
 止める項目に当たらなくても、次のときは通さない（`--reject`）。ビルドの時に動くコードが、ビルドに要らない通信・秘密（環境変数・ホームディレクトリ・認証情報の場所）の読み出し・リポジトリの外への書き込みをする。
 依存が何に使われているかを読んでも分からない。typosquatting らしい名前（よく知られたパッケージの 1 文字違い）。これらはオーナーに回す（下の「オーナーに回すもの」）。
+このときは `--reason` の先頭を `怪しい:` にする（例: `--reject --reason "怪しい: build.js が HOME の下の .npmrc を読んで外へ送っている"`。止める項目があるときも同じ）。
+
+止めた記録（history.json の `rejectedReviews`）には、止めた理由と止める項目の数が残る。スクリプトはこれで次の手を 2 通りに書き分ける（`lib/review.mjs` の `rejectionRoute`。止める・止めないの動きは同じ）。
+
+- 止める項目があって止めただけ（理由の先頭が `怪しい:` でない）: Claude が下の「止める項目に当たったとき（Claude の監査）」で監査する
+- 止める項目が無いのに止めた、または理由の先頭が `怪しい:`: オーナーに回す。次の実行で「前に確認の段で止めた commit」として出ても、監査し直さない
+- 止める項目の数の記録が無い（2027-01-01 より前に止めたもの）: 報告の理由（`rejectedReviews` の reason）を読んで、上の 2 つのどちらかに分ける
 
 確認の段の判断は、オーナーの確認ではなく Claude が読んで決めるものである（CLAUDE.repo.md の「claude -p で作業が終わらなかったとき」でいう「オーナーの確認が要るもの」には当たらない）。
 定時の実行でも、判断して `continue` まで進める。止める項目のあるものも、実行が終わったあと下の監査で片付ける。
 判断待ちのまま 12 時間たつと、次の `run` が作業場所を戻して最初からやり直す（もう一度確認の段に来る）。
 `--reject` した commit は history.json の `rejectedReviews` に残り、次の実行で同じ commit が来ても確認の段に回さず「確認が必要」にする（`--approve` も断る）。
 `reviewed-bases.json` に記録した commit は、`rejectedReviews` に残っていても確かめ済みとして扱われ、作られる。
+記録すると、その commit が本家に対して変えたビルドの入口の項目全体（止める項目だけでなく、確かめる項目・ほかの入口のファイルも）が以後の基準になり、
+同じ中身の項目は次の実行から数えない（`lib/trust.mjs` の `judgeBuildTrust`）。記録する前に、確かめる項目を含む差分全体を読む。
 
 ### 止める項目に当たったとき（Claude の監査）
 
 止める項目は、危ないものを読み落としても通らないように、スクリプトが `--approve` を断るためのものである。オーナーの判断が要る印ではない。
-止める項目に当たったものは、Claude が次の手順で監査し、fork 由来で怪しいものが無ければ作る（2027-01-01 オーナーの方針。同日の fujisan1・sylph の監査のやり方）。
+止める項目に当たって `--reject` で止めたもの（理由の先頭が `怪しい:` でないもの）は、Claude が次の手順で監査し、fork 由来で怪しいものが無ければ作る（2027-01-01 オーナーの方針。同日の fujisan1・sylph の監査のやり方）。
+止める項目が無いのに怪しいと判断して止めたもの・理由の先頭が `怪しい:` のものは、この監査に回さず、オーナーに回す（上の「確認の段（review）」）。
 
-1. **上流と突き合わせる**: 止める項目の多くは、fork の共通の祖先が古く、本家の版の違いがそのまま出たものである。fork が基にした上流のその版
-   （本家のその版のタグ。MisskeyIO 系なら MisskeyIO のその版〔`io/main` との共通の祖先など〕）と、止める項目のファイルの blob・依存の取得元・integrity を比べる
-   （`git -C misskey rev-parse <ref>:<path>`・`git -C misskey diff <上流> <commit> -- <path>`）。上流と同じものは fork 由来ではないので、監査の対象から外す
-2. **fork が自分で足した・変えたものだけを読む**:
+`reviewed-bases.json` に記録すると、その commit のビルドの入口の項目全体が以後の基準になる（上の「確認の段（review）」の末尾）。
+そのため、監査は止める項目に出たものだけでなく、ビルドの入口の差分全体に対して行う。
+
+1. **比べる上流を 1 つに決める**: 信頼済みの単一の上流に限る。本家（`upstream`）の 1 つのタグ（fork が基にした本家の版）か、
+   MisskeyIO など既知の上流の 1 つの commit（`io/main` との共通の祖先など）である。fork が別の fork を基にしていても、その fork（監査していないもの）は上流にしない。
+   項目ごとに別の版と比べて「どれかの版にあった」で外さない（古い版の依存やスクリプトを持ち込めるため）。上流を 1 つに決められなければ、差分全体を fork 由来として読む
+2. **ビルドの入口の差分全体を出す**: 選んだ上流と `commit` のあいだの、ビルドの入口全体（package.json・pnpm-lock.yaml・pnpm-workspace.yaml・.npmrc・.pnpmfile・`scripts/`・`patches/`・`*.config.*`・.gitmodules・バイナリ・
+   scripts や設定から呼ばれるファイル）の差分を出す（`git -C misskey diff --stat <上流> <commit> -- <パス>`・`git -C misskey diff <上流> <commit> -- <パス>`）。
+   上流と blob が同じ（`git -C misskey rev-parse <上流>:<パス>` と `<commit>:<パス>` が一致する）うえ、install スクリプトの許可（allowBuilds・onlyBuiltDependencies）など実行の条件も上流と同じものだけを、fork 由来ではないとして外す
+   （lockfile の依存が上流と同じでも、fork が pnpm-workspace.yaml でその依存の install スクリプトを許可していれば、そのスクリプトは読む）
+   - lockfile は `review-<flavor>.md` の一覧（先頭 150 件まで）に頼らない。上流と `commit` の pnpm-lock.yaml をスクリプトで全件突き合わせ、上流に無い依存と、resolution（integrity・tarball・repo）が上流と違う依存を全部出す。
+     止める項目が「1 回で 150 件を超える npm の依存の追加」のときも、151 件目以降を含めて全部を次の手順で読む
+3. **fork が自分で足した・変えたものを全部読む**（止める項目に出たものだけでなく、確かめる項目と手順 2 の差分全体）:
    - install のときに動く scripts のある依存・allowBuilds などの許可への追加: npm レジストリのその版の tarball（`npm pack <名前>@<版>` を空の作業場所に取り、展開だけして実行しない）で、
      package.json の scripts と、そこから呼ばれるファイルを読む。プリビルドのバイナリの取得・node-gyp のビルド・版の表示のように中身と目的が分かれば問題なしとする（2027-01-01 の yyya・pie の例）
    - npm 以外の取得元（git・URL・`github:`）: リポジトリと commit を確かめ、よく知られた上流のもの（MisskeyIO/summaly など）か、fork 自身のものかを見る。fork 自身のものは中身を読む
    - minify された行・難読化・制御文字（BOM の U+FEFF など）: 何をしている行かを読む（sylph の nsfwjs のパッチは `require("buffer/")` を `"buffer"` に替える 2 か所だけだった）
    - 新しい npm の依存: integrity が npm の `dist.integrity` と一致するか・install スクリプトの有無・ライセンス・frontend のどこで使うか（`git -C misskey grep <名前> <commit> -- packages/frontend/src`）
-   - ネイティブのバイナリ・読めない lockfile: 何のファイルか・ビルドで使われるかを読む。ビルドで使われず目的が分かれば問題なしとする
-3. **判断する**:
-   - fork 由来で怪しいもの（ビルドに要らない通信・秘密の読み出し・リポジトリの外への書き込み・読めない難読化・typosquatting らしい名前・読んでも使い道が分からない依存）が無ければ、
+   - ネイティブのバイナリ・wasm: 何のファイルかと、ビルドで実行されるか・配布物（`www/vite/<flavor>/` に入る frontend の出力と素材）に入るかを確かめる。
+     ビルドで実行されず、配布物にも入らないと確かめられたものだけ問題なしとする。ビルドで実行される・配布物に入る fork 由来のもの（上流と blob が同じものは手順 2 で外れている）はオーナーに回す
+   - 読めない lockfile（YAML として壊れている・形が想定と違う）: ビルドに使わないファイル（テストのフィクスチャなど。ルートの pnpm-lock.yaml でも workspace のパッケージのものでもない）と確かめられたときだけ問題なしとする。
+     ビルドに使う lockfile が読めないときは、依存と integrity を確かめられず監査が成り立たないので、オーナーに回す
+4. **判断する**:
+   - 手順 2 の差分全体を読み終え、fork 由来で怪しいもの（ビルドに要らない通信・秘密の読み出し・リポジトリの外への書き込み・読めない難読化・typosquatting らしい名前・読んでも使い道が分からない依存）が無ければ、
      `script/variant-watch/reviewed-bases.json` の `entries` に `{ "flavor", "commit"（40 桁）, "date", "reason" }` を足す。
-     `reason` には、比べた上流（ブランチ・タグ・commit）、上流と同じだった止める項目、fork が足した・変えたものと読んだファイル、判断を書き、末尾に「エージェントの監査（<日付>）」と書く
+     `reason` には、比べた上流（1 つのタグか commit）、上流と同じだった項目、fork が足した・変えたものと読んだファイル（lockfile を全件突き合わせた件数を含む）、判断を書き、末尾に「エージェントの監査（<日付>）」と書く
    - 怪しいものがあれば作らず、読んだ箇所と理由を添えてオーナーに回す
-4. `reviewed-bases.json` を 2.0 にコミットして push し、下の「確認が必要なものを片付ける」の手順で作って配る（次の定時の `run` を待たない）
+5. `reviewed-bases.json` を 2.0 にコミットして push し、下の「確認が必要なものを片付ける」の手順で作って配る（次の定時の `run` を待たない）
 
 スクリプトは止める項目のある commit の `--approve` を断るので、この監査の結果は確認の段の `review --approve` では記録しない。
 `reviewed-bases.json` に足す手順で記録する（定時の実行の途中なら、先に `--reject` で止めて実行を終わらせる）。
@@ -200,8 +230,8 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 
 | 報告の理由 | 調べること・片付け方 |
 |---|---|
-| 確認の段で止める項目に当たった・`--reject` した | 上の「止める項目に当たったとき（Claude の監査）」。上流と突き合わせ、fork が足した・変えたものだけを監査する。怪しいものが無ければ reviewed-bases.json に記録して作る |
-| 新しい fork のソースが見つからない・`repositoryUrl` の `/tree/<ref>` が fork のブランチにもタグにも無い・使うタグが本家のタグと同じ形 | add-frontend-variant の「0. ソースを探す」で探す。fork のブランチ・タグ・既定のブランチから、`package.json` の `version` がサーバーの版と一致するものを選ぶ（n-kaiwai.work の narikiri の例）。LICENSE を読んで AGPL（または互換）と確かめる |
+| 確認の段で止める項目に当たった（そのため `--reject` で一旦止めた。理由の先頭が `怪しい:` でないもの） | 上の「止める項目に当たったとき（Claude の監査）」。信頼済みの単一の上流と突き合わせ、ビルドの入口の差分全体から fork が足した・変えたものを監査する。怪しいものが無ければ reviewed-bases.json に記録して作る。止める項目が無いのに止めたもの・理由の先頭が `怪しい:` のものは、ここではなく「オーナーに回すもの」 |
+| 新しい fork のソースが見つからない・`repositoryUrl` の `/tree/<ref>` が fork のブランチにもタグにも無い・使うタグが本家のタグと同じ形 | add-frontend-variant の「0. ソースを探す」で探す。ソースは `/api/meta`（`repositoryUrl`・`providesTarball`・`feedbackUrl`）やサーバー自身の案内（お知らせ・管理者のノート）から辿れるものに限る。GitHub の検索だけで見つけた（そのサーバーのソースと確かめられない）リポジトリはオーナーに回す。fork のブランチ・タグ・既定のブランチから、`package.json` の `version` がサーバーの版と一致するものを選ぶ（n-kaiwai.work の narikiri の例）。LICENSE を読んで AGPL（または互換）と確かめる |
 | ソースが tarball だけ | add-frontend-variant の「tarball から作るとき」で `base-<flavor>` を作り、`script/flavors.json` に `snapshot` を書く（ltn と同じ） |
 | 版の接尾辞から判定の規則を作れない・variant の名前を決められない | add-frontend-variant の「1. リモート追加と形式確認」「4. シェル側の配線」の決め方で、版の規則かリポジトリの規則と variant の名前を決める。足す規則でほかのサーバーの振り分けが変わるなら、オーナーに回す |
 | fork のソースの frozen-lockfile の install が失敗した | ログで原因を調べる。実行されるスクリプトを増やさない手直し（断る側の allowBuilds の指定など。io の例）で直せるなら、手直しコミットとして統合ブランチに積む。`--dangerously-allow-all-builds` は使わない |
@@ -209,7 +239,7 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 | タグが複数の commit に分かれる・タグの付け替えに気づいた・タグを取る remote が分からない | fork の `git ls-remote`・`/api/meta` の `repositoryUrl` と版で、サーバーが動かしている commit を確かめて base にする。remote が無ければ足す。どの commit か決められなければオーナーに回す |
 | tarball の中身に想定外のものがあった | 中身を読んで監査する（止める項目の監査と同じ基準） |
 | 前の統合ブランチ（`origin/ririca-main-<flavor>`）に「Version updated to:」の印が無い | 前の統合ブランチのログを読み、`ririca/*` の cherry-pick と手直しコミットを見分けて、手直しを積み直す |
-| visitor で開けない・npm test・lint・build:shell が通らない | 原因を調べて直す（variant のデータ・手直しコミット・規則の書き方）。ここからサーバーに接続できないだけなら、次の実行で再試行する（misskey.04.si の pie の例）。シェル（`src/`）・ネイティブ・updater を変えないと動かないなら、オーナーに回す |
+| 統合・ビルドの失敗（報告の「失敗」）・visitor で開けない・npm test・lint・build:shell が通らない（npm test・lint・build:shell の失敗も報告では「失敗」に出る） | 原因を調べて直す（variant のデータ・手直しコミット・規則の書き方）。ここからサーバーに接続できないだけなら、次の実行で再試行する（misskey.04.si の pie の例）。シェル（`src/`）・ネイティブ・updater を変えないと動かないなら、オーナーに回す |
 | 判定の規則が `script/flavors.json` に無い variant を指す・`flavors.json` に base が無い | データの食い違いを直す |
 | Sharkey・Calckey 系（Misskey から分かれた実装） | 下の「自動ではしないこと」の手順で手で作る。Cluckey は Sentry にエラー（版の不一致を含む）が上がってきたときだけ作り直す（2027-01-01 オーナー判断、Plan 0018） |
 | 年月の版ではない（別系統の可能性） | nodeinfo・`/api/meta`・ソースを読み、Misskey と互換か確かめる。互換なら作る。互換でなく、対象から外すかどうかを決めるときはオーナーに回す |
@@ -218,18 +248,21 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 ### オーナーに回すもの（作らない）
 
 - 監査で fork 由来の怪しいもの（ビルドに要らない通信・秘密〔環境変数・ホームディレクトリ・認証情報の場所〕の読み出し・リポジトリの外への書き込み・読めない難読化・typosquatting らしい名前・読んでも使い道が分からない依存）が見つかった
+- 確認の段で、止める項目が無いのに中身を読んで怪しいと判断して止めた・理由の先頭を `怪しい:` にして止めた（`--reject`）。次の実行で「前に確認の段で止めた commit」として出ても監査し直さない
+- ビルドに使う lockfile が読めない。fork 由来のネイティブのバイナリ・wasm が、ビルドで実行される・配布物に入る
 - ライセンスが AGPL（または互換）と確かめられない
 - サーバーの版のソースが公開されていない（fujisan1・nala の例）。オーナーの指示が無ければ、公開されていないソースを自分で合成して作らない（本家のタグに fork の差分を重ねるなど）。
   ただしこれは「ソースの公開待ち」として報告に書くだけでよく、毎回判断を求めない。fork が新しい版を push したら、増分だけを監査して作る
 - 既定の variant（`script/bundled-variants.json` の `default`）を変える必要がある（`default` が無いのに本家のタグを足す場合を含む）。判定の規則や本家のタグを足すと、ほかのサーバーの振り分け（近い版への落ち方を含む）が変わる
-- タグの付け替えなどで、サーバーが動かしている commit を決められない
+- リポジトリが本当にそのサーバーのソースか確かめられない（`/api/meta` やサーバー自身の案内から辿れず、GitHub の検索だけで見つけたなど）、またはタグの付け替えなどで、サーバーが動かしている commit を決められない
 - fork への push が GitHub の push の保護に当たった、または作っているあいだに別の手で更新された（`--force-with-lease` が外れた）。ほかのセッションの作業かを確かめて報告する
 - 対象から外す（`script/variant-watch/ignore.json` に足す）かどうかの判断（comfy.social の例。スクリプトが自動で足す Misskey でない実装は除く）
 - シェル（`src/`）・ネイティブ・updater の変更が要るもの、シェルの更新が混ざる OTA（版名が `+ota.<n>.0` になる）
+- 片付けで作ったものを差分の配信で配れず、全量の配信に切り替える必要があるもの（ota-publish の `base-incompatible`・`inherited-debug-ids`、client-assets の変更など）
 
 ### 確認が必要なものを片付ける
 
-定時の実行（`run` の終了コード 0）の報告に「確認が必要」が残ったら、上の表で分け、Claude が片付けるものはそのまま次の手順に進む。
+定時の実行（`run` の終了コード 0・1）の報告に「確認が必要」や「失敗」が残ったら、上の表で分け、Claude が片付けるものはそのまま次の手順に進む。
 オーナーに回すものは、片付けのあとの報告にまとめる。
 
 1. **鍵を取る**: 定時の実行が終わったあとに `node script/variant-watch/run.mjs lock acquire --owner vw-settle-<日付>` を実行する（片付けのあいだ、ほかの実行と `misskey/`・`frontends/` を取り合わないため）
@@ -239,11 +272,20 @@ build の段が base（`origin/base-<flavor>`）を作り直してから統合�
 3. **対象を絞って作る**: `run` には対象を絞る指定が無く、いつもの置き場所のまま実行すると、持ち越し（history.json の `unfinished`）の全部を作り直す。次のどちらかで作る
    - **variant-watch で作る**（データを直せば作れるもの）: `MISSRIRICA_VW_HOME=~/.cache/missririca-variant-watch-<名前>` で置き場所を分け、そこに、いつもの `history.json` を写して `unfinished` を対象だけに減らしたものを置く。
      `MISSRIRICA_VW_HOME=… node script/variant-watch/run.mjs run --worktree ../missRirica-client-wt-vw-<名前>` を background で実行し（作業場所は run が作る。手順 2 の worktree とは別にする）、終了コードは「実行する」と同じに読む（確認の段・衝突・配信の判断も同じ手順）。
-     分けた置き場所の鍵はその場所に作られるので、いつもの置き場所の鍵は手順 1 で取ったまま持っておく（2027-01-01 の narikiri・yyya・pie の例）
+     分けた置き場所の鍵はその場所に作られるので、いつもの置き場所の鍵は手順 1 で取ったまま持っておく（2027-01-01 の narikiri・yyya・pie の例）。
+     この実行の配信も差分の配信（`settings.json` の `publishMode` が `partial`）に限る。`publishMode` が `full` のとき・差分の配信が全量を求めたとき（配信の判断で止まった）は、配らずにオーナーの了承を得る
    - **手で作る**（手直しコミット・新しい base・控えの作成など）: add-frontend-variant の手順で統合・ビルド・確かめ・fork への push をし、規則・`flavors.json`・`test/variant-watch/rule-cases.json` を 2.0 にコミットして push する。
      配信は live-update スキルの差分の配信（`node script/ota-publish.mjs publish --remote --native <版> --reuse-previous --only <flavor> --promote --sentry`）
-4. **配る前に確かめる**（手で配るとき。variant-watch で作るときは publish の段が同じことを確かめる）: `--dry-run` で、版名がフォーク・バージョンだけの更新（`+ota.<n>.<m>` の m だけが上がる）で、変わるのが対象の variant だけかを見る。
-   シェルの更新（`+ota.<n>.0`）になったら配らずにオーナーに回す。フォーク・バージョンだけの OTA は、定時の実行と同じく production まで配ってよい（CLAUDE.repo.md・live-update スキルの production の了承の例外）
+4. **配る前に確かめる**（手で配るとき。variant-watch で作るときは verify・publish の段が同じことを確かめる）:
+   - `script/variant-rules.json`・`script/bundled-variants.json` を変えたときは、`git diff origin/2.0 -- script/bundled-variants.json` で既定の variant（`default`）とストアの同梱を変えていないことを確かめる。
+     判定の規則（`rules`）を足した・変えたときは、既存のサーバーの振り分けが変わらないことを確かめる。verify 段の振り分けの比べ方
+     （`script/variant-watch/lib/rules-impact.mjs` の `routingChanges`。今回の版の不一致のサーバーと `labels` の代表のサーバーで、足す前と後の判定を比べる）を手で呼ぶコマンドは無いので、次で代える
+     - `npm test` の `test/variant-watch/rule-cases.test.mjs`: これまでに足した fork の例（`test/variant-watch/rule-cases.json`）が、変えたあとの規則でも同じ variant に選ばれるかを確かめる
+     - 規則の正規表現・リポジトリの規則を広げたときは、`labels` の代表のサーバーと今回の版の不一致のサーバーの `/api/meta` の `version`・`repositoryUrl` を、今の振り分けを期待として rule-cases.json に足し、`npm test` で確かめる
+     - 振り分けが変わるサーバーが出たら、配らずにオーナーに回す
+   - `--dry-run` で、版名がフォーク・バージョンだけの更新（`+ota.<n>.<m>` の m だけが上がる）で、変わるのが対象の variant だけかを見る。
+     シェルの更新（`+ota.<n>.0`）になったら、配らずにオーナーに回す。差分の配信が全量の配信を求めた（ota-publish の終了コード 3。`base-incompatible` など）ときも、全量に切り替えずにオーナーの了承を得る。
+     差分の配信でフォーク・バージョンだけを上げる OTA は、定時の実行と同じく production まで配ってよい（冒頭の (b)。CLAUDE.repo.md・live-update スキルの production の了承の例外）
 5. **後始末**: 手で配ったときは、`/check` で新しい版が返ることを確かめ、作った variant を `frontends/` に入れ（前の版は `frontends.bak/` に退避する）、配信で更新された `script/variant-changelog.json` を 2.0 にコミットして push する（variant-watch で作ったときは check・commit の段が行う）。
    いつもの `history.json` の持ち越しを直す（配ったものを外す・理由を更新する・解決待ちの issue を `pendingResolve` に足す）。直す前の控えを `history.json.bak-<名前>` に残す。
    最後に `lock release` で鍵を外し、作った worktree（`--worktree` の場所は、その中の `misskey/` の worktree も）を `git worktree remove` で消す
