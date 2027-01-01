@@ -35,7 +35,8 @@
 		{ "match": "-ug4v([.+\\d-]|$)", "variant": "ug4v", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.12.0-ug4v、https://github.com/ugfv-org/ugfv）" },
 		{ "match": "\\+bscone([.+\\d-]|$)", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" },
 		{ "match": "-yyya([.+\\d-]|$)", "variant": "yyya", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.11.0-yyya-nico、https://github.com/yyya-nico/mi.yyya-nico.com）" },
-		{ "match": "-narikiri([.+\\d-]|$)", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" }
+		{ "match": "-narikiri([.+\\d-]|$)", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" },
+		{ "match": "-sylph([.+\\d-]|$)", "variant": "sylph", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2025.4.1-sylph.patch.1-4f3de63572、http://github.com/sylphre/hotomoe）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/yodangang-express/cherrypick([/.?#]|$)", "version": "^4\\.\\d+\\.", "variant": "yodangang", "first": true, "note": "요단강 익스프레스（yodangang.express。/api/meta の repositoryUrl は https://github.com/yodangang-express/cherrypick）。版は CherryPick 本流と同じ 4.17.0 なので版では見分けられず、rules の cherrypick の行にも当たる。first: true で rules より先に見て yodangang を選ぶ。variant は ydg-4.17-prod から作っている〔匿名チャンネル・ブランドの差し替え〕。first を知らない古いシェル〔2026-12-17 より前〕は rules の cherrypick〔本流〕で開く" },
@@ -76,7 +77,8 @@
 		{ "repository": "github\\.com/ugfv-org/ugfv([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "ug4v", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.12.0-ug4v、https://github.com/ugfv-org/ugfv）" },
 		{ "repository": "github\\.com/ZerglingGo/misskey([/.?#]|$)", "version": "^(?:2026[.-](?:10|11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" },
 		{ "repository": "github\\.com/yyya-nico/mi\\.yyya-nico\\.com([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "yyya", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.11.0-yyya-nico、https://github.com/yyya-nico/mi.yyya-nico.com）" },
-		{ "repository": "github\\.com/kokoisan/misskey-narikiri([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" }
+		{ "repository": "github\\.com/kokoisan/misskey-narikiri([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" },
+		{ "repository": "github\\.com/sylphre/hotomoe([/.?#]|$)", "version": "^(?:2025[.-](?:4|5|6|7|8|9|10|11|12)|20(?:2[6-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "sylph", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2025.4.1-sylph.patch.1-4f3de63572、http://github.com/sylphre/hotomoe）" }
 	],
 	"labels": {
 		"io": "misskey.io",
@@ -117,7 +119,8 @@
 		"ug4v": "ug4v.com",
 		"bscone": "milkiyatelier.quest",
 		"yyya": "mi.yyya-nico.com",
-		"narikiri": "n-kaiwai.work"
+		"narikiri": "n-kaiwai.work",
+		"sylph": "jakten.mis.st"
 	},
 	"quirks": {
 		"tempura": ["dom-content-loaded"]
