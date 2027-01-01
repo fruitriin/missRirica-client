@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.8"
+			"2.0.6+ota.5.9"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -140,6 +140,10 @@
 				"version": "2026.12.1-nala.1-ririca.0",
 				"part": "7b5ac8eb07408f03b933fadf0189de1c1a1fb2b8aa3ccc2f7f954ad7ce99a2d4"
 			},
+			"narikiri": {
+				"version": "2026.12.1-narikiri.7-ririca.0",
+				"part": "38a2788077130401556aa431e046b8667ad093f657b446a352e08d16f28d9998"
+			},
 			"nicomedkey": {
 				"version": "2026.12.1-nicomedkey-ririca.0",
 				"part": "75ca6a6a922b9b70a5b8ab29df877638942d914837da1e0d3d0bf15ce4116fa0"
@@ -195,10 +199,32 @@
 			"yodangang": {
 				"version": "4.17.0-ririca.0",
 				"part": "71a5528921b0c769c550fbec33903ae85faaa1f92431f2b02317a11bfdc3d0cd"
+			},
+			"yyya": {
+				"version": "2026.11.0-yyya-nico-ririca.0",
+				"part": "c23b5b9336f84ddea262e0e5b55f12efaf6d3d29c7e250d00494039f600dc69a"
 			}
 		}
 	},
 	"entries": [
+		{
+			"date": "2027-01-01",
+			"versions": [
+				"2.0.6+ota.5.9"
+			],
+			"changes": [
+				{
+					"variant": "narikiri",
+					"change": "added",
+					"to": "2026.12.1-narikiri.7-ririca.0"
+				},
+				{
+					"variant": "yyya",
+					"change": "added",
+					"to": "2026.11.0-yyya-nico-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2027-01-01",
 			"versions": [
