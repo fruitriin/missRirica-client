@@ -885,23 +885,23 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 			case 'local-debug-ids':
 				steps.push(`${list(names)} は、この実行で作った variant の一部の JS に Debug ID が入っていない（マップはある）。鍵を取って入れ直す: ${lock}`
 					+ ` → ${names.map((n) => `node script/inject-debug-ids.mjs frontends.bak/vw-${runId}/staging/${n}`).join(' → ')}`
-					+ ` → node script/variant-watch/run.mjs lock release → ${resume}。入れ直しても同じ所で止まるなら、原因（JS の無いマップなど）を inject-debug-ids の出力で見てオーナーに伝える`);
+					+ ` → node script/variant-watch/run.mjs lock release → ${resume}。入れ直しても同じ所で止まるなら、原因（JS の無いマップなど）を inject-debug-ids の出力で見て直せなければ skip で残りを配る`);
 				steps.push(skip(names, '入れ直せない・すぐ直せないなら'));
 				break;
 			case 'local-maps-missing':
 				steps.push(`${list(names)} はソースマップの取り出しに失敗している（_sourcemaps_ が無いので、Debug ID の入れ直しでは直らない）。`
 					+ `${names.map((n) => `logs/${runId}/${n}.log`).join('・')} の「ソースマップの取り出しに失敗しました」「tsx が無い」を見て原因を直し、`
-					+ `variant を作り直す（variant-watch スキルの「配信の判断で止まったとき」）。作り直したら ${resume}。直せなければオーナーに伝える（${stuck}）`);
+					+ `variant を作り直す（variant-watch スキルの「配信の判断で止まったとき」）。作り直したら ${resume}。すぐ直せなければ skip で残りを配る（${stuck}）`);
 				steps.push(skip(names, 'すぐ直せないなら'));
 				break;
 			case 'inherited-debug-ids':
 				steps.push(`引き継ぐ ${list(names)} が、前の production の版に Debug ID なしで載っている。鍵を取って（${lock}）`
 					+ `${names.map((n) => `node script/inject-debug-ids.mjs frontends/${n} --frontends-in-place`).join(' → ')} で入れ（_sourcemaps_ が無ければ作り直す）、`
-					+ `Debug ID の入った全量の配信（node script/ota-publish.mjs publish --remote --native ${native} --promote --sentry。マップも上げる）を先に行う（production への全量の配信はオーナーの了承を得てから）。そのあと lock release → ${resume}`);
+					+ `Debug ID の入った全量の配信（node script/ota-publish.mjs publish --remote --native ${native} --promote --sentry。マップも上げる）を先に行う（--dry-run でシェル指紋不変〔m のみ上昇〕かつ既存 production の variant が減らない・戻らないことを確認できれば進めてよい。そうでなければオーナーに確かめる）。そのあと lock release → ${resume}`);
 				break;
 			case 'base-incompatible':
 				steps.push('前の production の版から引き継げない（鍵・セッションの鍵・組み方の版の違い、起動情報が無い、取り下げ済みなど）。全量の配信が要る。'
-					+ `オーナーに確かめてから全量で配り（live-update スキルの「差分の配信」）、そのあと ${resume}（${stuck}）`);
+					+ `--dry-run でシェル指紋不変（m のみ上昇）かつ既存 production の variant が減らない・戻らないことを確認できれば全量で配り（live-update スキルの「差分の配信」）、そうでなければオーナーに確かめる。そのあと ${resume}（${stuck}）`);
 				break;
 			case 'base-choice':
 				steps.push('基準の版を決められない（最新の production より新しい beta がある、など）。どの版を土台にするかをオーナーに確かめる'
@@ -909,7 +909,7 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 				break;
 			case 'downgrade':
 				steps.push(`作った ${list(names)} の版が、前の production の版より古い（別の配信が新しい版を出した可能性。前の版は上の理由の「基準の版の … より古い」にある）。`
-					+ `オーナーに伝え、作り直すか、わざと戻すか（--allow-downgrade を付けて手で配る。オーナーの了承が要る）を決める（${stuck}）`);
+					+ `別の配信が新しい版を出しただけなら skip で見送って残りを配る（次の run が版の一致を見て外す）。わざと戻すならオーナーの了承を得て --allow-downgrade で手で配る（${stuck}）`);
 				steps.push(skip(names, '戻さない（新しい版を配った側に合わせる）なら'));
 				break;
 			case 'production-regression':
@@ -918,7 +918,7 @@ export function publishDecisionNextSteps(decisions, { runId, native, flavors = [
 			case 'partial-plan':
 				steps.push('差分の配信を組めない（上の理由を読む）。この実行で作った variant を並べた場所で確かめる: '
 					+ `RIRICA_FRONTENDS_DIR=frontends.bak/vw-${runId}/view node script/ota-publish.mjs publish --remote --native ${native} --reuse-previous --only ${flavors.length > 0 ? [...flavors].sort().join(',') : '作った-variant'} --promote --dry-run --require-debug-ids。`
-					+ `直してから ${resume}。直せなければオーナーに伝える（${stuck}）`);
+					+ `直してから ${resume}。原因が特定の variant にあってすぐ直せなければ skip で残りを配る（${stuck}）`);
 				steps.push(skip(names, '原因が特定の variant にあって、すぐ直せないなら'));
 				break;
 			case 'missing-variants':
