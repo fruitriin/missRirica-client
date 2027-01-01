@@ -33,7 +33,9 @@
 		{ "match": "-buiso([.+\\d-]|$)", "variant": "buiso", "note": "variant-watch が 2026-12-19 に自動で足した（例: 2026.10.1-buiso.1、https://github.com/i544c-me/buicha-social-misskey）" },
 		{ "match": "-nicomedkey([.+\\d-]|$)", "variant": "nicomedkey", "note": "variant-watch が 2026-12-20 に自動で足した（例: 2026.12.0-nicomedkey、https://github.com/uboar/nicomedkey）" },
 		{ "match": "-ug4v([.+\\d-]|$)", "variant": "ug4v", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.12.0-ug4v、https://github.com/ugfv-org/ugfv）" },
-		{ "match": "\\+bscone([.+\\d-]|$)", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" }
+		{ "match": "\\+bscone([.+\\d-]|$)", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" },
+		{ "match": "-yyya([.+\\d-]|$)", "variant": "yyya", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.11.0-yyya-nico、https://github.com/yyya-nico/mi.yyya-nico.com）" },
+		{ "match": "-narikiri([.+\\d-]|$)", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" }
 	],
 	"repositoryRules": [
 		{ "repository": "github\\.com/yodangang-express/cherrypick([/.?#]|$)", "version": "^4\\.\\d+\\.", "variant": "yodangang", "first": true, "note": "요단강 익스프레스（yodangang.express。/api/meta の repositoryUrl は https://github.com/yodangang-express/cherrypick）。版は CherryPick 本流と同じ 4.17.0 なので版では見分けられず、rules の cherrypick の行にも当たる。first: true で rules より先に見て yodangang を選ぶ。variant は ydg-4.17-prod から作っている〔匿名チャンネル・ブランドの差し替え〕。first を知らない古いシェル〔2026-12-17 より前〕は rules の cherrypick〔本流〕で開く" },
@@ -72,7 +74,9 @@
 		{ "repository": "github\\.com/uboar/nicomedkey([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "nicomedkey", "note": "variant-watch が 2026-12-20 に自動で足した（例: 2026.12.0-nicomedkey、https://github.com/uboar/nicomedkey）" },
 		{ "repository": "^https?://(?:codeberg\\.org/calckey/calckey|github\\.com/emtkmkk/mkkey)(?:\\.git)?/?$", "version": "^\\d{4}\\.\\d{1,2}\\.\\d{1,2}\\+[0-9a-f]{6}$", "variant": "cluckey", "note": "Cluckey（もこきー mkkey.net、emtkmkk/mkkey。Calckey 2023-05 系の別の土台）。/api/meta の repositoryUrl は Calckey 本流の https://codeberg.org/calckey/calckey のまま。版はビルドの元のコミットの日付 + SHA の先頭 6 文字（例: 2026.12.19+350c8c。月日はゼロ埋めなし）。本家の開発版も 2026.11.1+abcdef の形を名乗りうるので版の規則にはせず、Calckey のリポジトリと版の形の両方が合うときだけ当てる（Calckey 本流・Firefish の 1.x などの版には当たらない）。variant は script/build-calckey-flavor.mjs で作る（Plan 0018）" },
 		{ "repository": "github\\.com/ugfv-org/ugfv([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "ug4v", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.12.0-ug4v、https://github.com/ugfv-org/ugfv）" },
-		{ "repository": "github\\.com/ZerglingGo/misskey([/.?#]|$)", "version": "^(?:2026[.-](?:10|11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" }
+		{ "repository": "github\\.com/ZerglingGo/misskey([/.?#]|$)", "version": "^(?:2026[.-](?:10|11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "bscone", "note": "variant-watch が 2026-12-24 に自動で足した（例: 2026.10.1+bscone.b、https://github.com/ZerglingGo/misskey）" },
+		{ "repository": "github\\.com/yyya-nico/mi\\.yyya-nico\\.com([/.?#]|$)", "version": "^(?:2026[.-](?:11|12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "yyya", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.11.0-yyya-nico、https://github.com/yyya-nico/mi.yyya-nico.com）" },
+		{ "repository": "github\\.com/kokoisan/misskey-narikiri([/.?#]|$)", "version": "^(?:2026[.-](?:12)|20(?:2[7-9]|[3-9]\\d)[.-]\\d{1,2})\\.", "variant": "narikiri", "note": "variant-watch が 2027-01-01 に自動で足した（例: 2026.12.1-narikiri.7、https://github.com/kokoisan/misskey-narikiri/tree/2026.12.1-narikiri.2）" }
 	],
 	"labels": {
 		"io": "misskey.io",
@@ -111,7 +115,9 @@
 		"nicomedkey": "nicomedkey.cc",
 		"cluckey": "mkkey.net",
 		"ug4v": "ug4v.com",
-		"bscone": "milkiyatelier.quest"
+		"bscone": "milkiyatelier.quest",
+		"yyya": "mi.yyya-nico.com",
+		"narikiri": "n-kaiwai.work"
 	},
 	"quirks": {
 		"tempura": ["dom-content-loaded"]
