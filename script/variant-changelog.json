@@ -1,7 +1,7 @@
 {
 	"snapshot": {
 		"versions": [
-			"2.0.6+ota.5.10"
+			"2.0.6+ota.5.11"
 		],
 		"variants": {
 			"2025.12.2": {
@@ -93,8 +93,8 @@
 				"part": "0fe2880bba32cddd8d66d6d3fd670a56be7d4bf1a2a0761e2769f60083a1bcb7"
 			},
 			"io": {
-				"version": "2026.7.0-mhq.4a-ririca.0",
-				"part": "39b97a4c83634839c203189a54b2edaf8f21611cd0ff7f54f58781107ae78ba2"
+				"version": "2026.7.0-io.4e-ririca.0",
+				"part": "498904f590416cb9713b0de4f0a10e6ceda75c9f419cc1ab129b84c180e80492"
 			},
 			"jiskey": {
 				"version": "2026.12.0-ririca.0",
@@ -172,6 +172,10 @@
 				"version": "2026.11.0-ririca.0+sushi.1.1.2",
 				"part": "daaf391c8e4a949526381180b914d66457123df2f567a32159de5dc33c70657f"
 			},
+			"sylph": {
+				"version": "2025.4.1-sylph.patch.1-ririca.0",
+				"part": "9aa38959142a4326a3c515af58c560823b6209d481c24841fdd265915939a8cb"
+			},
 			"taiyme": {
 				"version": "2026.3.2-ririca.0",
 				"part": "58ec3760b1baf7e97197ef2a6222353a5a18b887d3409f25fcc221659bee74b5"
@@ -207,6 +211,25 @@
 		}
 	},
 	"entries": [
+		{
+			"date": "2027-01-01",
+			"versions": [
+				"2.0.6+ota.5.11"
+			],
+			"changes": [
+				{
+					"variant": "io",
+					"change": "updated",
+					"from": "2026.7.0-mhq.4a-ririca.0",
+					"to": "2026.7.0-io.4e-ririca.0"
+				},
+				{
+					"variant": "sylph",
+					"change": "added",
+					"to": "2025.4.1-sylph.patch.1-ririca.0"
+				}
+			]
+		},
 		{
 			"date": "2027-01-01",
 			"versions": [
