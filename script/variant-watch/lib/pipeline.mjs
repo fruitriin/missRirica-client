@@ -395,7 +395,7 @@ export async function build(state) {
 			const trust = buildTrust(misskey, current, target, baseSha, { upstreamRef: trustUpstream });
 			const rejected = (current.rejectedReviews ?? []).find((r) => r.flavor === flavor && r.commit === baseSha);
 			if (!trust.ok && trust.reviewable && rejected != null) {
-				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `前に確認の段で止めた commit（${rejected.date}、${safeText(rejected.reason, 200)}）。オーナーが中身を読むまで作らない` });
+				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `前に確認の段で止めた commit（${rejected.date}、${safeText(rejected.reason, 200)}）。reviewed-bases.json に記録するまで作らない（監査して問題が無ければ記録する）` });
 				continue;
 			}
 			if (!trust.ok && trust.reviewable) {
@@ -1341,7 +1341,7 @@ export function nextActionFor(t, { runId = null } = {}) {
 	const flavor = t.flavor ?? t.servers?.[0]?.host ?? '?';
 	switch (t.status) {
 		case 'needs-review':
-			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。オーナーが ${t.review.file} を読んで判断する（通すなら reviewed-bases.json に記録して 2.0 に push）`;
+			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。${t.review.file} を読み、上流と突き合わせて fork が足した・変えたものを監査する（問題が無ければ reviewed-bases.json に記録して 2.0 に push し、作る。fork 由来の怪しいものがあればオーナーに回す）`;
 			return `${t.review?.file ?? 'review の要点'} を読み、node script/variant-watch/run.mjs review ${flavor} --approve か --reject を実行してから continue`;
 		case 'skipped':
 			if (t.publishSkip != null) return `配信の段で見送った（${safeError(t.publishSkip.reason, 160)}）。次の run が版の不一致からもう一度作り直す。同じ理由で止まり続けるなら原因（${runId != null ? `logs/${runId}/` : 'logs/<runId>/'}${flavor}.log）を直す`;
@@ -1353,7 +1353,7 @@ export function nextActionFor(t, { runId = null } = {}) {
 		case 'deferred':
 			return '制限時間・本数の上限で回された。次の run（--max-builds なし）で作る';
 		default:
-			return `理由を片付ける（variant-watch スキルの「確認が必要なもの」）: ${safeError(t.note ?? '理由不明', 200)}`;
+			return `理由を調べて片付ける（variant-watch スキルの「確認が必要なもの」で分け、Claude が片付けるものはその場で片付ける）: ${safeError(t.note ?? '理由不明', 200)}`;
 	}
 }
 
@@ -1424,7 +1424,7 @@ export function formatReport(state, { resolved = [], gaveUp = [], pendingCount =
 		const issues = t.issues?.length ? `、${t.issues.map((i) => safeText(i, 30)).join(' ')}` : '';
 		const fixes = t.kind === 'A' && ['built', 'verified', 'pushed'].includes(t.status) ? `、手直し ${(t.handFixes ?? []).length} 件を積み直し` : '';
 		const note = t.note ? `: ${safeError(t.note, 300)}` : '';
-		const streak = t.previousSkips >= LIMITS.skipEscalateAfter - 1 && t.status !== 'pushed' && t.status !== 'deferred' ? `（${t.previousSkips + 1} 回続けて見送り。オーナーの判断が要る）` : '';
+		const streak = t.previousSkips >= LIMITS.skipEscalateAfter - 1 && t.status !== 'pushed' && t.status !== 'deferred' ? `（${t.previousSkips + 1} 回続けて見送り。原因を調べて片付ける。variant-watch スキルの「確認が必要なもの」）` : '';
 		lines.push(`- ${status}: ${name}（${KIND_LABEL[t.kind]}、${version}、${hosts}${issues}${fixes}${baseChangeText(t)}）${note}${streak}`);
 	}
 	const records = (state.classified ?? []).filter((c) => ['D', 'E', 'F'].includes(c.kind));

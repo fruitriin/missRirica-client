@@ -181,8 +181,8 @@ test('自動化が追いついていない: 初めて見てから 2 日（46 時
 	assert.doesNotMatch(formatReport({ runId: 'r', since: 's', issues: [], targets: targets.slice(1) }, { now }), /要対応|追いついていない/);
 });
 
-test('次の手: 止める項目のある review はオーナーへ、失敗はログ、衝突は見本に合わせて continue', () => {
-	assert.match(nextActionFor({ flavor: 'x', status: 'needs-review', review: { file: 'f.md', blockers: [{ why: 'ネイティブのバイナリ' }] } }), /オーナーが f\.md を読んで/);
+test('次の手: 止める項目のある review は監査、失敗はログ、衝突は見本に合わせて continue', () => {
+	assert.match(nextActionFor({ flavor: 'x', status: 'needs-review', review: { file: 'f.md', blockers: [{ why: 'ネイティブのバイナリ' }] } }), /f\.md を読み、上流と突き合わせて/);
 	assert.match(nextActionFor({ flavor: 'x', status: 'failed' }, { runId: 'r1' }), /logs\/r1\/x\.log/);
 	assert.match(nextActionFor({ flavor: 'x', status: 'conflict' }), /origin\/ririca-main-x/);
 	assert.match(nextActionFor({ flavor: 'x', status: 'needs-confirmation', note: 'base がタグ' }), /base がタグ/);

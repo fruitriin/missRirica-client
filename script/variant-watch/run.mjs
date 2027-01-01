@@ -12,7 +12,7 @@
 //                                                        または確認の段（review）の判断を全部済ませたあと（判断待ちが残っていれば終了コード 5）
 //   node script/variant-watch/run.mjs review [<flavor> --approve|--reject --reason <理由>]
 //       確認の段: 引数なしで判断待ちの一覧。--approve は reviewed-bases.json に記録して作り直しに戻す（止める項目があれば断る）、
-//       --reject は「確認が必要」にしてオーナーへ回す。どちらも、全部済んだら continue
+//       --reject は「確認が必要」にする（実行が終わったら Claude が監査し、問題が無ければ reviewed-bases.json に記録して作る）。どちらも、全部済んだら continue
 //   node script/variant-watch/run.mjs skip <flavor> [--reason <理由>]   衝突した variant を見送って続ける
 //   node script/variant-watch/run.mjs skip <flavor>[,<flavor>…]|--all --reason <理由>
 //       配信待ち（配信の判断で止まった）のとき: その variant を配信の対象から外し、残りを publish → check → report まで進める。
@@ -246,7 +246,7 @@ function reviewMessage(state) {
 	const waiting = (state.targets ?? []).filter((t) => t.status === 'needs-review');
 	return [
 		`[variant-watch] ${state.runId}: 確認の段（review）の判断待ち ${waiting.length} 件`,
-		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（通せない。--reject でオーナーへ回す）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
+		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（この段では通せない。--reject のあと、上流と突き合わせて監査する。variant-watch スキルの「止める項目に当たったとき」）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
 		'要点を読み、基準（variant-watch スキルの「確認の段（review）」）で判断する:',
 		'  node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"',
 		'  node script/variant-watch/run.mjs review <flavor> --reject --reason "<止める理由>"',
@@ -625,12 +625,12 @@ function reviewCommand(flavor) {
 		return 1;
 	}
 	if (opts.approve && (target.review?.blockers ?? []).length > 0) {
-		console.error(`止める項目があるので通せない（${target.review.blockers.slice(0, 3).map((b) => safeText(b.why, 160)).join('／')}）。--reject でオーナーへ回す`);
+		console.error(`止める項目があるので通せない（${target.review.blockers.slice(0, 3).map((b) => safeText(b.why, 160)).join('／')}）。--reject で止め、実行が終わったら上流と突き合わせて監査する（variant-watch スキルの「止める項目に当たったとき」）`);
 		return 1;
 	}
 	const history = loadHistory();
 	if (opts.approve && (history.rejectedReviews ?? []).some((r) => r.flavor === flavor && r.commit === target.review?.commit)) {
-		console.error('この commit は前に確認の段で止めている。オーナーが中身を読むまで通せない');
+		console.error('この commit は前に確認の段で止めている。監査して問題が無ければ reviewed-bases.json に記録して作る（variant-watch スキルの「止める項目に当たったとき」）');
 		return 1;
 	}
 	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
@@ -668,7 +668,7 @@ function reviewCommand(flavor) {
 	// 鍵は持ったままにする（pid が止まった鍵になり、continue が引き継ぐ）
 	save(next);
 	const left = next.targets.filter((t) => t.status === 'needs-review').map((t) => t.flavor);
-	console.log(`${flavor}: ${opts.approve ? '通した（reviewed-bases.json に記録し、作り直しに戻した）' : '止めた（確認が必要としてオーナーへ回す）'}`);
+	console.log(`${flavor}: ${opts.approve ? '通した（reviewed-bases.json に記録し、作り直しに戻した）' : '止めた（確認が必要。実行が終わったら監査し、問題が無ければ reviewed-bases.json に記録して作る。fork 由来の怪しいものがあればオーナーに回す）'}`);
 	console.log(left.length > 0 ? `残りの判断待ち: ${left.join('・')}` : '判断待ちは全部済んだ。node script/variant-watch/run.mjs continue で続ける');
 	return 0;
 }
