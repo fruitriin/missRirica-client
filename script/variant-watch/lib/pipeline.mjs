@@ -11,7 +11,7 @@ import { git, gitLine, run, runLogged, tailOf } from './proc.mjs';
 import { routingChanges } from './rules-impact.mjs';
 import { safeError, safeText } from './text.mjs';
 import { judgeBuildTrust, reviewedCommitsFor, riskyItemsOf, upstreamTagRef } from './trust.mjs';
-import { buildReview, checkRegistry, formatReview } from './review.mjs';
+import { buildReview, checkRegistry, formatReview, rejectionNextStep, rejectionRoute } from './review.mjs';
 import { snapshotSource, tarballSnapshot, treeSnapshot } from './snapshot.mjs';
 import { fetchCheck, fetchIssueHosts, fetchMismatchIssues, fetchServerInfo, mapLimit } from './sources.mjs';
 import { visitorCheck } from './visitor-check.mjs';
@@ -395,7 +395,7 @@ export async function build(state) {
 			const trust = buildTrust(misskey, current, target, baseSha, { upstreamRef: trustUpstream });
 			const rejected = (current.rejectedReviews ?? []).find((r) => r.flavor === flavor && r.commit === baseSha);
 			if (!trust.ok && trust.reviewable && rejected != null) {
-				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `前に確認の段で止めた commit（${rejected.date}、${safeText(rejected.reason, 200)}）。reviewed-bases.json に記録するまで作らない（監査して問題が無ければ記録する）` });
+				current = patchTarget(current, target.id, { status: 'needs-confirmation', note: `前に確認の段で止めた commit（${rejected.date}、${safeText(rejected.reason, 200)}）。reviewed-bases.json に記録するまで作らない。${rejectionNextStep(rejectionRoute(rejected))}` });
 				continue;
 			}
 			if (!trust.ok && trust.reviewable) {
@@ -1341,7 +1341,7 @@ export function nextActionFor(t, { runId = null } = {}) {
 	const flavor = t.flavor ?? t.servers?.[0]?.host ?? '?';
 	switch (t.status) {
 		case 'needs-review':
-			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。${t.review.file} を読み、上流と突き合わせて fork が足した・変えたものを監査する（問題が無ければ reviewed-bases.json に記録して 2.0 に push し、作る。fork 由来の怪しいものがあればオーナーに回す）`;
+			if ((t.review?.blockers ?? []).length > 0) return `止める項目（${t.review.blockers.slice(0, 2).map((b) => safeText(b.why, 80)).join('／')}）がある。${t.review.file} を読み、上流と突き合わせて fork が足した・変えたものを監査する（問題が無ければ reviewed-bases.json に記録して 2.0 に push し、作る。fork 由来の怪しいものがあれば、理由の先頭を「怪しい:」にして --reject し、オーナーに回す）`;
 			return `${t.review?.file ?? 'review の要点'} を読み、node script/variant-watch/run.mjs review ${flavor} --approve か --reject を実行してから continue`;
 		case 'skipped':
 			if (t.publishSkip != null) return `配信の段で見送った（${safeError(t.publishSkip.reason, 160)}）。次の run が版の不一致からもう一度作り直す。同じ理由で止まり続けるなら原因（${runId != null ? `logs/${runId}/` : 'logs/<runId>/'}${flavor}.log）を直す`;

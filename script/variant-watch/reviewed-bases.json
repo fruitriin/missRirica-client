@@ -1,5 +1,5 @@
 {
-	"$comment": "variant-watch の「依存・ビルドの入口の変更」（lib/trust.mjs）を人が確かめた fork の commit。flavor ごとに、ここに書いた commit と同じ中身の項目は数えない（そこからの増分だけを数える）。fork がさらに入口を変えれば、また確認が必要になる。commit は 40 桁で書く。追記の手順は .claude/skills/variant-watch/SKILL.md の「確認が必要を外す」",
+	"$comment": "variant-watch の「依存・ビルドの入口の変更」（lib/trust.mjs）を確かめた fork の commit（確認の段の --approve・Claude の監査・オーナーの確認）。flavor ごとに、ここに書いた commit が本家に対して変えたビルドの入口の項目全体（止める項目だけでなく確かめる項目も含む）を以後の基準にし、同じ中身の項目は数えない（そこからの増分だけを数える）。そのため、記録する前に上流との入口の差分全体を読む。fork がさらに入口を変えれば、また確認が必要になる。commit は 40 桁で書く。追記の手順は .claude/skills/variant-watch/SKILL.md の「止める項目に当たったとき（Claude の監査）」",
 	"entries": [
 		{
 			"flavor": "shrimpia",

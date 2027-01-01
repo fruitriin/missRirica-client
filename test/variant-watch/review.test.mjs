@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildReview, checkRegistry, compareLockfiles, compareScripts, formatReview, isRemoteSpec, itemFile, nativeMagic, normalizeResolution, parseBuildAllowlist, parsePnpmLockPackages, resolutionSource, scanAddedLines, splitPackageKey } from '../../script/variant-watch/lib/review.mjs';
+import { buildReview, checkRegistry, compareLockfiles, compareScripts, formatReview, isRemoteSpec, itemFile, nativeMagic, normalizeResolution, parseBuildAllowlist, parsePnpmLockPackages, rejectionNextStep, rejectionRoute, resolutionSource, scanAddedLines, splitPackageKey } from '../../script/variant-watch/lib/review.mjs';
 import { riskyItemsOf } from '../../script/variant-watch/lib/trust.mjs';
 
 const LOCK = `---
@@ -276,4 +276,16 @@ test('checkRegistry: npm で確かめられなかった依存は止める（通�
 	const review = { blockers: [], warnings: [], allowed: [], allowAll: false, lockfiles: [{ path: 'pnpm-lock.yaml', added: [{ key: 'a@1.0.0', name: 'a', version: '1.0.0', integrity: 'x', source: { type: 'registry' } }] }] };
 	await checkRegistry(review, { fetchImpl: async () => { throw new Error('offline'); } });
 	assert.match(review.blockers[0].why, /確かめられなかった/);
+});
+
+test('確認の段で止めた commit の扱い: 止める項目だけなら監査、怪しいと判断したものと止める項目が無いものはオーナー', () => {
+	assert.equal(rejectionRoute({ reason: 'postinstall の新設があるので、この段では通せない', blockers: 1 }), 'audit');
+	assert.equal(rejectionRoute({ reason: '怪しい: build.js が環境変数を外へ送っている', blockers: 2 }), 'owner');
+	assert.equal(rejectionRoute({ reason: '怪しい：全角のコロンでも印として読む', blockers: 1 }), 'owner');
+	assert.equal(rejectionRoute({ reason: '依存の使い道が読んでも分からない', blockers: 0 }), 'owner');
+	assert.equal(rejectionRoute({ reason: '2027-01-01 より前の記録（止める項目の数が無い）' }), 'unknown');
+	assert.equal(rejectionRoute(null), 'unknown');
+	assert.match(rejectionNextStep('owner'), /オーナーに回す/);
+	assert.match(rejectionNextStep('audit'), /上流と突き合わせて/);
+	assert.match(rejectionNextStep('unknown'), /理由を読んで分ける/);
 });

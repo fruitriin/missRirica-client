@@ -12,7 +12,8 @@
 //                                                        または確認の段（review）の判断を全部済ませたあと（判断待ちが残っていれば終了コード 5）
 //   node script/variant-watch/run.mjs review [<flavor> --approve|--reject --reason <理由>]
 //       確認の段: 引数なしで判断待ちの一覧。--approve は reviewed-bases.json に記録して作り直しに戻す（止める項目があれば断る）、
-//       --reject は「確認が必要」にする（実行が終わったら Claude が監査し、問題が無ければ reviewed-bases.json に記録して作る）。どちらも、全部済んだら continue
+//       --reject は「確認が必要」にする。止める項目があって止めただけなら、実行が終わったら Claude が上流と突き合わせて監査し、問題が無ければ
+//       reviewed-bases.json に記録して作る。止める項目が無いのに止めた・理由の先頭が「怪しい:」（怪しいものを見つけた）なら、オーナーに回す。どちらも、全部済んだら continue
 //   node script/variant-watch/run.mjs skip <flavor> [--reason <理由>]   衝突した variant を見送って続ける
 //   node script/variant-watch/run.mjs skip <flavor>[,<flavor>…]|--all --reason <理由>
 //       配信待ち（配信の判断で止まった）のとき: その variant を配信の対象から外し、残りを publish → check → report まで進める。
@@ -35,6 +36,7 @@ import { acquireLock, judgeLock, readLock, releaseLock, updateLock } from './lib
 import { SLACK_CHANNEL, SLACK_SEND, defaultWorktree, historyPath, lockPath, logsDir, repoRoot, reportsDir, statePath } from './lib/paths.mjs';
 import { build, check, collect, commit, formatReport, nextUnfinished, planPublishSkip, push, publish, publishDecisionNextSteps, verify, withPublishSkips } from './lib/pipeline.mjs';
 import { opForReviewed } from './lib/data-ops.mjs';
+import { SUSPICIOUS_REASON_PREFIX, rejectionNextStep, rejectionRoute } from './lib/review.mjs';
 import { safeError, safeText } from './lib/text.mjs';
 import { formatChecks, runPreflight, summarizePreflight } from './lib/preflight.mjs';
 import { git, run as runCmd } from './lib/proc.mjs';
@@ -246,10 +248,10 @@ function reviewMessage(state) {
 	const waiting = (state.targets ?? []).filter((t) => t.status === 'needs-review');
 	return [
 		`[variant-watch] ${state.runId}: 確認の段（review）の判断待ち ${waiting.length} 件`,
-		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（この段では通せない。--reject のあと、上流と突き合わせて監査する。variant-watch スキルの「止める項目に当たったとき」）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
+		...waiting.map((t) => `- ${t.flavor}（${safeText(t.targetVersion, 80)}）: ${t.review?.summary ?? ''}\n  要点: ${t.review?.file ?? '?'}${(t.review?.blockers ?? []).length > 0 ? `\n  止める項目あり（この段では通せない。--reject のあと、上流と突き合わせて監査する。怪しいものを見つけたら理由の先頭を「${SUSPICIOUS_REASON_PREFIX}」にする。variant-watch スキルの「止める項目に当たったとき」）: ${t.review.blockers.slice(0, 3).map((b) => safeText(b.why, 120)).join('／')}` : ''}`),
 		'要点を読み、基準（variant-watch スキルの「確認の段（review）」）で判断する:',
 		'  node script/variant-watch/run.mjs review <flavor> --approve --reason "<何を読んで、なぜ問題ないか>"',
-		'  node script/variant-watch/run.mjs review <flavor> --reject --reason "<止める理由>"',
+		`  node script/variant-watch/run.mjs review <flavor> --reject --reason "<止める理由>"（止める項目とは別に怪しいものを見つけたら、理由の先頭を「${SUSPICIOUS_REASON_PREFIX}」にする。オーナーに回す）`,
 		'全部済んだら: node script/variant-watch/run.mjs continue',
 	].join('\n');
 }
@@ -629,8 +631,9 @@ function reviewCommand(flavor) {
 		return 1;
 	}
 	const history = loadHistory();
-	if (opts.approve && (history.rejectedReviews ?? []).some((r) => r.flavor === flavor && r.commit === target.review?.commit)) {
-		console.error('この commit は前に確認の段で止めている。監査して問題が無ければ reviewed-bases.json に記録して作る（variant-watch スキルの「止める項目に当たったとき」）');
+	const rejectedBefore = opts.approve ? (history.rejectedReviews ?? []).find((r) => r.flavor === flavor && r.commit === target.review?.commit) : null;
+	if (rejectedBefore != null) {
+		console.error(`この commit は前に確認の段で止めている（${rejectedBefore.date}、${safeText(rejectedBefore.reason, 200)}）。${rejectionNextStep(rejectionRoute(rejectedBefore))}`);
 		return 1;
 	}
 	const got = acquireLock(lockPath(), { kind: 'auto', owner: OWNER, runId: state.runId, takeOver: true });
@@ -646,6 +649,9 @@ function reviewCommand(flavor) {
 		return 1;
 	}
 	const at = new Date().toISOString();
+	// 止めた commit をあとでだれが扱うか（止める項目があって止めただけなら Claude の監査、怪しいと判断して止めたならオーナー）
+	const blockerCount = (target.review?.blockers ?? []).length;
+	const route = rejectionRoute({ reason, blockers: blockerCount });
 	let next;
 	if (opts.approve) {
 		const op = opForReviewed({ flavor, commit: target.review.commit, reason: `${reason}（variant-watch の確認の段で ${basename(target.review.file)} を読んで通した。${state.runId}）`, date: at.slice(0, 10) });
@@ -657,18 +663,18 @@ function reviewCommand(flavor) {
 	} else {
 		next = {
 			...state,
-			targets: state.targets.map((t) => (t === current ? { ...t, status: 'needs-confirmation', note: `確認の段で止めた: ${reason}（要点: ${target.review.file}）`, reviewDecision: { decision: 'reject', reason, at } } : t)),
+			targets: state.targets.map((t) => (t === current ? { ...t, status: 'needs-confirmation', note: `確認の段で止めた: ${reason}（要点: ${target.review.file}）。${rejectionNextStep(route)}`, reviewDecision: { decision: 'reject', reason, at, blockers: blockerCount } } : t)),
 		};
 		// 止めた commit は history に残し、次の実行でまた確認の段に来ても通さない（試しの実行は残さない）
 		if (!state.dryRun) {
-			const rejectedReviews = [...(history.rejectedReviews ?? []).filter((r) => !(r.flavor === flavor && r.commit === target.review.commit)), { flavor, commit: target.review.commit, reason, date: at.slice(0, 10), runId: state.runId }].slice(-200);
+			const rejectedReviews = [...(history.rejectedReviews ?? []).filter((r) => !(r.flavor === flavor && r.commit === target.review.commit)), { flavor, commit: target.review.commit, reason, blockers: blockerCount, date: at.slice(0, 10), runId: state.runId }].slice(-200);
 			saveHistory({ ...history, rejectedReviews });
 		}
 	}
 	// 鍵は持ったままにする（pid が止まった鍵になり、continue が引き継ぐ）
 	save(next);
 	const left = next.targets.filter((t) => t.status === 'needs-review').map((t) => t.flavor);
-	console.log(`${flavor}: ${opts.approve ? '通した（reviewed-bases.json に記録し、作り直しに戻した）' : '止めた（確認が必要。実行が終わったら監査し、問題が無ければ reviewed-bases.json に記録して作る。fork 由来の怪しいものがあればオーナーに回す）'}`);
+	console.log(`${flavor}: ${opts.approve ? '通した（reviewed-bases.json に記録し、作り直しに戻した）' : `止めた（確認が必要。${rejectionNextStep(route)}）`}`);
 	console.log(left.length > 0 ? `残りの判断待ち: ${left.join('・')}` : '判断待ちは全部済んだ。node script/variant-watch/run.mjs continue で続ける');
 	return 0;
 }
