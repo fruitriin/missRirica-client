@@ -146,7 +146,7 @@
 		{ "flavor": "bscone", "base": "bscone/bscone" },
 		{ "flavor": "2026.12.1", "base": "2026.12.1" },
 		{ "flavor": "yyya", "base": "yyya/master" },
-		{ "flavor": "narikiri", "base": "2026.12.1-narikiri.7", "notes": "kokoisan/misskey-narikiri（n-kaiwai.work）。ベースは fork のタグ（misskey/ にリモート narikiri = https://github.com/kokoisan/misskey-narikiri.git が要る。タグは git -C misskey fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ> で取る）。サーバーが新しいタグに上がったら base を差し替えて作り直す" },
+		{ "flavor": "narikiri", "base": "2026.12.1-narikiri.9", "notes": "kokoisan/misskey-narikiri（n-kaiwai.work）。ベースは fork のタグ（misskey/ にリモート narikiri = https://github.com/kokoisan/misskey-narikiri.git が要る。タグは git -C misskey fetch --no-tags <リモート> refs/tags/<タグ>:refs/tags/<タグ> で取る）。サーバーが新しいタグに上がったら base を差し替えて作り直す" },
 		{ "flavor": "sylph", "base": "sylph/hotomoe" }
 	]
 }
